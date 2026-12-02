@@ -8,6 +8,10 @@
 
 EpiCycle is a [napari](https://napari.org) plugin for human-in-the-loop 3D segmentation. It bootstraps dataset-specific segmentation models from sparse or no ground truth: starting from a handful of annotated 2D slices, a cycle of prediction, correction and retraining builds lateral and axial [Cellpose](https://github.com/MouseLand/cellpose) models while the curated slices accumulate into a training set. The refined models are then applied across whole stacks in all three orthoviews and fused into 3D cell reconstructions with [u-Segment3D](https://github.com/DanuserLab/u-segment3D), which can be measured, triaged and curated in 3D, fed back as further training data, or scaled up to whole tissues. We developed it for skin, where cells are crowded, anisotropic and differ between layers, but nothing in the workflow is specific to one tissue.
 
+<p align="center"><img src="docs/images/epicycle_workflow.png" alt="The EpiCycle workflow" width="820"></p>
+
+*The workflow, from the preprint (Fig. 1). Phase 1 is Step 2 in the plugin: annotate a few slices, train, correct the predictions, retrain. Phase 2 is Steps 3 and 4: predict every slice in the three views, fuse them to 3D, curate in 3D and feed the result back into training. Step 5 can run the Phase 1 or Phase 2 models over whole tissues (not shown in the schematic).*
+
 EpiCycle is under active development. We are documenting the codebase, expect to refactor parts of it, and may change file formats between versions; a workspace from an earlier version is migrated when it opens. Keep a backup of workspaces you care about.
 
 The plugin has one panel for each of Steps 1-4; Step 5 runs from a notebook or the command line. You can jump between steps; each one checks its prerequisites when you run it.
@@ -101,7 +105,17 @@ There are eight notebooks in [`tutorials/`](tutorials/). Open them with JupyterL
 
 **`tutorials/segmentation/`** has three. The first runs the whole-tissue segmentation on a large 3D stack with the two models you trained in Steps 2-3 (`lateral` and `axial`). The second compares a cell segmentation with a nuclei segmentation of the same stack. The third cleans the two up to a consistent consensus. These notebooks are meant for a GPU cluster or a large workstation: it needs an NVIDIA GPU, RAM at least the size of the input image and disk for several copies of it (we run it on a Linux cluster, for all reconstructions shown in our manuscript). It will run on a Windows PC for a small stack, and it is also available from the command line as `epicycle-scaledseg run`, but on a desktop PC check your RAM and disk against the input size first.
 
-**`tutorials/analysis/`** has five. They start from a per-cell feature table, from Step 4's outputs. They cover cell-shape clusters and a UMAP, neighbourhood niches, figure panels for each, and a comparison of two groups of cells. Trained model checkpoints and example data are released with the paper in a separate reproducibility repository; the link will be added here when it is public.
+**`tutorials/analysis/`** has five. They start from a per-cell feature table, from Step 4's outputs. They cover cell-shape clusters and a UMAP, neighbourhood niches, figure panels for each, and a comparison of two groups of cells. The trained model checkpoints, the example data and the code behind the paper's figures are in a separate repository, [EpiCycle-analyses](https://github.com/eL-Gene/EpiCycle-analyses); the image data and segmentations are deposited in the BioImage Archive under accession S-BIAD4434.
+
+## Where the method lives
+
+EpiCycle builds on two published tools. [Cellpose](https://github.com/MouseLand/cellpose) trains and predicts the 2D models; [u-Segment3D](https://github.com/DanuserLab/u-segment3D) fuses the 2D predictions into 3D cells. EpiCycle closes the loop around them: it samples slices by view, carries your corrections back into the training set round after round, fuses the predictions in 3D, lets you curate the result and feed it back as training data, and records every model and mask with its provenance. The two calls to Cellpose and u-Segment3D are small and live in UI-free packages that a script can import:
+
+- `packages/epicycle_training/cellpose_trainer.py` makes one call to Cellpose's `train_seg`; the settings are the `TrainingConfig` in `config.py` next to it.
+- `packages/epicycle_reconstruction/logic.py` runs `CellposeModel.eval` slice by slice in the XY, XZ and YZ views, then u-Segment3D's `aggregate_2D_to_3D_segmentation_direct_method` and `postprocess_3D_cell_segmentation`; the settings are in its `config.py`.
+- `packages/epicycle_scaledseg/` runs the same two steps tiled over a whole tissue, with stitching and clean-up.
+
+The benchmarks and figures of the paper are in [EpiCycle-analyses](https://github.com/eL-Gene/EpiCycle-analyses). Its training notebooks make the same `train_seg` call with the same settings, and its fine-tuning and whole-tissue notebooks import these packages directly.
 
 ## Measured features
 
@@ -115,11 +129,15 @@ Try the **?** buttons first within each UI section. If something breaks, please 
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md): how to set up a development copy, run the tests and open a pull request. Where things live: `napari_epicycle/` is the plugin (panels, controllers, annotators), `packages/` the logic that does not need Qt, `docs/guides/` the in-app help text, `tutorials/` the notebooks, `docs/research/` the feature documents, `tests/` the test suite.
+Read [CONTRIBUTING.md](CONTRIBUTING.md): how to set up a development copy, run the tests and open a pull request. Where things live: `napari_epicycle/` is the plugin (panels, controllers, annotators), `packages/` the logic that does not need Qt (see Where the method lives), `docs/guides/` the in-app help text, `tutorials/` the notebooks, `docs/research/` the feature documents, `tests/` the test suite.
 
 ## Citing
 
-To cite EpiCycle, see [CITATION.cff](CITATION.cff). GitHub's "Cite this repository" button reads it.
+If you use EpiCycle, please cite the preprint:
+
+Quitevis, E.J.A., Black, E.C., Peterman, E., Harari, L., Headon, D.J., Glover, J.D. & Rasmussen, J.P. (2026). EpiCycle: A flexible approach for scalable, three-dimensional reconstructions of complex epithelial tissues. *bioRxiv* 2026.11.20.767655. [doi:10.64898/2026.11.20.767655](https://doi.org/10.64898/2026.11.20.767655)
+
+[CITATION.cff](CITATION.cff) carries the same reference; GitHub's "Cite this repository" button reads it.
 
 Please also cite the tools EpiCycle builds on:
 
@@ -142,7 +160,6 @@ EpiCycle is free software under the GNU General Public License, version 3 or (at
 - Additional measurable features
 - PyPI packaging
 - u-Segment3D's cupy on CUDA 12 (PyTorch is already on CUDA 12.8), with the current u-Segment3D release
-- Updated readme and better guides
 - Quality of life changes from user suggestions
 - Other potential bug fixes
 
