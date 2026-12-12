@@ -1,4 +1,67 @@
 # copied from the Step 2 look design document, sections 1 and 2 (the New column), 2026-10-13; one cleaned row per line
+# added 2026-12-11 by the help brick: the Training setup and Train a round guides' new quotes, copied from ui/_step2_text.py
+13 new · round 3 trains on 41 lateral pairs in all (28 from rounds 0–2).
+Training incomplete
+Training failed for the {buckets} view(s).
+Only the {buckets} model was trained this round.
+Training did not start
+Training could not read this project's list of runs, so nothing was trained. Your staged slices are unchanged.
+Recompute flows: no effect in Step 2; the flows are always worked out once, before training.
+The last round’s model is missing — starts from {base} instead.
+Not used this round — the line above says where it starts.
+That file was not found — the starting model is used instead.
+# added 2026-12-11 by the help brick: the screen sentences the rewritten Session, Runs, Patches, Slices and View guides quote, copied from ui/_step2_text.py (first, so the check finds them fast)
+0.52 × 0.52 × 0.52 µm (from the file)
+0.52 × 0.52 × 0.52 µm (set by you)
+No voxel size — features are measured in voxels. Set one in Step 1 (Project Setup).
+The middle slice of the raw patch: channel 0 magenta, channel 1 green, a third channel blue; one channel in inferno.
+The picture of this patch is being drawn.
+Shown for the active view.
+Run list unreadable
+Old layout, update with Browse
+Run folders without a run list
+Run list busy
+Round {n} ({bucket}) is training — the workspace and the patch list are read-only until it finishes.
+Pick a workspace first.
+Step 2 could not save its state just now; your work is still open. It will try again at your next change.
+Step 2 could not save the project you left, so its unsaved state was put in artifacts/step2/rescue/20261211T101500123456Z.json.
+Step 2 could not save the project you left, and the rescue copy failed too; its unsaved changes are lost.
+A drawing that could not be saved was not kept.
+No picture: The patch's axes are not ZYX, CZYX or ZCYX, so no picture is drawn.
+Step 2 keeps your slices and models in a run; make one, then press {action} again.
+The run’s setup fixes where the first round starts ({display}) — the starting model and file are not used. Create a new run to change it.
+Switching to '{name}' …
+Switch to the run '{name}'?
+Step 2 could not read this project's list of runs, so it saves nothing here. Nothing was deleted; keep the folder as it is and ask for help.
+This project has old-layout Step 2 data beside a folder of runs, so Step 2 saves nothing here. Press Browse and pick this same folder to update it.
+This project has Step 2 run folders but no list of runs, so Step 2 saves nothing here. Nothing was deleted; keep the folder as it is and ask for help.
+The run list could not be opened just now (another program may hold it); close and reopen the project, or press Browse and pick it again.
+A folder for the run '{handle}' is already there. Pick another name.
+The run could not be made: {error}.
+Another program had the run list open for a moment, so nothing was made. Press New Run again.
+The run '{handle}' was made, but Step 2 could not switch to it: {error}. Pick it in the Run picker.
+Step 2 could not save the current run, so the switch was cancelled: {error}; check that the workspace folder is still there.
+Step 2 could not save your drawing, so the switch was cancelled: the run's folder could not be used; check that the workspace folder is still there.
+The run '{name}' has no folder any more. Pick another run.
+The switch to the run '{name}' failed: {error}.
+The run '{name}' was not switched to: the slices on screen belong to no run and could not be asked about.
+Pick a workspace in Session.
+Round {n} ({bucket}) is training — slices and the model are read-only until it finishes.
+Locked · round {n} ({bucket}) is training · cancel it in Training
+Ready · no patch loaded
+Ready · {patch} · {bucket} · {sel}
+No picture: {reason}
+The slice as you saw it, with its labels drawn over it; one channel in inferno, two or three magenta / green / blue.
+The slice is being saved; its picture follows.
+Discard finalized slices?
+3 slice(s) selected, some are finalized. Discarding will remove them from the training set. Continue?
+This slice could not be saved, so it is only on screen. Press {action} again; if it fails again, check that the workspace folder is still there.
+Your drawing could not be saved, so it is only on screen; check that the workspace folder is still there.
+Replace the drawing on this slice?
+Replace a slice you already finished?
+No picture: The slice's image file is missing.
+Trained = in a round model already ({trained}). Finalized = waiting for the next Train. Next round: lateral {lat}, axial {ax}.
+Axial: 4 finalized — this Train does not use them. Switch the view in Curation to train axial.
 New
 ---
 "Workspace" + ? / "Patch folder" + ?
@@ -115,3 +178,22 @@ Run summary with no run or none active (2026-11-25): run line "No run yet" / "No
 Run picker, runs but none active (2026-11-25): "No run is active — pick one below, or click New Run." / question "Your slices from before a run was active are not kept; make a New Run to keep them, or switch and lose them."
 A switch stopped by a drawing that could not be saved (2026-11-25): second button "Switch anyway (the drawing is lost)"
 A slice whose pair could not be saved (2026-11-25): "This slice could not be saved, so it is only on screen. Press {action} again; if it fails again, check that the workspace folder is still there."
+Training History, the line under the title (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Each dot is a round. The top line is the pairs, which only ever grow; the bottom line is the model, broken where a round started again instead of continuing. Hover a dot for a summary; click it to show the round below."
+Training History, the state line of the view you train (2026-12-11, the launched windows, copied from ui/_step2_text.py): "The view you train: a click on a round also copies its settings to Training setup."
+Training History, the state line of the other view (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Inspection only: a click shows the round. Switch View in Curation to copy one."
+Training History, before a click (2026-12-11, the launched windows, copied from ui/_step2_text.py): "The latest round. Click a dot to show another."
+Training History, a click in the other view (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Shown only: you train the {active} view, so this round's settings were not copied. Switch View in Curation to the {bucket} view to copy them."
+Training History, the rows (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Round / Started from / Channels / Pairs / Epochs / Finished / Duration / Cellpose / Weights file / Manifest"
+Training History, a fact a round did not record (2026-12-11, the launched windows, copied from ui/_step2_text.py): "not recorded"
+Training History, the Copy path button (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Copy path" / tooltip "Put the manifest file's full path on the clipboard."
+New Run, the Scratch page (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Each view's first round, round 0, starts from the Starting model in Training setup. It starts as scratch: random weights. Set it before the first Train, for example to cyto3 or nuclei."
+New Run, the line under an empty Run handle (2026-12-11, the launched windows, copied from ui/_step2_text.py): "The run's folder: letters, digits, _ and -"
+Manage Runs, the intro (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Click a run in the list, then press a button under it. The run you are working on has an amber dot and an "active" tag. Archive moves a run to the foot of the Run picker and keeps its files on disk."
+Manage Runs, nothing picked (2026-12-11, the launched windows, copied from ui/_step2_text.py): "No run picked: click a run in the list above."
+Manage Runs, a card's third line (2026-12-11, the launched windows, copied from ui/_step2_text.py): "{target} · rounds: {lateral} lateral, {axial} axial · {pairs} · last used {day}"
+Manage Runs, the Archive question (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Archive {label}? It moves to the foot of the Run picker, marked archived, and its files stay on disk. You can unarchive it any time. Step 3 still finds the models this run trained."
+Manage Runs, the Archive tooltip (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Move this run to the foot of the Run picker, marked archived. Its models and pairs stay on disk, and Step 3 still finds its models. Unarchive any time."
+Manage Runs, the Delete tooltip (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Remove this run from Step 2: its folder moves to artifacts/step2/.trash/, after a question naming its rounds. Blocked if any other run was initialized from this one as its starting checkpoint."
+Import Pairs, the cross-view question (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Cross-bucket import — are you sure?"
+Import External Pairs, the orientation question (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Confirm orientation: importing as {kind}"
+The switch question (2026-12-11, the launched windows, copied from ui/_step2_text.py): "Switch from {old} to {new}?"

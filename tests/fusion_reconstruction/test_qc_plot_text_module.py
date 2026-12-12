@@ -102,8 +102,10 @@ def test_one_noun_one_spelling():
 def test_spec_words_are_verbatim():
     from napari_epicycle.fusion_reconstruction import _qc_plot_text as T
 
-    assert T.UMAP_EMPTY == ("No UMAP yet.|Press UMAP under QC Features. It "
-                            "takes about 45 s for 3,000 labels.")
+    # measured: the first UMAP of a session compiles numba first
+    assert T.UMAP_EMPTY == ("No UMAP yet.|Press UMAP under QC Features. The "
+                            "first run of a session takes about a minute; "
+                            "later ones about 20 s.")
     assert T.TSNE_EMPTY == ("No t-SNE yet.|Press tSNE under QC Features. It "
                             "takes about 20 s for 3,000 labels.")
     assert T.VIOLIN_GROUPS == "{feat} by {by}"

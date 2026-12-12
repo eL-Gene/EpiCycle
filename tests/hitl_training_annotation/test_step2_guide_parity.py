@@ -7,7 +7,9 @@ has teeth before and after the words module is complete:
 1. **Against the agreed wording (self-contained, always on).**  Every quote
    must occur inside the agreed sentences kept as a fixture beside this test
    (``fixtures/step2_look_corpus.txt``: the state text and the "New" column of
-   the sentence table), a ``{placeholder}`` there standing for any text.
+   the sentence table, and the screen sentences the help brick's rewritten
+   guides quote, copied from ``ui/_step2_text.py``), a ``{placeholder}``
+   there standing for any text.
 2. **Against ``ui/_step2_text.py`` (the stricter one).**  Every quote must
    match a constant of that module (placeholders as ``.+?``).  It is
    enforced for the guides whose words brick L already owns (Session) and for ALL guides once the module sets
@@ -17,6 +19,16 @@ has teeth before and after the words module is complete:
 Quoted sentences must not contain a straight double quote inside; a
 sentence that does is described in prose, not quoted.  Modelled on
 ``tests/fusion_reconstruction/test_step3_pr_guide_parity.py``.
+
+The 2D annotator's guide (``annotator_2d_quick_annotate.md``) is held to
+check 2 as well, against ``_step2_text`` AND the dock's own words module
+(``annotator/_annotator_2d_text.py``); check 1's agreed-wording fixture
+never covered the dock, so check 1 skips it.
+
+``STALE_FOR_THE_WRITER`` lists, per guide, the quotes the screen no longer
+says (a sentence the help brick fixed on screen, or a quote that was never a
+screen sentence): the strict check leaves them out, and a test fails as soon
+as one is fixed in the guide (or matches again), so the list only shrinks.
 """
 from __future__ import annotations
 
@@ -32,18 +44,32 @@ SPEC = Path(__file__).parent / "fixtures" / "step2_look_corpus.txt"
 
 #: every guide of Step 2, with the fewest quoted sentences it must carry
 ALL_GUIDES = {
-    GUIDES_DIR / "step2_session.md": 14,
-    GUIDES_DIR / "step2_patches.md": 7,
-    GUIDES_DIR / "step2_slices.md": 4,
-    GUIDES_DIR / "step2_curation_progress.md": 2,
-    GUIDES_DIR / "step2_model.md": 5,
-    GUIDES_DIR / "step2_round_run.md": 10,
-    GUIDES_DIR / "step2_training_setup.md": 14,
-    GUIDES_DIR / "step2_run_management.md": 7,
+    GUIDES_DIR / "step2_session.md": 41,
+    GUIDES_DIR / "step2_patches.md": 15,
+    GUIDES_DIR / "step2_slices.md": 17,
+    GUIDES_DIR / "step2_curation_progress.md": 12,
+    GUIDES_DIR / "step2_model.md": 6,
+    GUIDES_DIR / "step2_round_run.md": 17,
+    GUIDES_DIR / "step2_training_setup.md": 19,
+    GUIDES_DIR / "step2_run_management.md": 30,
     GUIDES_DIR / "step2_diagnostics.md": 2,
 }
+#: the 2D annotator's guide (check 2 only), with its fewest quotes
+ANNOTATOR_GUIDES = {
+    GUIDES_DIR / "annotator_2d_quick_annotate.md": 2,
+}
+#: every guide the strict check reads
+STRICT_GUIDES = {**ALL_GUIDES, **ANNOTATOR_GUIDES}
 #: the guides whose words ``_step2_text`` already holds in full (brick L)
 CONSTANTS_NOW = {GUIDES_DIR / "step2_session.md"}
+#: quotes the screen no longer says, left for the guide writer: each must
+#: still be in its guide AND match no constant (drop the row when the guide
+#: follows the screen)
+STALE_FOR_THE_WRITER = {
+    # empty: the help brick's writers fixed every row (the Training setup
+    # guide quotes the new Recompute flows note; the 2D annotator's guide
+    # dropped its figure of speech)
+}
 SHORT_FIXED = 5
 NUMERIC = {"n", "k", "m", "i", "s", "t", "f", "p", "z", "y", "x", "c", "px",
            "um", "e", "N", "r", "a", "b"}
@@ -145,12 +171,16 @@ def _text_module():
         "napari_epicycle.hitl_training_annotation.ui._step2_text")
 
 
+def _annotator_text_module():
+    return pytest.importorskip("napari_epicycle.annotator._annotator_2d_text")
+
+
 def constant_templates() -> list:
-    T = _text_module()
     out = []
-    for k, v in vars(T).items():
-        if k.isupper() or k == "_SPACING_BY_SOURCE":
-            out.extend(_strings(v))
+    for mod in (_text_module(), _annotator_text_module()):
+        for k, v in vars(mod).items():
+            if k.isupper() or k == "_SPACING_BY_SOURCE":
+                out.extend(_strings(v))
     return [template(_norm(s)) for s in out if s and s.strip()]
 
 
@@ -168,7 +198,14 @@ def test_the_guide_exists_and_quotes_enough(guide):
     assert len(quotes(guide)) >= ALL_GUIDES[guide], len(quotes(guide))
 
 
-@pytest.mark.parametrize("guide", sorted(ALL_GUIDES, key=str),
+@pytest.mark.parametrize("guide", sorted(ANNOTATOR_GUIDES, key=str),
+                         ids=lambda g: g.stem)
+def test_the_annotator_guide_exists_and_quotes_enough(guide):
+    assert guide.exists(), guide
+    assert len(quotes(guide)) >= ANNOTATOR_GUIDES[guide], len(quotes(guide))
+
+
+@pytest.mark.parametrize("guide", sorted(STRICT_GUIDES, key=str),
                          ids=lambda g: g.stem)
 def test_no_stray_straight_quote_breaks_the_pairing(guide):
     """An odd number of straight double quotes would pair the wrong ones."""
@@ -183,7 +220,7 @@ def test_every_quoted_sentence_is_in_the_spec(corpus, guide):
         "\n".join(bad)
 
 
-@pytest.mark.parametrize("guide", sorted(ALL_GUIDES, key=str),
+@pytest.mark.parametrize("guide", sorted(STRICT_GUIDES, key=str),
                          ids=lambda g: g.stem)
 def test_every_quoted_sentence_is_a_real_constant(guide):
     T = _text_module()
@@ -192,9 +229,24 @@ def test_every_quoted_sentence_is_a_real_constant(guide):
         pytest.skip("_step2_text.py is not complete yet "
                     "(set STEP2_TEXT_COMPLETE = True at integration)")
     templates = constant_templates()
-    bad = [q for q in quotes(guide) if not _matches(q, templates)]
+    stale = {_norm(q) for q in STALE_FOR_THE_WRITER.get(guide, ())}
+    bad = [q for q in quotes(guide)
+           if q not in stale and not _matches(q, templates)]
     assert not bad, "the guide quotes what the page does not say:\n" + \
         "\n".join(bad)
+
+
+@pytest.mark.parametrize("guide", sorted(STALE_FOR_THE_WRITER, key=str),
+                         ids=lambda g: g.stem)
+def test_every_quote_left_for_the_writer_is_still_stale(guide):
+    """A row of ``STALE_FOR_THE_WRITER`` must still be in its guide and
+    still match no constant: once the writer fixes it, drop the row."""
+    templates = constant_templates()
+    qs = set(quotes(guide))
+    for q in STALE_FOR_THE_WRITER[guide]:
+        q = _norm(q)
+        assert q in qs, f"fixed in {guide.name}; drop the row: {q}"
+        assert not _matches(q, templates), f"matches again; drop: {q}"
 
 
 def test_the_session_guide_quotes_the_session_words():
@@ -240,7 +292,7 @@ def test_the_old_words_are_gone():
            "Round Status", "Target View", "Patch Directory", "Base Model",
            "Min mask size", "Auxiliary channel", "Compute flows",
            "From Scratch", "Auto-update model")
-    for guide in ALL_GUIDES:
+    for guide in STRICT_GUIDES:
         text = guide.read_text(encoding="utf-8")
         for w in old:
             assert w not in text, (guide.name, w)
@@ -265,6 +317,24 @@ def test_the_spec_check_accepts_a_placeholder_example(corpus):
     # a sentence with a changed word is refused
     assert not in_spec("Click a patch to unload it. Up / Down load too.",
                        corpus)
+
+
+def test_the_moved_words_are_templates_the_guides_may_quote():
+    """The words the help brick moved out of the code (the panel's
+    tooltips, the controller's boxes, the 2D annotator's dock) are
+    constants the check reads."""
+    T = _text_module()
+    A = _annotator_text_module()
+    templates = constant_templates()
+    for s in (T.FLOW_ROUTING, T.DIAMETER_TIP, T.ADV_FLOWS_NOTE,
+              T.RESEGMENT_DONE_TITLE, T.DISCARD_FINALIZED_TITLE,
+              T.TRAIN_FAILED_TEXT.format(buckets="axial"),
+              T.DIAG_GPU_NONE, A.ACCEPT_CURRENT_TIP, A.OVERLAY_TIP,
+              A.SEGMENT_XY_BTN):
+        assert _matches(_norm(s), templates), s
+    assert not _matches(_norm("Expected object diameter in pixels.  0 = Auto "
+                        "(Cellpose estimates from the model + data)."),
+                        templates)
 
 
 def test_a_reworded_sentence_turns_the_constants_check_red():

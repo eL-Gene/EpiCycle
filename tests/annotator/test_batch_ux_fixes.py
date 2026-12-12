@@ -335,8 +335,8 @@ GOLDEN = {
         "→ The QC plot shows another patch — open this patch's plot first.",
     "BATCH_COUNT": "→ Will process {k}",
     "BATCH_WARNING_BANNER":
-        "⚠ Batch refine modifies many objects at once. Preview first. After "
-        "Save Curation it's permanent.",
+        "⚠ Changes many objects at once. Undo lasts until a patch, run or "
+        "folder switch, Extract, Commit Triage or Reset.",
     "BATCH_NO_VOLUME": "No label volume loaded.",
     "BATCH_NO_TARGETS": "No objects in the target set.",
     "BATCH_ADD_STEP": "Add at least one step.",
@@ -548,3 +548,121 @@ def test_the_setters_extras_are_keyword_only(widgets):
         for p in extras:
             assert params[p].kind is inspect.Parameter.KEYWORD_ONLY, (name, p)
             assert params[p].default is None, (name, p)
+
+
+# ============================================ the step builder's words
+
+
+def test_the_banner_states_the_undo_rule_in_at_most_20_words():
+    """Save Curation does not end Undo; a patch, run or folder switch,
+    Extract, Commit Triage or Reset does (closing the annotator does not),
+    the same list the Curate and Add guides give."""
+    text = br.BATCH_WARNING_BANNER
+    assert "Save Curation" not in text and "permanent" not in text
+    assert "objects" in text and "Undo" in text
+    for word in ("patch", "run", "folder", "Extract", "Commit Triage",
+                 "Reset"):
+        assert word in text, word
+    assert "annotator" not in text and "Step 3" not in text
+    assert len(text.replace("⚠", "").split()) <= 20
+
+
+def test_the_step_builder_uses_the_refine_tabs_names(widgets):
+    from qtpy.QtWidgets import QCheckBox, QLabel
+    from napari_epicycle.annotator import advanced_features_widget as afw
+    from napari_epicycle.annotator.batch_refine_dialog import _RecipeRow
+
+    dlg = make_dialog(widgets)
+    row = dlg.findChildren(_RecipeRow)[0]
+    tab = {k: t for _i, t, k in afw.REFINE_METHOD_KEYS}
+    combo = [row._method_combo.itemText(i)
+             for i in range(row._method_combo.count())]
+    assert combo == [tab["sdf"], tab["dilate_erode"], tab["fill_holes"]]
+    words = {lb.text() for lb in row.findChildren(QLabel)}
+    words |= {cb.text() for cb in row.findChildren(QCheckBox)}
+    for name in ("Blur through depth", "Blur within a slice",
+                 "Keep the object in one piece", "Radius", "Orientation"):
+        assert name in words, name
+    for old in ("σz", "σxy", "topo", "radius", "axis", "SDF Smooth"):
+        assert old not in words, old
+    assert row._sdf_topo.toolTip() == afw.HELP_LINES[
+        "smooth_preserve_topology_cb"]
+    assert "SDF" not in dlg._preset_btn.toolTip()
+    assert "skeleton" not in row._sdf_topo.toolTip()
+
+
+def test_a_one_line_step_stays_one_line_beside_the_smooth_page(widgets):
+    """The Smooth page stacks three lines; a Dilate/Erode or Fill Holes
+    step must not take its height."""
+    from napari_epicycle.annotator.batch_refine_dialog import _RecipeRow
+
+    dlg = make_dialog(widgets)
+    row = dlg.findChildren(_RecipeRow)[0]
+    smooth_h = row.sizeHint().height()
+    row._method_combo.setCurrentIndex(1)
+    one_line_h = row.sizeHint().height()
+    assert one_line_h < smooth_h
+    row._method_combo.setCurrentIndex(0)
+    assert row.sizeHint().height() == smooth_h
+
+
+_FIT_CHILD = """
+import json, os
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+if os.path.isdir("C:/Windows/Fonts"):
+    os.environ["QT_QPA_FONTDIR"] = "C:/Windows/Fonts"
+from qtpy.QtCore import QPoint
+from qtpy.QtGui import QFont
+from qtpy.QtWidgets import QApplication
+app = QApplication([])
+app.setFont(QFont("Segoe UI", 9))
+from napari_epicycle.annotator.batch_refine_dialog import (
+    BatchRefineDialog, _RecipeRow)
+n = lambda *a, **k: None
+dlg = BatchRefineDialog(count_provider=lambda spec: 5, all_count=5,
+    selected_count=0, available_tiers=["good"], on_preview_one=n, on_run=n,
+    on_cancel=n, on_accept=n, on_reject=n, on_close=n)
+dlg.show()
+for _ in range(5):
+    app.processEvents()
+out = {"open_w": dlg.width(), "open_h": dlg.height(), "pages": []}
+row = dlg.findChildren(_RecipeRow)[0]
+view = dlg._scroll.viewport()
+for page in range(row._method_combo.count()):
+    row._method_combo.setCurrentIndex(page)
+    for _ in range(5):
+        app.processEvents()
+    right = row._remove_btn.mapTo(
+        view, QPoint(row._remove_btn.width(), 0)).x()
+    out["pages"].append({"page": page, "right": right,
+                         "view_w": view.width()})
+print("FITJSON" + json.dumps(out), flush=True)
+os._exit(0)
+"""
+
+
+def test_every_step_page_fits_the_window_as_it_opens():
+    """Measured with real fonts in a child process: the window opens wide
+    enough for its WIDEST step page, so a step switched to Dilate/Erode or
+    Fill Holes keeps its ✕ in view (a hidden page still counts for the
+    width; only its height is ignored)."""
+    import json
+    import pathlib
+    import subprocess
+    import sys
+
+    repo = pathlib.Path(__file__).resolve().parents[2]
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(repo) + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONUTF8"] = "1"
+    proc = subprocess.run([sys.executable, "-c", _FIT_CHILD], cwd=str(repo),
+                          env=env, capture_output=True, text=True,
+                          timeout=300)
+    lines = [ln for ln in proc.stdout.splitlines()
+             if ln.startswith("FITJSON")]
+    assert lines, (proc.returncode, proc.stdout[-1500:], proc.stderr[-3000:])
+    got = json.loads(lines[-1][len("FITJSON"):])
+    print("[BATCH-FIT] {}".format(json.dumps(got)))
+    assert len(got["pages"]) == 3, got
+    for p in got["pages"]:
+        assert p["right"] <= p["view_w"], got

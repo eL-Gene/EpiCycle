@@ -438,7 +438,7 @@ ADD_WALL_KINDS = ("membrane", "gradient", "intensity", "frangi", "meijering")
 #: slots (S1, the Markers help line, the Advanced help slot, the walls
 #: legend); ``test_add_help_parity`` holds this table to every control.
 #: Tooltip-only exceptions, named: the preset combo's item tooltips and
-#: the six sliders inside Numbers....
+#: the six sliders inside Size & position....
 from packages.epicycle_annotator.add_preview import (  # noqa: E402
     ADD_CELLS_PRESET_MAX_VOXELS as _AP_ADD_CELLS_PRESET_MAX_VOXELS,
     ADD_CLEAR_TIP as _AP_ADD_CLEAR_TIP,
@@ -495,16 +495,17 @@ ADD_HELP_LINES = {
     "add_place_markers_btn": (
         "While this is on, a click inside the box in a side view places a "
         "marker and starts a new object. Shift + click adds to the current "
-        "object, Alt + click picks an object, Ctrl + click removes a "
-        "marker, Ctrl + Z takes back the last one and Esc leaves no object "
-        "current."),
+        "object (its row is bold), Alt + click makes an object current, "
+        "Ctrl + click removes a marker, Ctrl + Z takes back the last one "
+        "and Esc leaves no object current."),
     "add_click_undo_btn": (
         "Removes the last marker placed (Ctrl + Z in a side view)."),
     "add_click_clear_btn": "Removes every marker in this box.",
     "add_click_list": (
         "Each object has a row in its colour, with its seed count when it "
-        "grows from several markers. Click a row to make that object "
-        "current; untick one and the next Preview grows nothing from it."),
+        "grows from several markers. The bold row is the current object, "
+        "the one Shift + click adds to. Click a row to make it current; "
+        "untick one and the next Preview grows nothing from it."),
     "add_wall_channel_combo": "The channel the membrane is bright in.",
     "add_prep_zcorrect_cb": "Lifts deep, dim slices to match the shallow ones.",
     "add_prep_bgsub_cb": "Takes away smooth background glow.",
@@ -543,8 +544,8 @@ ADD_HELP_LINES = {
         "Each object of the other run is shrunk by this before it becomes a "
         "marker, so neighbours do not touch."),
     "add_dark_outside_cb": (
-        "Dark space (no signal in any channel) stops the fill, like the box "
-        "edges. Untick it if dim cells come out empty."),
+        "Dark space (dim in every channel, below Dark below) stops the "
+        "fill, like the box edges. Untick it if dim cells come out empty."),
     "add_dark_clearance_sb": (
         "Dark areas are left empty. The fill may reach this far into them "
         "before it stops."),
@@ -607,8 +608,8 @@ ADD_HELP_LINES = {
         "source."),
 }
 
-#: The box row's Whole / Numbers... / ⌖: PANEL_BTN_STYLE with 5 px of side
-#: padding, so "S M L Whole Numbers... ⌖" fits the 290 px inside the
+#: The box row's Whole / Size & position... / ⌖: PANEL_BTN_STYLE with 5 px of side
+#: padding, so "S M L Whole Size & position... ⌖" fits the 290 px inside the
 #: card at the 316 px viewport (B2 fix pass U-M5d).
 _ADD_TIGHT_BTN_STYLE = PANEL_BTN_STYLE.replace("padding: 4px 10px;",
                                                "padding: 4px 5px;")
@@ -795,13 +796,14 @@ class AddCandidateDelegate(PanelRowDelegate):
 
 
 class _AddBoxNumbers(QDialog):
-    """Numbers... -- the box's six sliders in a non-modal dialog
+    """Size & position... -- the box's six sliders in a non-modal dialog
    .  Closed at every Add exit; its sliders are disabled while a
     preview runs."""
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle("The box, in numbers")
+        from packages.epicycle_annotator import add_preview as AP
+        self.setWindowTitle(AP.ADD_NUMBERS_TITLE)
         self.setModal(False)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
@@ -1226,8 +1228,9 @@ SPLIT_ABOUT_BODY = (
     "walls, so each marker usually ends up owning one piece."
     "\n\n"
     "Then it tidies up: very small pieces are folded into a neighbour, "
-    "and if you said how many objects you expect, the weakest joins are "
-    "put back together until there are no more than that many &#8212; it "
+    "and if you said how many objects you expect, the smallest piece joins "
+    "the neighbour it touches most until there are no more than that many "
+    "&#8212; it "
     "never invents a cut to reach a number. Nothing is written until you "
     "press Accept."
 )
@@ -1268,9 +1271,9 @@ HELP_LINES = {
         "dividing."
     ),
     "split_target_count_cb": (
-        "If more pieces come out, the weakest joins are merged until the "
-        "count matches. If fewer come out you get a warning, never a "
-        "forced cut."
+        "If more pieces come out, the smallest piece joins the neighbour it "
+        "touches most until the count matches. If fewer come out you are "
+        "warned; nothing is forced."
     ),
     # --- Advanced: MARKERS -------------------------------------------
     "split_seed_smooth_sb": (
@@ -1284,7 +1287,8 @@ HELP_LINES = {
         "threshold -- lower finds more."
     ),
     "split_max_sigma_sb": (
-        "The blob finders only: blobs bigger than this are ignored."
+        "The blob finders only: the largest blob size tried (sigma; reaches "
+        "radii up to about 1.7 × sigma)."
     ),
     "split_seed_thresh_sb": (
         "Nucleus peaks and Bright-object centres: how bright a nucleus "
@@ -1306,7 +1310,7 @@ HELP_LINES = {
         "than a nucleus."
     ),
     "split_seed_denoise_sb": (
-        "Despeckle: how many voxels around each point are averaged. 2 is "
+        "Despeckle: the width, in voxels, of a median filter. 2 is "
         "gentle."
     ),
     # --- Advanced: WALLS ---------------------------------------------
@@ -1340,8 +1344,8 @@ HELP_LINES = {
         "Lower numbers snap harder to the edge in the image."
     ),
     "split_refine_merge_small_cb": (
-        "Pieces smaller than the size below are folded into their biggest "
-        "neighbour. A piece with its own marker is never absorbed."
+        "Pieces smaller than the size below are folded into the neighbour "
+        "they touch most. A piece with its own marker is never absorbed."
     ),
     "split_min_size_sb": (
         "How small a piece has to be to count as a sliver, in voxels."
@@ -1596,7 +1600,7 @@ ITEM_HELP = {
         "Mostly the membrane sheets, with the object's shape as a "
         "tie-breaker.",
         "Cuts where brightness changes fastest.",
-        "The channel as it is, with no ridge filter.",
+        "The channel after local contrast, with no ridge filter.",
         "A tube-shaped ridge filter, for rounded walls.",
         "A ridge filter for weak, thin walls.",
         "Cuts midway between the shape's internal spines.",
@@ -2825,8 +2829,9 @@ class AdvancedFeaturesWidget(QWidget):
         _hdr.addWidget(_help_button(
             content,
             guide_path=str(_GUIDES_DIR / "annotator_3d_reshape.md"),
-            title="Reshape an object -- 3D Annotator",
+            title="Reshape an object",
             tooltip="Help: Reshape",
+            crumb="Step 3 › Advanced Features",
         ))
         layout.addLayout(_hdr)
 
@@ -2911,8 +2916,9 @@ class AdvancedFeaturesWidget(QWidget):
         self.split_start_btn = QPushButton("Start")
         self.split_start_btn.setStyleSheet(PANEL_BTN_STYLE)
         self.split_start_btn.setToolTip(
-            "Hold the selected object out of the volume and begin a reshape. "
-            "The object stays hidden until you Accept or Discard."
+            "Lift the selected object out of the patch and show it alone, on "
+            "a layer named Refine. The other objects are hidden until you "
+            "Accept or Discard."
         )
         _s2.addWidget(self.split_start_btn)
 
@@ -2934,7 +2940,8 @@ class AdvancedFeaturesWidget(QWidget):
         # volume it is picked, and the line is 27 px of the 247 px
         # viewport telling the user to do what they just did.
         self._split_target_hint = QLabel(
-            "Pick the object in the 3D view or the Label Navigator."
+            "Pick the object: click its row in the Label Navigator, or "
+            "right-click it in a side view."
         )
         self._split_target_hint.setWordWrap(True)
         self._split_target_hint.setStyleSheet(PANEL_HELP_STYLE)
@@ -3348,8 +3355,9 @@ class AdvancedFeaturesWidget(QWidget):
         # and Preview and this spin box with it.
         self.split_target_count_cb = QCheckBox("I expect exactly")
         self.split_target_count_cb.setToolTip(
-            "If more pieces come out than this, the weakest joins are "
-            "merged until the count matches. If FEWER come out you get a "
+            "If more pieces come out than this, the smallest piece joins "
+            "the neighbour it touches most until the count matches. If "
+            "FEWER come out you get a "
             "warning and nothing is forced."
         )
         _count_row.addWidget(self.split_target_count_cb)
@@ -3429,7 +3437,8 @@ class AdvancedFeaturesWidget(QWidget):
         self.split_next_seed_btn.setStyleSheet(PANEL_CHIP_STYLE)
         self.split_next_seed_btn.setEnabled(False)
         self.split_next_seed_btn.setToolTip(
-            "Start a new marker for the next object"
+            "Start a new marker, in its own colour, for the next part of "
+            "the object. After a Preview, the pieces leave the object first."
         )
         seed_btn_row.addWidget(self.split_next_seed_btn)
 
@@ -3595,12 +3604,11 @@ class AdvancedFeaturesWidget(QWidget):
         # lists must never be confusable).
         self.split_marker_list.setStyleSheet(_MARKER_LIST_STYLE)
         self.split_marker_list.setToolTip(
-            "Every marker in this object.  Preview cuts with the ticked "
-            "ones; unticking a marker means \"that is not an object\" "
-            "and lifts it off the object -- it disappears here and in "
-            "the side views.  Tick it again to put it back (if you "
-            "painted another marker over it meanwhile, that marker keeps "
-            "the overlap)."
+            "Every marker in this object. Preview cuts with the ticked "
+            "ones. Unticking a marker says it is not an object and lifts "
+            "it off the object in the views. Tick it again to put it back "
+            "(if you painted another marker over it meanwhile, that marker "
+            "keeps the overlap)."
         )
         self.split_marker_list.setVisible(False)
         _s3.addWidget(self._list_with_grip(
@@ -3622,7 +3630,8 @@ class AdvancedFeaturesWidget(QWidget):
         self.split_refine_seeds_btn.setStyleSheet(PANEL_BTN_STYLE)
         self.split_refine_seeds_btn.setEnabled(False)
         self.split_refine_seeds_btn.setToolTip(
-            "Go back to editing the markers before previewing again"
+            "Take the pieces off the object and paint its markers back, so "
+            "you can paint more of them. Then press Preview."
         )
         _s3.addWidget(self.split_refine_seeds_btn)
 
@@ -4135,7 +4144,7 @@ class AdvancedFeaturesWidget(QWidget):
         self.split_seed_denoise_sb.setValue(2)
         self.split_seed_denoise_sb.setStyleSheet(PANEL_INPUT_STYLE)
         self.split_seed_denoise_sb.setToolTip(
-            "'Despeckle': how many voxels around each point are averaged."
+            "'Despeckle': the width, in voxels, of a median filter."
         )
         _adv_row(_markers, "Despeckle size", self.split_seed_denoise_sb,
                  attr="split_seed_denoise_sb")
@@ -4180,7 +4189,8 @@ class AdvancedFeaturesWidget(QWidget):
             "wall signal rather than an absolute level. 75 means stronger "
             "than three-quarters of it; higher demands more evidence."
         )
-        _adv_row(_walls, "Wall required (%)", self.split_arbiter_pct_sb,
+        _adv_row(_walls, "Wall required (percentile)",
+                 self.split_arbiter_pct_sb,
                  attr="split_arbiter_pct_sb")
 
         self.split_wall_ridge_cb = QCheckBox("Sheet-ridge filter")
@@ -4267,7 +4277,8 @@ class AdvancedFeaturesWidget(QWidget):
         # `test_split_params_golden` names it.
         self.split_refine_merge_small_cb.setChecked(True)
         self.split_refine_merge_small_cb.setToolTip(
-            "Fold pieces below the size below into their biggest neighbour. "
+            "Fold pieces below the size below into the neighbour they touch "
+            "most. "
             "A piece backed by its own marker is never absorbed."
         )
         _cut.addWidget(self.split_refine_merge_small_cb)
@@ -4410,9 +4421,9 @@ class AdvancedFeaturesWidget(QWidget):
         self.split_reject_btn.setStyleSheet(PANEL_BTN_STYLE)
         self.split_reject_btn.setEnabled(False)
         self.split_reject_btn.setToolTip(
-            "Put the object back exactly as it was and end this session. "
-            "From Start until you press this, the object is held out of the "
-            "volume, which is why it is hidden in the views."
+            "Put the object back in the volume exactly as it was, and end "
+            "this session. Until then it shows alone, on the Refine layer, "
+            "and the other objects are hidden."
         )
         btn_row.addWidget(self.split_accept_btn, 1)
         btn_row.addWidget(self.split_reject_btn, 0)
@@ -7574,8 +7585,9 @@ class AdvancedFeaturesWidget(QWidget):
         _hdr.addWidget(_help_button(
             content,
             guide_path=str(_GUIDES_DIR / "annotator_3d_add.md"),
-            title="Add objects -- 3D Annotator",
+            title="Add objects",
             tooltip="Help: Add",
+            crumb="Step 3 › Advanced Features",
         ))
         layout.addLayout(_hdr)
 
@@ -7671,7 +7683,7 @@ class AdvancedFeaturesWidget(QWidget):
         _brow.setContentsMargins(0, 0, 0, 0)
         _brow.setSpacing(3)
         # "Size" before S M L, as the mockup (B2 fix pass U-M5d).  To fit
-        # the 290 px inside the card, S / M / L are 26 px and Numbers... /
+        # the 290 px inside the card, S / M / L are 26 px and Size & position... /
         # Recenter carry 5 px of side padding, not 10.
         self._add_size_label = QLabel("Size", self._add_box_container)
         self._add_size_label.setStyleSheet(PANEL_ROW_LABEL_STYLE)
@@ -7699,14 +7711,15 @@ class AdvancedFeaturesWidget(QWidget):
                 lambda _c=False, f=frac: self._fire_add_size_preset(f))
             setattr(self, "add_size_{}_btn".format(key.lower()), b)
             _brow.addWidget(b)
-        # the fourth size: the whole patch (only S, M, L or a Numbers...
+        # the fourth size: the whole patch (only S, M, L or a Size & position...
         # slider make it a box again).  It takes the room the word
         # "Recenter" gave up, so the row is no wider than it was
         self.add_size_whole_btn = QPushButton(AP.ADD_WHOLE_SIZE_BTN)
         self.add_size_whole_btn.setStyleSheet(_ADD_TIGHT_BTN_STYLE)
         self.add_size_whole_btn.setToolTip(AP.ADD_WHOLE_TIP)
         _brow.addWidget(self.add_size_whole_btn)
-        self.add_numbers_btn = QPushButton("Numbers…")
+        # "&" doubled: Qt reads a single one as a keyboard mnemonic
+        self.add_numbers_btn = QPushButton(AP.ADD_NUMBERS_BTN.replace("&", "&&"))
         self.add_numbers_btn.setStyleSheet(_ADD_TIGHT_BTN_STYLE)
         self.add_numbers_btn.setToolTip(
             "Type the box's centre and size, one number per axis.")
@@ -7726,7 +7739,7 @@ class AdvancedFeaturesWidget(QWidget):
         _s2.addWidget(self._add_box_help)
         tune.addWidget(self._add_s2_container)
 
-        # Numbers... -- the six sliders, re-homed in a non-modal dialog
+        # Size & position... -- the six sliders, re-homed in a non-modal dialog
         self._add_numbers_dialog = _AddBoxNumbers(self)
         self._add_box_sliders = self._add_numbers_dialog.sliders
         for sld in self._add_box_sliders.values():
@@ -9691,7 +9704,7 @@ class AdvancedFeaturesWidget(QWidget):
         numba_ok = ui.get("numba_ok") is not False
         self._add_tune_container.setVisible(not review)
         self._add_review_container.setVisible(review)
-        # no box: [Place box] [Whole patch]; a box: S M L Whole Numbers... ⌖.
+        # no box: [Place box] [Whole patch]; a box: S M L Whole Size & position... ⌖.
         # The Whole buttons are never grey (a choice that cannot fill a
         # whole patch greys Preview, and S1 says why)
         self._add_idle_row.setVisible(not box)
@@ -11475,7 +11488,7 @@ class AdvancedFeaturesWidget(QWidget):
 
     def _set_add_busy_enabled(self, busy: bool) -> None:
         """``busy`` disables S2, S3, Advanced, Place markers and the
-        Numbers... sliders -- disabled, not hidden."""
+        Size & position... sliders -- disabled, not hidden."""
         for name in ("_add_s2_container", "_add_s3_container",
                      "_add_advanced_container", "_add_advanced_toggle",
                      "_add_result_container"):
@@ -11863,8 +11876,9 @@ class AdvancedFeaturesWidget(QWidget):
         _hdr.addWidget(_help_button(
             content,
             guide_path=str(_GUIDES_DIR / "annotator_3d_refine.md"),
-            title="Refining the shape of one object -- 3D Annotator",
+            title="Refine one object",
             tooltip="Help: Refine",
+            crumb="Step 3 › Advanced Features",
         ))
         layout.addLayout(_hdr)
 
@@ -11935,8 +11949,8 @@ class AdvancedFeaturesWidget(QWidget):
         _s2.addLayout(_obj_row)
 
         self._refine_target_hint = QLabel(
-            "Follows the object selected in the 3D view or the Label "
-            "Navigator."
+            "Follows a Label Navigator row, or a right-click in a side "
+            "view."
         )
         self._refine_target_hint.setWordWrap(True)
         self._refine_target_hint.setStyleSheet(_HELPER_LINE_STYLE)
@@ -13104,8 +13118,8 @@ class AdvancedFeaturesWidget(QWidget):
         below = push_acts_below(b, g, k)
         if below is None:
             return ("No effect at this setting - the push is not bigger "
-                    "than the Edge gate ({:.2f}). Push harder, or lower the "
-                    "gate on the Advanced card.".format(g), True)
+                    "than the Edge gate ({:.2f}). Push harder, or lower "
+                    "Edge gate under Advanced.".format(g), True)
         if below == float("inf") or below >= 1.0:
             # the wall picture never exceeds 1, so a threshold at or above
             # 1 lets the push act on every voxel (B2 audit UX-L)

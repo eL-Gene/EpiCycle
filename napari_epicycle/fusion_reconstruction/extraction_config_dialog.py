@@ -48,65 +48,25 @@ from qtpy.QtWidgets import (
 )
 
 
-# 2026-05-19 sub-commit 6: style tokens copied verbatim from
-# qc_extraction_dialog.py so the two settings-style dialogs render
-# IDENTICALLY (dark bg, subtle group borders, darker spinbox fills,
-# amber primary button).  Kept local to the dialog file rather than
-# importing the qc_extraction_dialog's private constants — this
-# dialog should own its style copy, not couple to another dialog.
-_BG = "#2b2b2b"
-_BG_CONTENT = "#1e1e2e"
-_TEXT = "#e0e0e0"
-_TEXT_DIM = "#999999"
-_ACCENT = "#d4a843"
-_ACCENT_BG = "rgba(212,168,67,0.20)"
-_ACCENT_BORDER = "rgba(212,168,67,0.40)"
-_HEADER_BG = "#333348"
-
-_DIALOG_STYLESHEET = (
-    # Dialog window itself — dark bg + subtle border + rounded.
-    f"QDialog {{ background: {_BG}; border: 1px solid "
-    f"rgba(255,255,255,0.12); border-radius: 6px; }}"
-    f"QLabel {{ color: {_TEXT}; font-size: 11px; }}"
-    f"QSpinBox, QDoubleSpinBox, QComboBox {{ "
-    f"background: {_BG_CONTENT}; color: {_TEXT}; "
-    f"border: 1px solid rgba(255,255,255,0.12); "
-    f"border-radius: 3px; padding: 2px 6px; font-size: 11px; }}"
-    f"QCheckBox {{ color: {_TEXT}; font-size: 11px; }}"
+from napari_epicycle.ui_shell.theme import (
+    DIALOG_CAPTION_STYLE,
+    DIALOG_HAIRLINE_STYLE,
+    DIALOG_MARGINS,
+    DIALOG_SPACING,
+    DIALOG_TITLE_STYLE,
+    FLOW_SUBTITLE_STYLE,
+    SECONDARY_BTN_STYLE,
+    _DIALOG_BTN_CANCEL,
+    _DIALOG_BTN_CONFIRM,
+    fit_spin_box_width,
+    make_dialog_group,
+    settings_dialog_style,
 )
 
-
-# Inline styles for the per-column structure (2026-05-19 sub-commit 8).
-# No QGroupBox at any level — just a bold amber column header, a
-# dim section header, content rows, a subtle horizontal line, then
-# the next section header + content.
-_COLUMN_HEADER_STYLE = (
-    f"color: {_ACCENT}; font-size: 13px; font-weight: bold; "
-    f"padding-bottom: 4px;"
-)
-_SECTION_HEADER_STYLE = (
-    f"color: {_TEXT_DIM}; font-size: 10px; font-weight: bold; "
-    f"text-transform: uppercase; letter-spacing: 0.5px; "
-    f"padding-top: 4px; padding-bottom: 2px;"
-)
-_HLINE_STYLE = (
-    "background-color: rgba(255,255,255,0.10); border: none;"
-)
-
-_BTN_CONFIRM_STYLE = (
-    f"QPushButton {{ background: {_ACCENT_BG}; color: {_TEXT}; "
-    f"border: 1px solid {_ACCENT_BORDER}; border-radius: 3px; "
-    f"padding: 4px 14px; font-weight: bold; }}"
-    f"QPushButton:hover {{ background: {_ACCENT}; color: black; }}"
-)
-
-_BTN_CANCEL_STYLE = (
-    f"QPushButton {{ background: rgba(255,255,255,0.05); "
-    f"color: {_TEXT_DIM}; border: 1px solid rgba(255,255,255,0.10); "
-    f"border-radius: 3px; padding: 4px 14px; }}"
-    f"QPushButton:hover {{ background: rgba(255,255,255,0.10); "
-    f"color: {_TEXT}; }}"
-)
+# The look is the settings-dialog family's (the theme): the dialog's ground,
+# one group box per orientation under the shared group rule (its amber
+# title is the column's name), the house caption over each block of rows,
+# the root input style, the gold ticks and the dialog button pair.
 
 
 # Keys that the dialog reads/writes per orientation, in display order.
@@ -142,12 +102,12 @@ _TOOLTIPS = {
     "min_labels_per_slice": (
         "Skip 2D slices that contain fewer than this many unique cell "
         "labels.\nKeeps the training set focused on slices with rich "
-        "annotation.\nDefault: 3."
+        "annotation.\nDefault: 3 lateral, 2 axial."
     ),
     "edge_buffer": (
         "Skip slices within this many voxels of the volume edge along "
         "the relevant axis.\nAvoids partial cells clipped by the patch "
-        "boundary.\nDefault: 50."
+        "boundary.\nDefault: 5 lateral, 20 axial."
     ),
     "slices_per_patch": (
         "Maximum slices to extract per patch (per view).  0 means "
@@ -160,8 +120,8 @@ _TOOLTIPS = {
     ),
     "min_distance": (
         "Minimum spacing (in slices) between two extracted slices in "
-        "the same view.\nApplied as a soft floor after uniform "
-        "sampling — only matters if the cap is very high.\nDefault: 5."
+        "the same view.\nActs only when Slices per patch is above 0 and "
+        "below the valid count.\nDefault: 3 lateral, 5 axial."
     ),
     "remove_boundaries": (
         "Erode 1 px from the perimeter of every label to separate "
@@ -283,8 +243,8 @@ def get_default_config_for(orientation: str) -> dict:
 class ExtractionConfigDialog(QDialog):
     """Modal dialog for per-orientation extraction parameter configuration.
 
-    Two columns (Lateral / Axial) × two group boxes (Slice Sampling /
-    Mask Preprocessing) × 4 controls each = 16 widgets per column.
+    One group box per orientation (Lateral / Axial), each holding a
+    Slice Sampling block of 4 rows and a Mask Preprocessing block of 5.
     """
 
     def __init__(
@@ -296,14 +256,8 @@ class ExtractionConfigDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configure per-orientation extraction")
-        self.setMinimumWidth(720)
         self.setSizeGripEnabled(True)
-
-        # 2026-05-19 sub-commit 6: visual match to the Curation
-        # Settings dialog (qc_extraction_dialog.py) — single
-        # combined stylesheet, flat group hierarchy (no outer
-        # column-wrapping QGroupBox).
-        self.setStyleSheet(_DIALOG_STYLESHEET)
+        self.setStyleSheet(settings_dialog_style())
 
         self._scalar_defaults = dict(scalar_defaults or {})
         self._initial_config = dict(initial_config or {})
@@ -314,16 +268,16 @@ class ExtractionConfigDialog(QDialog):
             "lateral": {},
             "axial": {},
         }
+        # each column's row labels, to give its two blocks one label column
+        self._row_labels: Dict[str, list] = {}
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 12, 16, 12)
-        outer.setSpacing(10)
+        outer.setContentsMargins(*DIALOG_MARGINS)
+        outer.setSpacing(DIALOG_SPACING)
 
         # ── Title (matches QC Settings dialog pattern) ───────────────
         title = QLabel("Per-Orientation Extraction Configuration")
-        title.setStyleSheet(
-            "color: #eeeeee; font-size: 14px; font-weight: bold;"
-        )
+        title.setStyleSheet(DIALOG_TITLE_STYLE)
         outer.addWidget(title)
 
         # ── Top description ──────────────────────────────────────────
@@ -335,18 +289,14 @@ class ExtractionConfigDialog(QDialog):
             "defaults.  Settings persist per workspace."
         )
         desc.setWordWrap(True)
-        desc.setStyleSheet(f"color: {_TEXT_DIM}; font-size: 10px;")
+        desc.setStyleSheet(FLOW_SUBTITLE_STYLE)
         outer.addWidget(desc)
 
         # ── Two columns: Lateral | Axial ─────────────────────────────
-        #
-        # 2026-05-19 sub-commit 8: no QGroupBox wrappers at all.
-        # Each column = amber column header + section header +
-        # content + subtle horizontal line + section header +
-        # content.  Mirrors the "subtle horizontal line between
-        # sections" pattern of the Curation Settings dialog.
+        # One group box per orientation; inside it a caption + rows, a
+        # hairline, a caption + rows.
         grid = QGridLayout()
-        grid.setHorizontalSpacing(24)
+        grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(10)
 
         grid.addWidget(self._build_orientation_column("lateral"), 0, 0)
@@ -358,7 +308,7 @@ class ExtractionConfigDialog(QDialog):
         btn_row.setSpacing(8)
 
         self._reset_btn = QPushButton("Reset to defaults")
-        self._reset_btn.setStyleSheet(_BTN_CANCEL_STYLE)
+        self._reset_btn.setStyleSheet(SECONDARY_BTN_STYLE)
         self._reset_btn.setToolTip(
             "Restore every field in both columns to the orientation-"
             "specific default.  Does not save until you click Save."
@@ -369,12 +319,12 @@ class ExtractionConfigDialog(QDialog):
         btn_row.addStretch(1)
 
         self._cancel_btn = QPushButton("Cancel")
-        self._cancel_btn.setStyleSheet(_BTN_CANCEL_STYLE)
+        self._cancel_btn.setStyleSheet(_DIALOG_BTN_CANCEL)
         self._cancel_btn.clicked.connect(self.reject)
         btn_row.addWidget(self._cancel_btn)
 
         self._save_btn = QPushButton("Save")
-        self._save_btn.setStyleSheet(_BTN_CONFIRM_STYLE)
+        self._save_btn.setStyleSheet(_DIALOG_BTN_CONFIRM)
         self._save_btn.setDefault(True)
         self._save_btn.clicked.connect(self.accept)
         btn_row.addWidget(self._save_btn)
@@ -384,43 +334,31 @@ class ExtractionConfigDialog(QDialog):
         # Populate widget values from initial_config + scalar_defaults.
         self._populate_widgets_from_initial_state()
 
+        # every number field as wide as its longest value
+        for sb in self.findChildren(QSpinBox):
+            fit_spin_box_width(sb)
+        self._align_label_columns()
+
     # ----------------------------------------------------------------
     # Column builders
     # ----------------------------------------------------------------
 
     def _build_orientation_column(self, orientation: str) -> QWidget:
-        """Build a single orientation's column.
-
-        2026-05-19 sub-commit 8: no QGroupBox at any level.  Layout
-        is:
-          1. Bold amber column header label ("Lateral (XY)" or
-             "Axial (XZ + YZ)")
-          2. Dim "SLICE SAMPLING" section header
-          3. Form rows for the 4 slice-sampling keys
-          4. Subtle horizontal line separator
-          5. Dim "MASK PREPROCESSING" section header
-          6. Form rows for the 4 cleaning keys
-
-        Matches the "subtle horizontal line between sections"
-        pattern the user pointed to in the Curation Settings dialog.
-        """
-        container = QWidget()
-        col_lay = QVBoxLayout(container)
-        col_lay.setContentsMargins(0, 0, 0, 0)
-        col_lay.setSpacing(4)
-
-        # 1. Bold amber column header
+        """One orientation's group box: its name as the box's title, then
+        the "Slice Sampling" caption and its four rows, a hairline, the
+        "Mask Preprocessing" caption and its five rows."""
         if orientation == "lateral":
             header_text = "Lateral (XY)"
         else:
             header_text = "Axial (XZ + YZ)"
-        col_header = QLabel(header_text)
-        col_header.setStyleSheet(_COLUMN_HEADER_STYLE)
-        col_lay.addWidget(col_header)
+        container = make_dialog_group(header_text)
+        col_lay = QVBoxLayout(container)
+        col_lay.setContentsMargins(8, 8, 8, 6)
+        col_lay.setSpacing(4)
 
-        # 2. Slice Sampling section header + form
+        # Slice Sampling caption + form
         sampling_header = QLabel("Slice Sampling")
-        sampling_header.setStyleSheet(_SECTION_HEADER_STYLE)
+        sampling_header.setStyleSheet(DIALOG_CAPTION_STYLE)
         col_lay.addWidget(sampling_header)
 
         sampling_form = QFormLayout()
@@ -430,20 +368,20 @@ class ExtractionConfigDialog(QDialog):
         for key in _SAMPLING_KEYS:
             widget = self._make_spinbox(key)
             self._widgets[orientation][key] = widget
-            sampling_form.addRow(_LABELS[key] + ":", widget)
+            sampling_form.addRow(self._row_label(orientation, key), widget)
         col_lay.addLayout(sampling_form)
 
-        # 3. Subtle horizontal line separator
+        # a hairline between the two blocks
         hline = QFrame()
         hline.setFrameShape(QFrame.HLine)
         hline.setFrameShadow(QFrame.Plain)
         hline.setFixedHeight(1)
-        hline.setStyleSheet(_HLINE_STYLE)
+        hline.setStyleSheet(DIALOG_HAIRLINE_STYLE)
         col_lay.addWidget(hline)
 
-        # 4. Mask Preprocessing section header + form
+        # Mask Preprocessing caption + form
         cleaning_header = QLabel("Mask Preprocessing")
-        cleaning_header.setStyleSheet(_SECTION_HEADER_STYLE)
+        cleaning_header.setStyleSheet(DIALOG_CAPTION_STYLE)
         col_lay.addWidget(cleaning_header)
 
         cleaning_form = QFormLayout()
@@ -456,11 +394,27 @@ class ExtractionConfigDialog(QDialog):
             else:
                 widget = self._make_spinbox(key)
             self._widgets[orientation][key] = widget
-            cleaning_form.addRow(_LABELS[key] + ":", widget)
+            cleaning_form.addRow(self._row_label(orientation, key), widget)
         col_lay.addLayout(cleaning_form)
 
         col_lay.addStretch(1)
         return container
+
+    def _row_label(self, orientation: str, key: str) -> QLabel:
+        label = QLabel(_LABELS[key] + ":")
+        label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._row_labels.setdefault(orientation, []).append(label)
+        return label
+
+    def _align_label_columns(self) -> None:
+        """The two blocks of a column share one label column, so their
+        fields start at the same left edge."""
+        for labels in self._row_labels.values():
+            for label in labels:
+                label.ensurePolished()
+            width = max(label.sizeHint().width() for label in labels)
+            for label in labels:
+                label.setMinimumWidth(width)
 
     def _make_spinbox(self, key: str) -> QSpinBox:
         sb = QSpinBox()

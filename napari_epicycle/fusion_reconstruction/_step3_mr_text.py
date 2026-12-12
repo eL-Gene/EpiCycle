@@ -76,8 +76,8 @@ MR_ROW_TIP_PAIRS = "Pairs: {n} lateral + {m} axial = {t}"
 # ── Extraction ─────────────────────────────────────────────────────────────
 MR_EXTRACT_BTN = "Extract Training Pairs"
 MR_EXTRACT_TIP = (
-    "Extract orthogonal 2D slices from curated/finalized 3D volumes\n"
-    "to create image+mask training pairs for model fine-tuning.")
+    "Cut each ticked patch into 2D slices, each image with its labels, to "
+    "train on.")
 MR_CLEAR_BTN = "Clear…"
 MR_CLEAR_TIP = (
     "Delete every patch's training pairs from disk.\n"
@@ -106,7 +106,9 @@ MR_SPLIT_TITLE = "Train / Validation Split"
 MR_TRAIN_FRAC_LABEL = "Train fraction:"
 MR_CHUNK_LABEL = "Chunk size:"
 MR_SPATIAL_CB = "Keep neighbouring slices together"
-MR_SPLIT_SUMMARY = "Train 80 % · validation 20 %."
+#: the split line under Train / validation split, in whole percent
+MR_SPLIT_SUMMARY_FMT = "Train {train} % · validation {val} %."
+MR_SPLIT_SUMMARY = MR_SPLIT_SUMMARY_FMT.format(train=80, val=20)
 
 # ── Fine-Tuning ──────────────────────────────────────────────────────────
 MR_FT_TITLE = "Fine-Tuning"
@@ -129,10 +131,34 @@ MR_HINT_AXIAL = "Starts from {ax} (axial). Saves as {name}."
 MR_HINT_START_HITL = "the HITL model"
 MR_HINT_NAME_AUTO = "refined_NN"
 MR_INIT_LABEL = "Init:"
+#: the Init choices' keys: what the controller reads and a run records
 MR_INIT_ITEMS = (
     "From HITL model", "From prior refinement", "From Cellpose pretrained",
     "Import model", "From scratch")
-MR_INIT_TIP = "Weight initialization strategy for fine-tuning"
+#: what the Init combo SHOWS for a key (a key not named shows itself)
+MR_INIT_DISPLAY = {
+    "From HITL model": "Trained on your 2D slices",
+    "From prior refinement": "Refined on your 3D patches",
+    "From Cellpose pretrained": "Built-in Cellpose",
+    "Import model": "A model file",
+}
+
+
+def init_key(text: str) -> str:
+    """The Init key of a combo's shown text (a key, or anything that is
+    not text, passes through unchanged)."""
+    if not isinstance(text, str):
+        return text
+    shown = {v: k for k, v in MR_INIT_DISPLAY.items()}
+    return shown.get(text, text)
+
+
+def init_shown(key: str) -> str:
+    """What the Init combo shows for *key*."""
+    return MR_INIT_DISPLAY.get(str(key), str(key))
+MR_INIT_TIP = (
+    "Where training starts: the Step 2 model, a refined model, a Cellpose "
+    "model, a file, or nothing.")
 MR_SOURCE_LABEL = "Source:"
 MR_AXIAL_LABEL = "Axial:"
 MR_PRETRAINED_LABEL = "Pretrained:"
@@ -186,9 +212,9 @@ PRESET_DESCRIPTIONS: Dict[str, str] = {
         "100 epochs, learning rate 0.01, batch 16. The numbers the "
         "panel opens with; a safe pick when no other preset fits."),
     "quick": (
-        "100 epochs, learning rate 0.01, batch 32. A larger batch runs "
-        "faster; use it to check whether new curated data helped before "
-        "a long run."),
+        "100 epochs, learning rate 0.01, batch 32. Half the weight updates "
+        "of default, so it is faster and learns less: a check before a long "
+        "run."),
     "thorough": (
         "1000 epochs, learning rate 0.01, batch 16. A long run for a "
         "final model; it is slow, so use it sparingly."),
@@ -197,9 +223,8 @@ PRESET_DESCRIPTIONS: Dict[str, str] = {
         "keep what the starting model already knows; pair it with an "
         "Init that starts from a trained model."),
     "dense_tissue": (
-        "750 epochs, batch 8, the minimum-masks filter off. A smaller "
-        "batch needs less memory on crowded slices, and every fragment "
-        "stays in as training signal."),
+        "750 epochs, batch 8. A smaller batch needs less memory on crowded "
+        "slices; Min train masks stays 0, so every pair trains."),
     "stratified_epithelia": (
         "500 epochs, learning rate 0.01, channels green (segment) and "
         "red (helper). Changes nothing if you have not moved the "
@@ -211,6 +236,33 @@ PRESET_DESCRIPTIONS: Dict[str, str] = {
 #: channel the model segments, and an optional helper
 MR_CHAN1_LABEL = "Channel to segment:"
 MR_CHAN2_LABEL = "Helper channel:"
+#: the optimiser box: Cellpose trains with AdamW unless SGD is ticked
+MR_SGD_LABEL = "Use SGD (instead of AdamW)"
+MR_SGD_TIP = "Use SGD optimizer with momentum instead of AdamW."
+#: Advanced's tooltips, stating what Cellpose's train_seg does with each
+MR_BATCH_TIP = (
+    "How many 224 × 224 crops go through the network per step.\n"
+    "  • Higher (32, 64): fewer, steadier steps, more GPU memory.\n"
+    "  • Lower (8, 4): less memory, noisier steps; for small GPUs or very "
+    "dense slices.\n"
+    "If you hit CUDA out-of-memory errors, reduce this first.")
+MR_LR_TIP = (
+    "The size of each weight update, one per batch step.\n"
+    "Cellpose ramps it up over the first 10 epochs, then holds it; only "
+    "runs over 100 epochs halve it in steps near the end.\n"
+    "EpiCycle's default is 0.01; lower (0.001) changes a pretrained model "
+    "more gently.")
+MR_SEED_TIP = (
+    "Seeds numpy once before training (0: not seeded).\n"
+    "Cellpose reseeds its own random draws every epoch, so two runs with "
+    "the same seed are not identical.")
+MR_RESCALE_TIP = (
+    "On: training crops are randomly resized within Cellpose's usual "
+    "range.\n"
+    "Off: that random range widens (scale range 1.0 instead of 0.5).")
+MR_FLOWS_TIP = (
+    "Recompute the flows from the masks during training.\n"
+    "No effect with pairs held in memory.")
 
 # ── Model Output ─────────────────────────────────────────────────────────
 MR_OUT_TITLE = "Model Output"
@@ -228,11 +280,12 @@ MR_CARD_FOLDER = "Folder"
 MR_CARD_FOLDER_EMPTY = "—"
 MR_USE_BTN = "Use for Re-Prediction"
 MR_USE_TIP = (
-    "Set this model as the prediction source and return to Predict + "
-    "Reconstruct")
+    "Make this model the run's model for the next Predict, and open "
+    "Predict + Reconstruct.")
 MR_VIEW_MODELS_BTN = "View Refined Models…"
 MR_VIEW_MODELS_TIP = (
-    "Open a dialog listing every refined model in this workspace")
+    "Lists this run's refined models, with the Step 2 models beside them, "
+    "in a window.")
 MR_NEW_RUN_HINT = (
     "To try it on the curated patches without touching them, make a New "
     "Run in Predict + Reconstruct and pick {name} there.")

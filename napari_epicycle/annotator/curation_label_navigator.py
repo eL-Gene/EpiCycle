@@ -87,10 +87,19 @@ def _tier_button_style(tier: str) -> str:
 # on-screen color, sourced from the active Labels layer's colormap.
 # All other columns are keyed by symbolic constants below; updating
 # _COLUMNS auto-shifts indices via range(...).
-_COLUMNS = ("", "ID", "Area", "Z", "Score", "Tier")
+# The size column holds the row's "area" value: a 3D size, so it says
+# Volume (the constant keeps its old name; the sort reads the same key).
+# No unit in the header: a measured row is in µm³ when the patch has a
+# voxel size, a row added since the last Extract is a voxel count; the
+# header's tooltip says so.
+_COLUMNS = ("", "ID", "Volume", "Z", "Score", "Tier")
+#: the Volume header's tooltip (a guide quotes it)
+VOLUME_HEADER_TIP = (
+    "µm³ when the patch has a voxel size; a voxel count for objects added "
+    "since the last Extract.")
 _COL_COLOR, _COL_ID, _COL_AREA, _COL_Z, _COL_SCORE, _COL_TIER = range(6)
 
-_SORT_OPTIONS = ["Tier", "Area (desc)", "Z (asc)", "ID (asc)", "Score (asc)"]
+_SORT_OPTIONS = ["Tier", "Volume (desc)", "Z (asc)", "ID (asc)", "Score (asc)"]
 
 
 # ---------------------------------------------------------------------------
@@ -461,12 +470,92 @@ class _TierPillDelegate(QStyledItemDelegate):
 
 
 #: The Delete Label button's tooltip (one sentence per line: a plain-text
-#: tooltip does not wrap).
+#: tooltip does not wrap).  Under an isolation the annotator deletes the
+#: brush label (the header's Painting: number) when it is one of the labels
+#: shown, not the clicked row.
 DELETE_LABEL_TIP = (
-    "Delete Label removes the highlighted row's object.\n"
-    "While objects are isolated, it removes the object your brush is on "
-    "(the Painting number) if that object is one of the isolated ones.\n"
-    "Undo puts it back."
+    "Deletes the label of the row you clicked last: it leaves the views.\n"
+    "While Isolate or Isolate while painting hides the others, "
+    "it deletes the Painting: label, if shown.\n"
+    "Undo, beside Save Curation, puts it back."
+)
+
+#: + New Label and Delete Label while greyed.  The annotator greys both
+#: while an edit waits for its Accept, while the Merge or Batch Refine
+#: window is open, and after a paint stroke until another label is selected
+#: (the stroke's undo copy for Clear Edits is still held).
+LABEL_ACTION_GREY_TIP = (
+    "Grey while a Reshape, Refine, Add or interpolation waits for its Accept,\n"
+    "or while the Merge or Batch Refine window is open.\n"
+    "After you paint, it waits until you select another label: "
+    "Clear Edits can still undo the strokes."
+)
+
+#: Merge Into... opens the Merge window: the clicked row's label stays and
+#: the neighbours ticked there join it.
+MERGE_INTO_TIP = (
+    "Opens the Merge window for the label of the row you clicked last.\n"
+    "The neighbours you tick there join that label."
+)
+
+#: Merge Into... while greyed: any open edit (Add included) or the Batch
+#: Refine window; an open Merge window does not grey it.
+MERGE_INTO_GREY_TIP = (
+    "Grey while a Reshape, Refine, Add or interpolation waits for its Accept,\n"
+    "or while the Batch Refine window is open."
+)
+
+#: The Isolate box: one row click isolates at once; several rows wait for
+#: Render Selected.
+ISOLATE_TIP = (
+    "Shows only the selected rows' labels, in every view.\n"
+    "One click shows one label; after Ctrl+click, press Render Selected."
+)
+
+#: Auto-advance skips the good, curated and garbage rows.
+AUTO_ADVANCE_TIP = (
+    "After a Mark or Delete Label, selects the next review or bad row below."
+)
+
+#: Isolate while painting follows the brush label.
+PAINT_ISOLATE_TIP = (
+    "Shows only the label your next paint stroke adds to, in every view.\n"
+    "It follows + New Label, a row click and a right-click.\n"
+    "Of the two Isolate boxes, the one you used last wins."
+)
+
+#: Render Selected: the views wait after a Ctrl / Shift click until it is
+#: pressed; it is enabled only with Isolate ticked and two or more selected
+#: rows that differ from what is shown.
+RENDER_SELECTED_TIP = (
+    "Shows the labels of all the selected rows at once.\n"
+    "After a Ctrl+click the views wait for this button.\n"
+    "You can press it while Isolate is ticked and two or more selected rows "
+    "differ from the views."
+)
+
+#: A row painted by hand with no tier yet (its Tier cell is empty).
+UNTIERED_ROW_TIP = (
+    "A label you painted, with no tier yet.\n"
+    "Give it one with a Mark button right of the table."
+)
+
+
+def tier_box_tip(tier: str) -> str:
+    """A tier box's tooltip: the box filters the table's rows, never the
+    labels drawn in the views."""
+    return (f"Untick to hide the {tier} rows from this table.\n"
+            "The labels stay shown in the views.")
+
+#: The Right-click -> select tick's tooltip.  The annotator's gate refuses a
+#: right-click while an edit holds the volume or a Merge / Batch Refine
+#: window is open; it never looks at the brush, since a right click does not
+#: paint.
+RIGHT_CLICK_SELECT_TIP = (
+    "Right-click a label in a side view (XY, XZ or YZ) to select its row here.\n"
+    "Off while a Reshape, Refine, Add or interpolation waits for its Accept,\n"
+    "and while the Merge or Batch Refine window is open.\n"
+    "Painting does not turn it off."
 )
 
 
@@ -598,16 +687,32 @@ class CurationLabelNavigator(QWidget):
             SECONDARY_BTN_STYLE,
             SEPARATOR_LINE_STYLE,
             TOGGLE_BTN_STYLE,
+            PANEL_GOLD,
+            help_button,
         )
+        from napari_epicycle.ui_shell._guides import guides_dir
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
 
-        # --- Editing header ---
-        self._editing_header = QLabel("")
+        # --- Editing header, with the navigator's own `?` at its right ---
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(6)
+        self._editing_header = QLabel("", self)
         self._editing_header.setStyleSheet(_HEADER_TITLE_STYLE)
-        layout.addWidget(self._editing_header)
+        header_row.addWidget(self._editing_header, 1)
+        self._help_btn = help_button(
+            self,
+            guide_path=str(guides_dir() / "annotator_3d_navigator.md"),
+            title="Label Navigator",
+            accent=PANEL_GOLD,
+            tooltip="Help: Label Navigator",
+            crumb="Step 3 › 3D annotator",
+        )
+        header_row.addWidget(self._help_btn, 0, Qt.AlignTop)
+        layout.addLayout(header_row)
 
         # --- Summary line ---
         self._summary_label = QLabel("0 labels")
@@ -647,35 +752,35 @@ class CurationLabelNavigator(QWidget):
         self._tier_filter_curated.setStyleSheet(
             _tier_filter_checkbox_style(TIER_COLORS["curated"])
         )
-        self._tier_filter_curated.setToolTip("Show curated-tier labels")
+        self._tier_filter_curated.setToolTip(tier_box_tip("curated"))
 
         self._tier_filter_good = QCheckBox("G")
         self._tier_filter_good.setChecked(True)
         self._tier_filter_good.setStyleSheet(
             _tier_filter_checkbox_style(TIER_COLORS["good"])
         )
-        self._tier_filter_good.setToolTip("Show good-tier labels")
+        self._tier_filter_good.setToolTip(tier_box_tip("good"))
 
         self._tier_filter_review = QCheckBox("R")
         self._tier_filter_review.setChecked(True)
         self._tier_filter_review.setStyleSheet(
             _tier_filter_checkbox_style(TIER_COLORS["review"])
         )
-        self._tier_filter_review.setToolTip("Show review-tier labels")
+        self._tier_filter_review.setToolTip(tier_box_tip("review"))
 
         self._tier_filter_bad = QCheckBox("B")
         self._tier_filter_bad.setChecked(True)
         self._tier_filter_bad.setStyleSheet(
             _tier_filter_checkbox_style(TIER_COLORS["bad"])
         )
-        self._tier_filter_bad.setToolTip("Show bad-tier labels")
+        self._tier_filter_bad.setToolTip(tier_box_tip("bad"))
 
         self._tier_filter_garbage = QCheckBox("Ga")
         self._tier_filter_garbage.setChecked(True)
         self._tier_filter_garbage.setStyleSheet(
             _tier_filter_checkbox_style(TIER_COLORS["garbage"])
         )
-        self._tier_filter_garbage.setToolTip("Show garbage-tier labels")
+        self._tier_filter_garbage.setToolTip(tier_box_tip("garbage"))
 
         filter_row.addWidget(self._tier_filter_curated)
         filter_row.addWidget(self._tier_filter_good)
@@ -698,6 +803,8 @@ class CurationLabelNavigator(QWidget):
         # --- Table ---
         self._table = QTableWidget(0, len(_COLUMNS))
         self._table.setHorizontalHeaderLabels(_COLUMNS)
+        self._table.horizontalHeaderItem(_COL_AREA).setToolTip(
+            VOLUME_HEADER_TIP)
         self._table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -800,9 +907,7 @@ class CurationLabelNavigator(QWidget):
         self._delete_label_btn.setStyleSheet(DESTRUCTIVE_BTN_STYLE)
 
         self._merge_btn = QPushButton("Merge Into\u2026")
-        self._merge_btn.setToolTip(
-            "Merge selected label into another label (relabel)"
-        )
+        self._merge_btn.setToolTip(MERGE_INTO_TIP)
         self._merge_btn.setStyleSheet(SECONDARY_BTN_STYLE)
 
         # Batch Refine \u2014 launches the floating Batch Refine dialog
@@ -912,16 +1017,11 @@ class CurationLabelNavigator(QWidget):
         self._focused_mode_btn.setStyleSheet(TOGGLE_BTN_STYLE)
 
         self._isolate_cb = QCheckBox("Isolate")
-        self._isolate_cb.setToolTip(
-            "Show only selected labels in all viewers "
-            "(Ctrl+Click to multi-select)"
-        )
+        self._isolate_cb.setToolTip(ISOLATE_TIP)
         self._isolate_cb.setStyleSheet(_PLAIN_CHECKBOX_STYLE)
 
         self._auto_advance_cb = QCheckBox("Auto-advance")
-        self._auto_advance_cb.setToolTip(
-            "Automatically navigate to next label after triage action"
-        )
+        self._auto_advance_cb.setToolTip(AUTO_ADVANCE_TIP)
         self._auto_advance_cb.setStyleSheet(_PLAIN_CHECKBOX_STYLE)
 
         # "Isolate while painting" —
@@ -932,31 +1032,20 @@ class CurationLabelNavigator(QWidget):
         # the annotator's on_paint_label_changed callback.  Off by
         # default; persists for the session.
         self._paint_isolate_cb = QCheckBox("Isolate while painting")
-        self._paint_isolate_cb.setToolTip(
-            "Show only the label currently selected by the brush.  "
-            "Auto-follows when you click New Label, switch labels via "
-            "the navigator, or paint + auto-increment.  Useful for "
-            "isolating a newly-painted cell while you build it up.  "
-            "Independent of the main Isolate checkbox — last "
-            "isolation request wins."
-        )
+        self._paint_isolate_cb.setToolTip(PAINT_ISOLATE_TIP)
         self._paint_isolate_cb.setStyleSheet(_PLAIN_CHECKBOX_STYLE)
 
         # Right-click → select: when ON, right-clicking a label in any
         # subviewer focuses that label's row in this navigator (scroll
         # + select + trigger isolate-if-on).  Gated server-side by the
         # annotator's _right_click_navigate_allowed() guard so it
-        # silently no-ops during any refinement op, while the merge
-        # dialog is open, while in paint/erase mode, on background
-        # clicks, etc.  Default ON, session-only (resets on relaunch).
+        # silently no-ops while an edit is open (Reshape, Refine, Add,
+        # interpolation), while the Merge or Batch Refine window is open,
+        # on background clicks, etc.  The brush mode is never a reason.
+        # Default ON, session-only (resets on relaunch).
         self._right_click_select_cb = QCheckBox("Right-click → select")
         self._right_click_select_cb.setChecked(True)
-        self._right_click_select_cb.setToolTip(
-            "Right-click a label in any subviewer to focus it in this "
-            "list (scroll + select).  Disabled automatically during "
-            "refinement ops (interp / split / smooth), while the Merge "
-            "dialog is open, and while painting."
-        )
+        self._right_click_select_cb.setToolTip(RIGHT_CLICK_SELECT_TIP)
         self._right_click_select_cb.setStyleSheet(_PLAIN_CHECKBOX_STYLE)
 
         # "Render Selected" button — Option B for multi-isolation perf.
@@ -972,12 +1061,7 @@ class CurationLabelNavigator(QWidget):
         #             selection == last_rendered (in sync)
         #   enabled accent: selection != last_rendered (waiting to render)
         self._render_selected_btn = QPushButton("Render Selected")
-        self._render_selected_btn.setToolTip(
-            "Render the current multi-selection in the viewer (one shot).\n"
-            "Lights up when your selection differs from what's rendered.\n"
-            "For single-label clicks, isolation auto-fires — you only "
-            "need this for multi-select via Ctrl/Shift+click."
-        )
+        self._render_selected_btn.setToolTip(RENDER_SELECTED_TIP)
         self._render_selected_btn.setStyleSheet(TOGGLE_BTN_STYLE)
         self._render_selected_btn.setCheckable(True)  # uses :checked accent
         self._render_selected_btn.setEnabled(False)
@@ -2255,7 +2339,7 @@ class CurationLabelNavigator(QWidget):
                     d.get("label_id", 0),
                 )
             )
-        elif sort_text == "Area (desc)":
+        elif sort_text == "Volume (desc)":
             visible.sort(key=lambda d: d.get("area", 0), reverse=True)
         elif sort_text == "Z (asc)":
             visible.sort(
@@ -2379,12 +2463,7 @@ class CurationLabelNavigator(QWidget):
             # background (~#2b2b2b) but not loud.  Pairs with italic
             # for a "needs your attention" cue.
             _UNTRIAGED_BG = QBrush(QColor("#3a342a"))
-            _UNTRIAGED_TOOLTIP = (
-                "Newly painted label, not yet triaged.  Click Preview "
-                "/ Accept on the Refinement controls to commit it as "
-                "curated, or mark a tier directly from the buttons "
-                "above."
-            )
+            _UNTRIAGED_TOOLTIP = UNTIERED_ROW_TIP
 
             for row_idx, data in enumerate(visible):
                 label_id = data["label_id"]
@@ -2851,12 +2930,7 @@ class CurationLabelNavigator(QWidget):
             )
             self._delete_label_btn.setToolTip(DELETE_LABEL_TIP)
         else:
-            disabled_msg = (
-                "Disabled while a refinement op is active "
-                "(interpolation / split / smooth / merge dialog) or "
-                "an uncommitted paint stroke is in flight.  Accept / "
-                "Reject / Clear Edits / close dialog to re-enable."
-            )
+            disabled_msg = LABEL_ACTION_GREY_TIP
             self._new_label_btn.setToolTip(disabled_msg)
             self._delete_label_btn.setToolTip(disabled_msg)
 
@@ -2933,15 +3007,9 @@ class CurationLabelNavigator(QWidget):
         """
         self._merge_btn.setEnabled(bool(enabled))
         if enabled:
-            self._merge_btn.setToolTip(
-                "Merge selected label into another label (relabel)"
-            )
+            self._merge_btn.setToolTip(MERGE_INTO_TIP)
         else:
-            self._merge_btn.setToolTip(
-                "Disabled while a refinement op is active "
-                "(interpolation / split / smooth). "
-                "Accept or Reject the current op first."
-            )
+            self._merge_btn.setToolTip(MERGE_INTO_GREY_TIP)
 
     def _on_isolate_toggled(self, checked: bool) -> None:
         """Toggle multi-label isolation via colormap."""

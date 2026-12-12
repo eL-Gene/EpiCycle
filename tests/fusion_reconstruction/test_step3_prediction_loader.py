@@ -204,7 +204,18 @@ def test_an_absent_one_channel_key_reads_multi_channel():
     assert PP.recorded(_manifest([2, 1]))["one_channel"] is False
     assert PP.recorded(_manifest([2, 1], one_channel=True))["one_channel"]
     assert PP.recorded(None) == {"codes": None, "axes": None,
-                                 "one_channel": False}
+                                 "one_channel": False, "diameter_px": None}
+
+
+def test_the_recorded_diameter_sets_the_object_size():
+    m = _manifest([2, 1])
+    assert PP.recorded(m)["diameter_px"] is None
+    m["seg_config"]["diameter"] = 17.0
+    assert PP.recorded(m)["diameter_px"] == 17.0
+    m["diameter_px"] = 23.5                  # the per-patch pixel number
+    assert PP.recorded(m)["diameter_px"] == 23.5
+    m["diameter_px"], m["seg_config"]["diameter"] = 0, None
+    assert PP.recorded(m)["diameter_px"] is None
 
 
 # ------------------------------------------------------------ the maps
@@ -235,7 +246,7 @@ def test_the_header_gives_the_shape_and_the_limit_refuses(tmp_path):
     assert err.value.shape == (1000, 1000, 1000)
     assert PP.too_large_sentence(err.value.shape) == (
         "This patch is too large to show its prediction here: "
-        "1000 × 1000 × 1000 voxels, and the window shows up to 200 million.")
+        "1000 × 1000 × 1000 voxels. The window shows up to 200 million.")
 
 
 def test_the_probability_goes_through_minus_six_to_six(tmp_path):
@@ -343,7 +354,11 @@ def test_the_open_read_on_a_one_channel_patch(tmp_path):
     out = PP.load_open(cache, "one_ch", stack, man, "default")
     assert out["image"]["mode"] == "one"
     assert out["caption"] == T.PRED_LEFT_ONE_CHANNEL
-    assert out["map"]["pass"] == "xy" and out["map"]["kind"] == "probs"
+    # the XY tab's two maps
+    assert out["map"]["pass"] == "xy"
+    assert out["map"]["prob"].dtype == np.uint8
+    assert out["map"]["comps"].shape == (2,) + ZYX_SHAPE
+    assert out["diameter_px"] is None
     assert out["shape"] == ZYX_SHAPE and not out["shape_changed"]
     assert out["lines"]["line2"] == "channel to segment 2: green · helper 1: red"
 
@@ -467,3 +482,138 @@ def test_the_loader_answers_on_a_real_thread(tmp_path):
             assert sink.thread_ids == [main_id]       # delivered queued
         else:
             assert sink.got[0][1][0] == "error"
+
+
+# ------------------------------------------------------------ a tab's reads
+
+def test_a_pass_reads_both_its_maps_headers_first(tmp_path, monkeypatch):
+    cache = _cache(tmp_path)
+    order = []
+    real_header, real_full = PP.read_header, PP._load_full
+
+    def header(path):
+        order.append(("head", Path(str(path)).name))
+        return real_header(path)
+
+    def full(path):
+        order.append(("read", Path(str(path)).name))
+        return real_full(path)
+
+    monkeypatch.setattr(PP, "read_header", header)
+    monkeypatch.setattr(PP, "_load_full", full)
+    m = PP.load_pass(cache, "p", "xz")
+    assert m["pass"] == "xz" and m["shape"] == (4, 8, 8)
+    assert m["prob"].dtype == np.uint8 and m["comps"].shape == (2, 4, 8, 8)
+    reads = [n for k, n in order if k == "read"]
+    assert reads == ["p_xz_probs.npy", "p_xz_flows.npy"]
+    first_read = next(i for i, (k, _n) in enumerate(order) if k == "read")
+    assert {n for k, n in order[:first_read]} == {"p_xz_probs.npy",
+                                                  "p_xz_flows.npy"}
+
+
+def test_all_three_reads_the_six_maps_one_after_another(tmp_path):
+    cache = _cache(tmp_path)
+    out = PP.load_view(cache, "p", "all")
+    assert out["pass"] == "all" and out["shape"] == (4, 8, 8)
+    assert list(out["passes"]) == list(PP.PASSES)
+    for p, m in out["passes"].items():
+        assert m["pass"] == p and "prob" in m and "comps" in m
+    assert PP.load_view(cache, "p", "yz")["pass"] == "yz"
+    with pytest.raises(ValueError):
+        PP.view_passes("xyz")
+
+
+def test_all_three_has_a_lower_limit(tmp_path, monkeypatch):
+    cache = _cache(tmp_path)
+    monkeypatch.setattr(PP, "PRED_ALL_MAX_VOXELS", 100)
+    with pytest.raises(PP.PreviewTooLarge) as err:
+        PP.load_all(cache, "p")
+    assert err.value.limit == 100 and err.value.view == "all"
+    PP.load_pass(cache, "p", "xy")              # one pass still reads
+    sentence = PP.too_large_sentence((200, 1024, 1024), "all")
+    assert sentence == T.S3_PRED_TOO_LARGE_ALL.format(
+        size="200 × 1024 × 1024", limit="0")
+    assert PP.too_large_sentence((200, 1024, 1024)).startswith(
+        "This patch is too large to show its prediction here")
+
+
+def test_the_input_names_every_channel_it_was_given():
+    base = {"seg": np.zeros((2, 3, 3), np.uint8),
+            "helper": np.zeros((2, 3, 3), np.uint8), "guessed": False}
+    pair = PP.input_channels(dict(base, mode="pair", codes=(2, 1)))
+    assert [(c[0], c[1]) for c in pair] == [
+        ("2 green", PP.CHANNEL_GREEN), ("1 red", PP.CHANNEL_RED)]
+    assert [c[2] for c in pair] == ["seg", "helper"]
+    # the colour follows the code, not the role
+    swapped = PP.input_channels(dict(base, mode="pair", codes=(1, 2)))
+    assert [(c[0], c[1]) for c in swapped] == [
+        ("1 red", PP.CHANNEL_RED), ("2 green", PP.CHANNEL_GREEN)]
+    assert swapped[0][3] == "channel to segment: 1: red"
+    assert swapped[1][3] == "helper: 2: green"
+    blue = PP.input_channels(dict(base, mode="seg", codes=(3, 0)))
+    assert blue[0][1] == PP.CHANNEL_BLUE
+    one = PP.input_channels(dict(base, mode="one", codes=(2, 1)))
+    assert [c[0] for c in one] == [T.PRED_CHIP_ONLY_CHANNEL]
+    assert one[0][1] == PP.CHANNEL_GREY
+    assert PP.channel_note(dict(base, mode="one")) == ""
+    avg = PP.input_channels(dict(base, mode="avg", codes=(0, 2)))
+    assert [c[0] for c in avg] == [T.PRED_CHIP_ALL_CHANNELS]
+    assert PP.channel_note(dict(base, mode="avg")) == T.PRED_CHIP_AVERAGED
+    guess = dict(base, mode="seg", codes=(1, 0), guessed=True)
+    assert [c[0] for c in PP.input_channels(guess)] == ["1 red"]
+    assert PP.channel_note(guess) == "not recorded: showing channel 1"
+    assert PP.input_channels(None) == []
+
+
+def test_the_composite_adds_each_channel_in_its_colour():
+    seg = np.full((2, 2), 200, np.uint8)
+    helper = np.full((2, 2), 50, np.uint8)
+    pair = PP.render_composite([seg, helper],
+                               [PP.CHANNEL_GREEN, PP.CHANNEL_RED])
+    swapped = PP.render_composite([seg, helper],
+                                  [PP.CHANNEL_RED, PP.CHANNEL_GREEN])
+    assert int(swapped[0, 0, 0]) == 200 and int(swapped[0, 0, 1]) == 50
+    assert np.array_equal(pair, PP.render_image(seg, helper))
+    grey = PP.render_composite([seg], [PP.CHANNEL_GREY])
+    assert np.array_equal(grey, PP.render_image(seg))
+    assert grey.flags["C_CONTIGUOUS"] and grey.dtype == np.uint8
+
+
+def test_all_three_reads_all_six_headers_before_any_array(tmp_path,
+                                                          monkeypatch):
+    cache = _cache(tmp_path)
+    order = []
+    real_header, real_full = PP.read_header, PP._load_full
+
+    def header(path):
+        order.append(("head", Path(str(path)).name))
+        return real_header(path)
+
+    def full(path):
+        order.append(("read", Path(str(path)).name))
+        return real_full(path)
+
+    monkeypatch.setattr(PP, "read_header", header)
+    monkeypatch.setattr(PP, "_load_full", full)
+    PP.load_all(cache, "p")
+    first_read = next(i for i, (k, _n) in enumerate(order) if k == "read")
+    heads = {n for k, n in order[:first_read] if k == "head"}
+    assert heads == {f"p_{p}_{k}.npy" for p in PP.PASSES for k in PP.KINDS}
+    assert [n for k, n in order if k == "read"] == [
+        f"p_{p}_{k}.npy" for p in PP.PASSES for k in PP.KINDS]
+
+
+def test_the_size_limits_are_the_pinned_values():
+    import json
+    fx = json.loads((Path(__file__).resolve().parent / "fixtures" /
+                     "prediction_window_geometry.json").read_text(
+                         encoding="utf-8"))
+    assert PP.PRED_MAX_VOXELS == fx["limits"]["one_pass"]
+    assert PP.PRED_ALL_MAX_VOXELS == fx["limits"]["all_three"]
+    assert PP.view_limit("all") == fx["limits"]["all_three"]
+    assert PP.view_limit("xz") == fx["limits"]["one_pass"]
+
+
+def test_logit_zero_is_the_colour_tables_index_128():
+    assert int(PP.prob_to_uint8(np.zeros((1, 1, 1), np.float32))[0, 0, 0]) \
+        == 128

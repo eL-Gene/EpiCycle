@@ -263,7 +263,9 @@ def test_the_spacing_dialog_is_the_golden(qapp):
     ``feature/step3-recon-r7a`` at ``326fd5a3``, before the lift into
     ``ui_shell/_set_spacing_dialog.py``) and is never regenerated to make
     the test pass; it is written only with ``STEP4_SPACING_GOLDEN_WRITE=1``
-    AND the file missing."""
+    AND the file missing.  One deliberate hand edit since: the OK button's
+    three ``styleSheet`` entries gained ``theme.DIALOG_BTN_DISABLED`` when
+    the dialog family's confirm styles took the greyed rule."""
     got = G.build_spacing_dialog_states(qapp)
     path = G.SPACING_DIALOG_GOLDEN
     if not path.exists():

@@ -191,10 +191,16 @@ def collapsible(title: str, engine: str = "", *,
 
 
 def sub_header(parent, title: str, guide_path: str = "", *, accent: str,
-               help_buttons=None, guide: str = "") -> QHBoxLayout:
+               help_buttons=None, guide: str = "",
+               tooltip: str = None, card: str = None,
+               section: str = None) -> QHBoxLayout:
     """A section sub-header: the bold title, and a ``?`` opening
     *guide_path* in *accent* when a guide is given (the button is appended
-    to *help_buttons* as ``(button, guide)``, an output list)."""
+    to *help_buttons* as ``(button, guide)``, an output list).  *tooltip*,
+    when given, is the ``?``'s hover text (else the shared default).
+    *card* opens the guide on that quick card (by title or slug; a name the
+    guide lacks opens card 1), *section* at that heading's slug; left out,
+    the guide opens at its top as before."""
     row = QHBoxLayout()
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(8)
@@ -203,7 +209,9 @@ def sub_header(parent, title: str, guide_path: str = "", *, accent: str,
     row.addWidget(lbl)
     row.addStretch(1)
     if guide_path:
-        btn = help_button(parent, guide_path, title, accent=accent)
+        extra = {k: v for k, v in (("tooltip", tooltip), ("card", card),
+                                   ("section", section)) if v}
+        btn = help_button(parent, guide_path, title, accent=accent, **extra)
         row.addWidget(btn)
         if help_buttons is not None:
             help_buttons.append((btn, guide))

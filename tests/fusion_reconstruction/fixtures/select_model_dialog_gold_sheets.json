@@ -1,0 +1,6 @@
+{
+ "_comment": "The Select model window sheet strings as they were before the accent keyword (the gold look); the gold accent must rebuild them byte for byte.",
+ "dialog_ground_and_labels": "QDialog { background: #2b2b2b; border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; }QLabel { color: #e0e0e0; font-size: 11px; }",
+ "primary_button": "QPushButton { background: rgba(212,168,67,0.20); color: #e0e0e0; border: 1px solid rgba(212,168,67,0.40); border-radius: 3px; padding: 4px 14px; font-weight: bold; }QPushButton:hover { background: #d4a843; color: black; }QPushButton:disabled { background: rgba(212,168,67,0.06); color: #999999; border: 1px solid rgba(255,255,255,0.10); }",
+ "secondary_button": "QPushButton { background: rgba(255,255,255,0.05); color: #999999; border: 1px solid rgba(255,255,255,0.10); border-radius: 3px; padding: 4px 14px; }QPushButton:hover { background: rgba(255,255,255,0.10); color: #e0e0e0; }QPushButton:disabled { background: rgba(255,255,255,0.02); color: rgba(255,255,255,0.20); }"
+}

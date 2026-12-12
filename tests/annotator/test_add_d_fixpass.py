@@ -3,7 +3,7 @@
 Pinned here:
 
 * Whole patch pressed with no box (S2) keeps the run picked under Markers,
-  as Whole patch at the top of Numbers… does: the page it was offered for
+  as Whole patch at the top of Size & position… does: the page it was offered for
   is the page it starts from;
 * that run is READ when the whole patch (or a box) starts with it picked
   and not yet in memory -- a run picked with no box up is not read then,

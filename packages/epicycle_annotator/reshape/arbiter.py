@@ -26,8 +26,9 @@ Mechanically, after the solver runs and **before anything is written**:
 Two properties of step 3 that the tests pin down:
 
 * the rule is **scale-relative**, so a bright cell raises its own bar.  That is
-  why ``zdepth_correct`` is mandatory on the wall channel whenever the arbiter
-  is on (enforced in :class:`~.spec.ReshapeSpec`), and why the synthetic fixture
+  why ``zdepth_correct`` is recommended on the wall channel whenever the
+  arbiter is on (the engine only warns when it is off; nothing enforces it),
+  and why the synthetic fixture
   includes a bright-cell case.
 * the interface band is built in **physical units**.  One ``binary_dilation``
   step is one *voxel* per axis, so at 5x Z anisotropy a voxel-unit band is 5x

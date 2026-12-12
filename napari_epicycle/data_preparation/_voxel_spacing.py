@@ -205,6 +205,36 @@ def resolve_stack_spacing(record: Optional[Dict[str, Any]],
 # merges ONE entry and replaces it atomically, so two controllers cannot
 # overwrite each other's entries.  Qt-free; it never raises on a read.
 
+def spacing_for_patch_file(workspace: str, path: str
+                           ) -> Optional[Tuple[float, float, float]]:
+    """The ``(z, y, x)`` spacing to DRAW a patch file at, or ``None``.
+
+    The same order as every other step: the patch's own ``user`` entry in
+    ``patch_spacing.json``, then :func:`resolve_stack_spacing` (Step 1's
+    registry; a processed patch its store's own scale, never the raw
+    source's).  A value read from the file's own tags must also pass Step 1's
+    ceiling rule (an older version baked a print resolution into them).
+    ``None`` means unknown: draw square voxels.  Never raises."""
+    if not workspace or not path:
+        return None
+    try:
+        record = {}
+        entries = read_patch_spacing_file(workspace, quarantine=False)
+        entry = find_patch_spacing(entries, patch_spacing_key(path, workspace))
+        if entry is not None:
+            record = {"spacing": entry}
+        res = resolve_stack_spacing(record, read_step1_state(workspace), path,
+                                    workspace)
+        if not res:
+            return None
+        zyx = [float(v) for v in res["zyx"]]
+        if res.get("source") == "file" and not _recordable(zyx):
+            return None
+        return (zyx[0], zyx[1], zyx[2])
+    except Exception:      # noqa: BLE001 -- display only, never raise
+        return None
+
+
 PATCH_SPACING_FILENAME = "patch_spacing.json"
 PATCH_SPACING_SCHEMA = 1
 

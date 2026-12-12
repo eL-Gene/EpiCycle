@@ -104,6 +104,18 @@ def test_a_cross_bucket_init_stays_bootstrap(ws):
     assert P.model_kind(w, workspace=str(ws)) == "bootstrap"
 
 
+def test_a_cumulative_round_of_one_run_stays_bootstrap(ws):
+    """A run's round after 0 starts from its own earlier round: Step 2
+    writes ``init.mode == "inherited"`` with no ``inherited_from_*`` for
+    it.  That is the run going on, not a model started from a refined
+    model or another run."""
+    prior = ws / "artifacts" / "step2" / "runs" / "cells" / "lateral" / \
+        "round_00" / "model" / "cells_lateral_round_00"
+    w = step2_model(ws, rnd=1, init_mode="inherited", init_path=str(prior),
+                    init_combo_text="Prior checkpoint: cells_lateral_round_00")
+    assert P.model_kind(w, workspace=str(ws)) == "bootstrap"
+
+
 def test_a_step2_model_from_a_refined_bundle_is_domain_specialized(ws):
     w = step2_model(ws, init_mode="step3_refined",
                     inherited_from_step3_bundle="mybundle",
@@ -554,11 +566,13 @@ def test_flatten_items_is_generic():
     items = P.flatten_items({"a": 1, "b": {"c": None, "d": {"e": [1, 2]}},
                              "f": []})
     assert items == [("a", 1), ("b.c", None), ("b.d.e", [1, 2]), ("f", [])]
-    assert P.display_value(None, empty="—") == "—"
-    assert P.display_value([1, "x"], empty="—") == "1, x"
-    assert P.display_value([], empty="—") == "—"
-    assert P.display_value(True, empty="—") == "true"
-    assert P.display_value(0.5, empty="—") == "0.5"
+    # the window's values are in words now (``plain_value``)
+    assert P.plain_value(None, empty="—") == "—"
+    assert P.plain_value([1, "x"], empty="—") == "1 · x"
+    assert P.plain_value([], empty="—") == "—"
+    assert P.plain_value(True, empty="—") == PT.PROV_YES
+    assert P.plain_value(0.5, empty="—") == "0.5"
+    assert not hasattr(P, "display_value")
 
 
 def test_the_module_is_qt_free():

@@ -291,7 +291,7 @@ def _make_fake_navigator(*, callbacks=None):
 
     # Sort combo
     nav._sort_combo = _FakeCombo()
-    nav._sort_combo.addItems(["Tier", "Area (desc)", "Z (asc)", "ID (asc)", "Score (asc)"])
+    nav._sort_combo.addItems(["Tier", "Volume (desc)", "Z (asc)", "ID (asc)", "Score (asc)"])
 
     # Action buttons
     nav._mark_good_btn = _FakeButton("Mark Good")
@@ -454,7 +454,7 @@ def _rebuild_table(nav):
         visible.sort(
             key=lambda d: (TIER_ORDER.get(d.get("tier", "review"), 99), d.get("label_id", 0))
         )
-    elif sort_text == "Area (desc)":
+    elif sort_text == "Volume (desc)":
         visible.sort(key=lambda d: d.get("area", 0), reverse=True)
     elif sort_text == "Z (asc)":
         visible.sort(key=lambda d: (d.get("centroid", (0, 0, 0))[0], d.get("label_id", 0)))
@@ -1048,10 +1048,10 @@ class TestSorting:
         tiers = [nav._table.row(i).tier for i in range(nav._table.rowCount())]
         assert tiers == ["good", "review", "bad", "garbage"]
 
-    def test_sort_by_area_descending(self, sample_items):
+    def test_sort_by_volume_descending(self, sample_items):
         nav = _make_fake_navigator()
         _set_items(nav, sample_items)
-        nav._sort_combo.setCurrentText("Area (desc)")
+        nav._sort_combo.setCurrentText("Volume (desc)")
         _apply_sort(nav)
         areas = [nav._table.row(i).area for i in range(nav._table.rowCount())]
         assert areas == sorted(areas, reverse=True)
@@ -1100,7 +1100,7 @@ class TestSorting:
         _set_items(nav, sample_items)
         nav._tier_filter_garbage.setChecked(False)
         _apply_filter(nav)
-        nav._sort_combo.setCurrentText("Area (desc)")
+        nav._sort_combo.setCurrentText("Volume (desc)")
         _apply_sort(nav)
         # Garbage rows should not be in the table after re-sort
         assert nav._table.rowCount() == 3
@@ -2604,7 +2604,7 @@ class TestCuratedTierFilter:
     def test_curated_sorts_before_good(self, curated_items):
         """When sorted by Tier, curated appears before good (TIER_ORDER=0)."""
         nav = _make_fake_navigator()
-        nav._sort_combo._items = ["Tier", "Area (desc)", "Z (asc)", "ID (asc)", "Score (asc)"]
+        nav._sort_combo._items = ["Tier", "Volume (desc)", "Z (asc)", "ID (asc)", "Score (asc)"]
         nav._sort_combo._index = 0  # "Tier"
         _set_items(nav, curated_items)
         # First row should be curated (tier order 0)
@@ -3638,3 +3638,29 @@ class TestClearSelectionSilently:
             _update_render_button_state=lambda: refreshed.append(1))
         CurationLabelNavigator.clear_selection_silently(nav)
         assert refreshed == [1]
+
+
+class TestVolumeColumnWords:
+    """The size column is a 3D size: its header and sort item say Volume,
+    not Area; no unit in the header (measured rows are in um^3 when the
+    patch has a voxel size, rows added since the last Extract are voxel
+    counts), the tooltip says so.  The fakes above mirror the sort words."""
+
+    def test_the_header_says_volume_with_no_unit(self):
+        pytest.importorskip("qtpy")
+        from napari_epicycle.annotator import curation_label_navigator as N
+        assert N._COLUMNS[N._COL_AREA] == "Volume"
+        assert "Area" not in N._COLUMNS
+        assert N.VOLUME_HEADER_TIP == (
+            "µm³ when the patch has a voxel size; a voxel count for objects "
+            "added since the last Extract.")
+
+    def test_the_sort_item_says_volume_and_the_sort_knows_it(self):
+        pytest.importorskip("qtpy")
+        import inspect
+        from napari_epicycle.annotator import curation_label_navigator as N
+        assert N._SORT_OPTIONS == [
+            "Tier", "Volume (desc)", "Z (asc)", "ID (asc)", "Score (asc)"]
+        src = inspect.getsource(N.CurationLabelNavigator._rebuild_table)
+        for opt in N._SORT_OPTIONS:
+            assert f'"{opt}"' in src, opt

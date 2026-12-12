@@ -1447,9 +1447,11 @@ print("BALLJSON" + json.dumps(out), flush=True)
 os._exit(0)
 """
 
-#: the Add page's minimum widths with real fonts before the Ball row was
-#: given room (the row's fix must not widen the page)
-_BALL_CONTENT_MIN_W = 267
+#: the Add page's minimum widths with real fonts (the Ball row's fix must
+#: not widen the page).  The content was 267 px until "Numbers…" became
+#: "Size & position…" on the box row; measured since: 297 px (the dock's
+#: own minimum did not move)
+_BALL_CONTENT_MIN_W = 297
 _BALL_DOCK_MIN_W = 241
 
 
@@ -1589,7 +1591,7 @@ def test_leaving_whole_by_numbers_keeps_todays_box(h):
     h.place_box(_OLD)
     h._start_add_whole()
     whole = h._add_box
-    # a Numbers... slider: the numbers the user typed, as today
+    # a Size & position... slider: the numbers the user typed, as today
     h._on_add_box_changed(whole.cz, whole.cy, whole.cx, 4, 4, 4)
     assert not h._add_whole_patch
     assert _box_tuple(h._add_box) == (whole.cz, whole.cy, whole.cx, 4, 4, 4)

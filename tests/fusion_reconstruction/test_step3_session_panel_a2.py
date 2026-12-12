@@ -97,6 +97,60 @@ def test_the_workspace_card_has_its_words_and_a_guide(ui):
         .endswith("step3_session.md")
 
 
+def test_the_workspace_question_mark_opens_the_workspace_card(ui, monkeypatch):
+    """The Workspace ``?`` opens the session guide on its workspace card
+    (named by slug, which a retitle leaves alone), not on card 1."""
+    from napari_epicycle.fusion_reconstruction import ui as U
+    from napari_epicycle.ui_shell import theme
+    calls = []
+
+    def fake(parent, title, path, accent="#d4a843", **kw):
+        calls.append((title, str(path), kw))
+
+    monkeypatch.setattr(theme, "themed_help_dialog", fake)
+    ui.session_workspace_help_btn.click()
+    assert calls == [(_P().S3_SESSION_WORKSPACE_TITLE,
+                      str(U._GUIDES_DIR / U._SESSION_GUIDE),
+                      {"card": U._SESSION_WORKSPACE_CARD})]
+
+
+def test_the_session_guide_has_the_workspace_card():
+    from pathlib import Path
+
+    from napari_epicycle.fusion_reconstruction import ui as U
+    from napari_epicycle.ui_shell import _help_quick as HQ
+    text = (Path(U._GUIDES_DIR) / U._SESSION_GUIDE).read_text(encoding="utf-8")
+    slugs = [c.slug for c in HQ.parse_quick_blocks(text).cards]
+    assert U._SESSION_WORKSPACE_CARD in slugs, slugs
+
+
+def test_the_patches_question_mark_opens_the_row_card(ui, monkeypatch):
+    """The Patches ``?`` opens the session guide on its row card (by slug),
+    not on the workspace card that now comes first."""
+    from napari_epicycle.fusion_reconstruction import ui as U
+    from napari_epicycle.ui_shell import theme
+    calls = []
+
+    def fake(parent, title, path, accent="#d4a843", **kw):
+        calls.append((title, str(path), kw))
+
+    monkeypatch.setattr(theme, "themed_help_dialog", fake)
+    ui.session_patches_help_btn.click()
+    assert calls == [(_P().S3_SESSION_PATCHES_TITLE,
+                      str(U._GUIDES_DIR / U._SESSION_GUIDE),
+                      {"card": U._SESSION_PATCHES_CARD})]
+
+
+def test_the_session_guide_has_the_row_card():
+    from pathlib import Path
+
+    from napari_epicycle.fusion_reconstruction import ui as U
+    from napari_epicycle.ui_shell import _help_quick as HQ
+    text = (Path(U._GUIDES_DIR) / U._SESSION_GUIDE).read_text(encoding="utf-8")
+    slugs = [c.slug for c in HQ.parse_quick_blocks(text).cards]
+    assert U._SESSION_PATCHES_CARD in slugs, slugs
+
+
 def test_the_patches_card_has_title_guide_and_description(ui):
     P = _P()
     texts = _labels(ui._session_panel)

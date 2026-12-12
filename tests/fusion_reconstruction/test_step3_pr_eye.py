@@ -158,7 +158,7 @@ def _open_window(app, c, name):
     c._on_show_prediction(name)
     dlg = c._pred_windows[name][0]
     assert _wait(app, lambda: dlg.last_right is not None), \
-        dlg.right_box.text()
+        dlg.wells["prob"].message()
     return dlg
 
 
@@ -360,11 +360,18 @@ def test_the_window_opens_with_the_model_input_and_xy_probability(full, app):
     assert dlg.windowTitle() == "Prediction — c.tif"
     assert dlg.parent() is w
     # the run as the run combo names it, not its folder name
-    assert dlg.line1_label.text().startswith("Default · cyto3 (built-in)")
-    assert dlg.line2_label.text() == \
+    assert dlg.meta_label.text().startswith("Default · cyto3 (built-in)")
+    # the window says which voxel size it draws to (or that it has none)
+    assert dlg.meta_label.text().endswith(
+        T.PRED_META_NO_VOXEL) or " · voxel " in dlg.meta_label.text()
+    assert dlg.meta_label.toolTip() == \
         "channel to segment 2: green · helper 1: red"
-    assert dlg.left_caption.text() == "2: green (segment) + 1: red (helper)"
-    assert dlg.current_choice() == ("xy", "probs")
+    # every channel the model was given, one chip each
+    assert dlg.keys["input"].channel_names() == ["2 green", "1 red"]
+    assert dlg.keys["input"].toolTip().startswith(
+        "2: green (segment) + 1: red (helper)")
+    assert dlg.current_choice() == "xy"
+    assert dlg.last_flows is not None
     assert dlg.details_btn.isVisibleTo(dlg)
 
 
@@ -374,14 +381,15 @@ def test_the_window_names_the_runs_display_name(full, app):
     w, c, _f = full
     c._refresh_run_picker()
     dlg = _open_window(app, c, "b.tif")
-    assert _wait(app, lambda: dlg.line1_label.text().startswith(
-        "Default · ")), dlg.line1_label.text()
+    assert _wait(app, lambda: dlg.meta_label.text().startswith(
+        "Default · ")), dlg.meta_label.text()
 
 
 def test_a_one_channel_patch_reads_grey(full, app):
     w, c, _f = full
     dlg = _open_window(app, c, "one_ch.tif")
-    assert dlg.left_caption.text() == T.PRED_LEFT_ONE_CHANNEL
+    assert dlg.keys["input"].channel_names() == [T.PRED_CHIP_ONLY_CHANNEL]
+    assert dlg.keys["input"].toolTip().startswith(T.PRED_LEFT_ONE_CHANNEL)
     left = dlg.last_left
     assert np.array_equal(left[..., 0], left[..., 1])
 
@@ -399,7 +407,9 @@ def test_one_window_per_patch_a_second_open_raises_it(full, app):
     assert again is not dlg
 
 
-def test_a_choice_reads_only_that_file(full, app, monkeypatch):
+def test_a_choice_reads_only_that_tabs_files(full, app, monkeypatch):
+    """A pass tab reads that pass's two maps; All three the six; a tab
+    whose maps the window holds reads nothing."""
     w, c, _f = full
     dlg = _open_window(app, c, "b.tif")
     seen = []
@@ -412,22 +422,28 @@ def test_a_choice_reads_only_that_file(full, app, monkeypatch):
     monkeypatch.setattr(PP, "load_map", spy)
     monkeypatch.setattr(PP, "load_image",
                         lambda *a, **k: pytest.fail("the image read again"))
-    dlg.pass_combo.setCurrentIndex(1)
-    assert _wait(app, lambda: dlg._map is not None)
-    dlg.map_combo.setCurrentIndex(1)
-    assert _wait(app, lambda: dlg._map is not None
-                 and dlg._map["kind"] == "flows")
+    dlg.tab_row.tabs["xz"].click()
+    assert _wait(app, lambda: "xz" in dlg._maps and not c._pred_threads)
     assert seen == [("b", "xz", "probs"), ("b", "xz", "flows")]
+    seen.clear()
+    dlg.tab_row.tabs["all"].click()
+    assert _wait(app, lambda: len(dlg._maps) == 3 and not c._pred_threads)
+    assert seen == [("b", p, k) for p in PP.PASSES for k in PP.KINDS]
+    assert set(dlg.last_cross) == {"input", "prob", "flows"}
+    seen.clear()
+    dlg.tab_row.tabs["yz"].click()                  # held: no read
+    _pump(app)
+    assert seen == [] and not c._pred_threads
 
 
 def test_a_newer_choice_wins(full, app):
     w, c, _f = full
     dlg = _open_window(app, c, "b.tif")
-    dlg.pass_combo.setCurrentIndex(1)
-    dlg.pass_combo.setCurrentIndex(2)
+    dlg.tab_row.tabs["xz"].click()
+    dlg.tab_row.tabs["yz"].click()
     assert _wait(app, lambda: not c._pred_threads)
     _pump(app)
-    assert dlg._map is not None and dlg._map["pass"] == "yz"
+    assert set(dlg._maps) == {"yz"} and dlg.current_choice() == "yz"
 
 
 @pytest.mark.parametrize("flag", ["_curation_busy", "_patch_load_in_flight"])
@@ -475,8 +491,26 @@ def test_a_too_large_patch_is_refused_in_the_window(full, app, monkeypatch):
     dlg = c._pred_windows["b.tif"][0]
     want = PP.too_large_sentence((4, 8, 8))
     assert "4 × 8 × 8" in want
-    assert _wait(app, lambda: dlg.right_box.text() == want)
-    assert dlg.left_box.text() == want
+    assert _wait(app, lambda: dlg.wells["prob"].message() == want)
+    assert dlg.wells["input"].message() == want
+    assert dlg.wells["flows"].message() == want
+
+
+def test_all_three_on_a_patch_over_its_limit_says_so(full, app,
+                                                     monkeypatch):
+    """All three holds six maps at once, so its limit is lower; the pass
+    tabs still read."""
+    w, c, _f = full
+    dlg = _open_window(app, c, "b.tif")
+    monkeypatch.setattr(PP, "PRED_ALL_MAX_VOXELS", 10)
+    dlg.tab_row.tabs["all"].click()
+    want = PP.too_large_sentence((4, 8, 8), "all")
+    assert want.startswith("Too large for All three")
+    assert _wait(app, lambda: dlg.wells["prob"].message() == want)
+    assert dlg.wells["input"].message() == ""       # the input still drawn
+    dlg.tab_row.tabs["xz"].click()
+    assert _wait(app, lambda: "xz" in dlg._maps and not c._pred_threads)
+    assert dlg.wells["prob"].message() == ""
 
 
 def test_the_eye_of_a_patch_being_predicted_says_so(full):
@@ -596,8 +630,8 @@ def test_the_refusal_shows_under_the_list_while_the_foot_runs(full, app):
 
 
 def test_one_loader_in_flight_per_window(full, app, monkeypatch):
-    """Quick Pass / Map changes read one file at a time; only the newest
-    waiting choice is read next."""
+    """Quick tab changes read one tab at a time; only the newest waiting
+    choice is read next."""
     w, c, _f = full
     dlg = _open_window(app, c, "b.tif")
     assert _wait(app, lambda: not c._pred_threads)
@@ -613,21 +647,21 @@ def test_one_loader_in_flight_per_window(full, app, monkeypatch):
     monkeypatch.setattr(PP, "load_map", slow)
     real_start = c._start_prediction_load
 
-    def counting(link, what, fn, args):
-        real_start(link, what, fn, args)
+    def counting(link, what, fn, args, **kw):
+        real_start(link, what, fn, args, **kw)
         most[0] = max(most[0], len(c._pred_threads))
 
     monkeypatch.setattr(c, "_start_prediction_load", counting)
-    dlg.pass_combo.setCurrentIndex(1)              # XZ: read starts
-    dlg.pass_combo.setCurrentIndex(2)              # YZ: waits
-    dlg.map_combo.setCurrentIndex(1)               # YZ flows: replaces it
+    dlg.tab_row.tabs["xz"].click()                 # XZ: read starts
+    dlg.tab_row.tabs["yz"].click()                 # YZ: waits
+    dlg.tab_row.tabs["all"].click()                # All three: replaces it
     assert len(c._pred_threads) == 1
     gate.set()
-    assert _wait(app, lambda: dlg._map is not None
-                 and dlg._map["kind"] == "flows" and not c._pred_threads)
-    assert seen == [("xz", "probs"), ("yz", "flows")]
+    assert _wait(app, lambda: len(dlg._maps) == 3 and not c._pred_threads)
+    assert seen == [("xz", "probs"), ("xz", "flows")] + [
+        (p, k) for p in PP.PASSES for k in PP.KINDS]
     assert most[0] == 1
-    assert dlg._map["pass"] == "yz"
+    assert dlg.current_choice() == "all"
 
 
 def test_a_thread_still_running_after_finished_is_parked(full, monkeypatch):
@@ -1105,3 +1139,43 @@ def test_a_failed_launch_clears_the_launch_set(full, monkeypatch):
     c._predict_all()
     assert c._pred_launch_set == set()
     assert c._prediction_running is False
+
+
+
+def test_the_window_leaves_the_map_when_it_is_destroyed(full, app):
+    """Its own Close: the window's destroyed signal drops its entry (the
+    map is read raw here, not through the alive filter)."""
+    w, c, _f = full
+    dlg = _open_window(app, c, "b.tif")
+    assert "b.tif" in c._pred_windows
+    dlg.close_btn.click()
+    _pump(app, 4)
+    assert "b.tif" not in c._pred_windows
+
+
+def test_a_stale_all_three_answer_never_lands_on_the_pass_shown(
+        full, app, monkeypatch):
+    """XY loaded -> All three (a slow read) -> back to XY (held) -> the
+    All-three refusal arrives: XY keeps its pictures and its maps."""
+    w, c, _f = full
+    dlg = _open_window(app, c, "b.tif")
+    assert _wait(app, lambda: not c._pred_threads)
+    gate = threading.Event()
+    real = PP.load_all
+
+    def slow(cache_dir, stem):
+        gate.wait(10)
+        raise PP.PreviewTooLarge((4, 8, 8), "all")
+
+    monkeypatch.setattr(PP, "load_all", slow)
+    dlg.tab_row.tabs["all"].click()
+    assert len(c._pred_threads) == 1
+    dlg.tab_row.tabs["xy"].click()              # held: shown, no read
+    assert dlg.current_choice() == "xy"
+    assert dlg.wells["prob"].message() == ""
+    gate.set()
+    assert _wait(app, lambda: not c._pred_threads)
+    _pump(app)
+    assert dlg.wells["prob"].message() == ""
+    assert "xy" in dlg._maps
+    assert real is not None

@@ -320,6 +320,14 @@ def measure_all(app) -> dict:
                          it.flags() & Qt.ItemIsUserCheckable)})
     out["rows"] = rows
     out["thumb_lists"] = lst in w._thumb_lists()
+
+    # the SGD row: its label (the TickLabel beside the box) and its tip
+    from qtpy.QtWidgets import QLabel
+    out["sgd"] = {
+        "tip": w.refine_sgd_cb.toolTip(),
+        "labels": [lb.text() for lb in content.findChildren(QLabel)
+                   if "SGD" in lb.text()],
+    }
     return out
 
 
@@ -500,3 +508,57 @@ def test_will_train_text_forms():
     assert M.will_train_text(0, 0, 0) == M.MR_WILL_TRAIN_NOTHING
     assert M.will_train_text(10, 20, 1).endswith("from 1 patch.")
     assert M.will_train_text(10, 20, 3).endswith("from 3 patches.")
+
+
+def test_model_output_has_a_help_button_on_the_result_card(monkeypatch):
+    """Model Output's header carries a `?` that opens the fine-tuning guide
+    on its result card, whose slug is the results heading."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("qtpy")
+    from qtpy.QtWidgets import QApplication, QWidget
+
+    from napari_epicycle.fusion_reconstruction import _step3_mr_text as M
+    from napari_epicycle.fusion_reconstruction import ui as U
+    from napari_epicycle.ui_shell import theme
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    calls = []
+
+    def fake(parent, title, path, accent="#d4a843", **kw):
+        calls.append((title, str(path), accent, kw))
+
+    monkeypatch.setattr(theme, "themed_help_dialog", fake)
+    w = U.FusionReconstructionCuration.__new__(U.FusionReconstructionCuration)
+    QWidget.__init__(w)
+    w.viewer = None
+    try:
+        w._build_ui()
+        hits = [b for b, g in w._mr_help_buttons
+                if b is not None and b.toolTip() == f"Help: {M.MR_OUT_TITLE}"]
+        assert len(hits) == 1
+        btn = hits[0]
+        assert btn.parentWidget() is not None
+        btn.click()
+        assert calls == [(M.MR_OUT_TITLE,
+                          str(U._GUIDES_DIR / U._MR_FINE_TUNING_GUIDE),
+                          U._STEP3_ACCENT,
+                          {"card": U._MR_OUTPUT_CARD})]
+        guide = (_REPO / "docs" / "guides"
+                 / "step3_model_refinement_fine_tuning.md")
+        from napari_epicycle.ui_shell import _help_quick as HQ
+        text = guide.read_text(encoding="utf-8")
+        cards = HQ.parse_quick_blocks(text).cards
+        hit = [c for c in cards if c.title == U._MR_OUTPUT_CARD]
+        assert len(hit) == 1, [c.title for c in cards]
+        # its "Read the full guide" opens the results heading
+        slugs = [s for _l, _h, s in HQ.heading_slugs(text, levels=(2,))]
+        assert hit[0].slug == "when-training-finishes" in slugs
+    finally:
+        w.deleteLater()
+
+
+def test_the_sgd_row_names_adamw(measured):
+    from napari_epicycle.fusion_reconstruction import _step3_mr_text as M
+    assert measured["sgd"]["labels"] == [M.MR_SGD_LABEL]
+    assert measured["sgd"]["tip"] == M.MR_SGD_TIP
+    assert "RAdam" not in measured["sgd"]["tip"]

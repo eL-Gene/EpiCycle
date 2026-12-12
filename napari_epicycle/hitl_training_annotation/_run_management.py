@@ -864,8 +864,9 @@ def resolve_init_spec_to_checkpoint(
     ws = Path(workspace)
 
     if mode in ("scratch", "pretrained"):
-        # No file path — caller falls through to config["model_type"]
-        # (Cellpose base) or scratch (random weights).
+        # No file path.  The training call site gives a Pretrained run's
+        # round 0 its ``pretrained_name`` as the model type; a Scratch run
+        # uses the Training setup's Starting model.
         return None
 
     if mode == "browse":

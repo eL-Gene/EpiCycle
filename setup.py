@@ -12,8 +12,19 @@ from setuptools.command.build_py import build_py
 # list below.
 
 
+#: the guide files that ship (top level of docs/guides/ and GUIDE_SUBDIRS)
+GUIDE_SUFFIXES = {".md", ".png", ".gif", ".jpg", ".svg", ".webp"}
+#: media/ also ships each clip's sidecar (the click times on its seek bar)
+MEDIA_SUFFIXES = GUIDE_SUFFIXES | {".json"}
+#: the subfolders of docs/guides/ that ship (the catalogue's equation
+#: pictures and their index.json sit in catalogue/)
+GUIDE_SUBDIRS = ("media", "catalogue")
+
+
 class BuildPyWithGuides(build_py):
-    """Copy docs/guides/*.md into the BUILD dir as napari_epicycle/guides/.
+    """Copy docs/guides/*.md (and the clips in docs/guides/media/, the
+    pictures in docs/guides/catalogue/) into the BUILD dir as
+    napari_epicycle/guides/.
 
     The source tree stays clean (docs/guides/ is the single source of truth);
     the installed copy is found by napari_epicycle.ui_shell._guides.guides_dir.
@@ -33,8 +44,18 @@ class BuildPyWithGuides(build_py):
             return
         dst.mkdir(parents=True, exist_ok=True)
         for f in src.iterdir():
-            if f.is_file() and f.suffix.lower() in {".md", ".png", ".gif", ".jpg", ".svg"}:
+            if f.is_file() and f.suffix.lower() in GUIDE_SUFFIXES:
                 shutil.copy2(f, dst / f.name)
+        # one level of subfolder: the help cards' clips and stills, and the
+        # feature catalogue's drawn equations
+        for sub in GUIDE_SUBDIRS:
+            folder = src / sub
+            if not folder.is_dir():
+                continue
+            (dst / sub).mkdir(exist_ok=True)
+            for f in folder.iterdir():
+                if f.is_file() and f.suffix.lower() in MEDIA_SUFFIXES:
+                    shutil.copy2(f, dst / sub / f.name)
 
 
 setup(

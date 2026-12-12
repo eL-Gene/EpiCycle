@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from typing import Callable, Dict, List, Optional
 
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QSize, Qt
 from qtpy.QtWidgets import (
     QComboBox,
     QDialog,
@@ -45,13 +45,79 @@ from qtpy.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QPlainTextEdit,
     QPushButton,
-    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
+from napari_epicycle.ui_shell.theme import (
+    AMBER,
+    DESTRUCTIVE_BTN_STYLE,
+    DIALOG_LABEL_STYLE,
+    DIALOG_MARGINS,
+    DIALOG_PATH_STYLE,
+    DIALOG_SPACING,
+    DIALOG_TITLE_STYLE,
+    PANEL_BRIGHT_COLOR,
+    PANEL_ERROR_TEXT_COLOR,
+    PANEL_HELP_COLOR,
+    PANEL_HELP_STYLE,
+    PANEL_ROW_LABEL_COLOR,
+    PANEL_ZERO_COLOR,
+    SECONDARY_BTN_STYLE,
+    _DIALOG_BTN_CANCEL,
+    _DIALOG_BTN_CONFIRM,
+    _DIALOG_BTN_CONFIRM_RED,
+    dialog_popup_style,
+    dialog_text_area_style,
+    list_style,
+    make_dialog_group,
+    settings_dialog_style,
+)
+
 from ._migrate_step3_runs import DEFAULT_RUN_ID
+
+
+# ----------------------------------------------------------------------------
+# The look: the settings-dialog family in Step 3's amber
+# ----------------------------------------------------------------------------
+
+#: the whole sheet of the Manage runs window and its Edit window
+DIALOG_SHEET = settings_dialog_style(AMBER) + dialog_popup_style(AMBER)
+#: a run button inside the runs group (the house secondary button)
+RUN_BTN_STYLE = SECONDARY_BTN_STYLE
+#: Delete: the house red, at the secondary button's size
+DELETE_BTN_STYLE = (
+    DESTRUCTIVE_BTN_STYLE
+    + "QPushButton { padding: 5px 12px; font-size: 10px; }"
+)
+#: the widest a card's text line asks the window to be: a longer name or
+#: line is cut with "…" to the list's width (its full text on hover), so a
+#: very long run name never pushes the window wider than the screen
+CARD_TEXT_CAP = 560
+#: the line under the list: grey while nothing is picked
+SELECTION_NONE_STYLE = PANEL_HELP_STYLE
+#: ... and in the form-label white once a run is picked
+SELECTION_PICKED_STYLE = DIALOG_LABEL_STYLE
+
+# ----------------------------------------------------------------------------
+# The words
+# ----------------------------------------------------------------------------
+
+MANAGE_TITLE = "Manage Step 3 Runs"
+MANAGE_INTRO = (
+    "Click a run in the list, then press a button under it.  The run you "
+    "are working on has an amber dot and an \"active\" tag.  Archive hides "
+    "a run from the Run picker and keeps its files on disk.  The default "
+    "run cannot be edited, archived or deleted."
+)
+MANAGE_GROUP_TITLE = "Runs in this workspace"
+MANAGE_SEARCH_HINT = "Part of a folder, name or target"
+#: the width the window opens at (the width the owner judged right), never
+#: under its content's own minimum and never wider than the screen
+DEFAULT_WIDTH = 1020
+MANAGE_NONE_PICKED = "No run picked: click a run in the list above."
 
 
 # Action enum for the result dict returned to the caller.
@@ -122,6 +188,56 @@ def _should_warn_dependents(dependents: Optional[List[str]]) -> bool:
     return bool(dependents)
 
 
+class _ElidedLabel(QLabel):
+    """One line of a run card, cut with "…" to the room it is given.
+
+    It asks for its full width (``sizeHint``) but needs no more than
+    ``CARD_TEXT_CAP`` (``minimumSizeHint``); the full text is its
+    tooltip."""
+
+    def __init__(self, text: str, parent: Optional[QWidget] = None):
+        super().__init__(str(text), parent)
+        self._full = str(text)
+        self.setToolTip(self._full)
+
+    def full_text(self) -> str:
+        return self._full
+
+    def _full_width(self) -> int:
+        return self.fontMetrics().horizontalAdvance(self._full) + 2
+
+    def sizeHint(self) -> QSize:
+        hint = super().sizeHint()
+        return QSize(self._full_width(), hint.height())
+
+    def minimumSizeHint(self) -> QSize:
+        hint = super().minimumSizeHint()
+        return QSize(min(self._full_width(), CARD_TEXT_CAP), hint.height())
+
+    def _shown_text(self) -> str:
+        return self.fontMetrics().elidedText(
+            self._full, Qt.ElideRight, max(0, self.contentsRect().width()))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        shown = self._shown_text()
+        if shown != self.text():
+            # setText re-asks for the size: the hints above stay the same
+            super().setText(shown)
+
+
+def run_card_meta(target, recon, cur, acc, fin, total, last_used) -> str:
+    """The third line of a run's card: its target, its patch counts in
+    words and the day it was last used."""
+    target = str(target or "").strip() or "—"
+    if int(total or 0) <= 0:
+        counts = "no patches yet"
+    else:
+        counts = (f"{recon} of {total} patches reconstructed, {cur} in "
+                  f"curation, {acc} accepted, {fin} finalized")
+    return f"{target}  ·  {counts}  ·  last used {last_used}"
+
+
 # ----------------------------------------------------------------------------
 # Dialog
 # ----------------------------------------------------------------------------
@@ -159,20 +275,19 @@ class ManageRunsPanel(QDialog):
         self._is_unified = bool(is_unified)
         self._summaries_provider: Optional[Callable[[], List[Dict]]] = None
 
-        from napari_epicycle.ui_shell.theme import (
-            DIALOG_FORM_STYLE, _DIALOG_BTN_CANCEL, _DIALOG_BTN_CONFIRM,
-        )
         self._cancel_style = _DIALOG_BTN_CANCEL
         self._confirm_style = _DIALOG_BTN_CONFIRM
 
-        self.setWindowTitle("Manage Step 3 Runs")
-        self.setStyleSheet(DIALOG_FORM_STYLE)
-        self.setMinimumWidth(720)
+        self.setWindowTitle(MANAGE_TITLE)
+        self.setStyleSheet(DIALOG_SHEET)
+        # No fixed minimum width: the layout's own minimum (every button at
+        # its full word, see _build_ui) is the floor.
         self.setMinimumHeight(440)
 
         self._build_ui()
         self._wire_signals()
         self._refresh_table()
+        self._open_at_default_width()
 
     # ------------------------------------------------------------------
     # UI construction
@@ -180,135 +295,118 @@ class ManageRunsPanel(QDialog):
 
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 16, 20, 16)
-        root.setSpacing(10)
+        root.setContentsMargins(*DIALOG_MARGINS)
+        root.setSpacing(DIALOG_SPACING)
 
-        title = QLabel("Manage Step 3 Runs", parent=self)
-        title.setStyleSheet("font-weight: bold; font-size: 14px; color: #eeeeee;")
+        title = QLabel(MANAGE_TITLE, parent=self)
+        title.setStyleSheet(DIALOG_TITLE_STYLE)
         root.addWidget(title)
 
-        subtitle = QLabel(
-            "Edit, archive, or delete reconstruction/curation runs in this "
-            "workspace.  Active runs are marked with ●.  Archived runs are "
-            "hidden from the picker but preserved on disk.  The implicit "
-            "default run cannot be edited, archived, or deleted.",
-            parent=self,
-        )
+        subtitle = QLabel(MANAGE_INTRO, parent=self)
         subtitle.setWordWrap(True)
-        subtitle.setStyleSheet("color: #aaaaaa; font-size: 11px;")
+        subtitle.setStyleSheet(PANEL_HELP_STYLE)
         root.addWidget(subtitle)
+
+        # The runs group: the filter row, the list, the picked-run line and
+        # the buttons that act on the picked run.
+        group = make_dialog_group(MANAGE_GROUP_TITLE, parent=self)
+        self._runs_group = group
+        group_lay = QVBoxLayout(group)
+        group_lay.setContentsMargins(8, 12, 8, 8)
+        group_lay.setSpacing(6)
 
         # Filter + search row
         filter_row = QHBoxLayout()
         filter_row.setSpacing(8)
-        filter_row.addWidget(QLabel("Filter:", parent=self))
-        self._filter_combo = QComboBox(parent=self)
+        filter_row.addWidget(QLabel("Filter:", parent=group))
+        self._filter_combo = QComboBox(parent=group)
         self._filter_combo.addItems(["Active", "Archived", "All"])
         filter_row.addWidget(self._filter_combo)
         filter_row.addSpacing(12)
-        filter_row.addWidget(QLabel("Search:", parent=self))
-        self._search_edit = QLineEdit(parent=self)
-        self._search_edit.setPlaceholderText("filter by handle / name / target")
+        filter_row.addWidget(QLabel("Search:", parent=group))
+        self._search_edit = QLineEdit(parent=group)
+        self._search_edit.setPlaceholderText(MANAGE_SEARCH_HINT)
+        self._search_edit.setMinimumWidth(
+            self._search_edit.fontMetrics().horizontalAdvance(
+                MANAGE_SEARCH_HINT) + 24)
         filter_row.addWidget(self._search_edit, 1)
-        self._refresh_btn = QPushButton("Refresh", parent=self)
-        self._refresh_btn.setStyleSheet(self._cancel_style)
+        self._refresh_btn = QPushButton("Refresh", parent=group)
+        self._refresh_btn.setStyleSheet(RUN_BTN_STYLE)
         self._refresh_btn.setToolTip(
-            "Re-read run metadata from disk.  Use after creating, "
-            "reconstructing, or curating in another part of the UI."
+            "Read the runs from disk again.  Use it after you create, "
+            "reconstruct or curate a run elsewhere in the panel."
         )
         filter_row.addWidget(self._refresh_btn)
-        root.addLayout(filter_row)
+        group_lay.addLayout(filter_row)
 
-        self._list = QListWidget(parent=self)
+        self._list = QListWidget(parent=group)
         self._list.setSelectionMode(QListWidget.SingleSelection)
-        self._list.setStyleSheet(
-            "QListWidget {"
-            "  background-color: rgba(255, 255, 255, 0.03);"
-            "  border: 1px solid rgba(255, 255, 255, 0.08);"
-            "  border-radius: 4px;"
-            "  padding: 2px;"
-            "}"
-            "QListWidget::item {"
-            "  border-bottom: 1px solid rgba(255, 255, 255, 0.04);"
-            "}"
-            "QListWidget::item:last { border-bottom: none; }"
-            "QListWidget::item:hover {"
-            "  background-color: rgba(255, 255, 255, 0.04);"
-            "}"
-            "QListWidget::item:selected {"
-            "  background-color: rgba(212, 168, 67, 0.18);"
-            "}"
-        )
-        root.addWidget(self._list, 1)
+        self._list.setStyleSheet(list_style(AMBER))
+        # a card is never cut: the list is as wide as its widest card
+        # (``_fit_list_to_cards``), so it needs no sideways scroll bar
+        self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # re-lay the cards out when the window is resized: Qt's default
+        # (Fixed) keeps each card at the width it first had, so a narrowed
+        # window cut the cards' right end (the "active" tag) off.  Adjust
+        # does it on a timer; ``resizeEvent`` does it at once.
+        self._list.setResizeMode(QListWidget.ResizeMode.Adjust)
+        group_lay.addWidget(self._list, 1)
 
-        self._selection_label = QLabel("(no row selected)", parent=self)
-        self._selection_label.setStyleSheet("color: #aaccee; font-size: 11px;")
-        root.addWidget(self._selection_label)
+        self._selection_label = QLabel(MANAGE_NONE_PICKED, parent=group)
+        self._selection_label.setStyleSheet(SELECTION_NONE_STYLE)
+        # wraps: a long run name never widens the window
+        self._selection_label.setWordWrap(True)
+        group_lay.addWidget(self._selection_label)
 
-        # Action button row
+        # The buttons that act on the picked run
         action_row = QHBoxLayout()
-        self._switch_btn = QPushButton("Switch to", parent=self)
-        self._switch_btn.setStyleSheet(self._cancel_style)
+        action_row.setSpacing(6)
+        self._switch_btn = QPushButton("Switch to", parent=group)
+        self._switch_btn.setStyleSheet(RUN_BTN_STYLE)
         self._switch_btn.setEnabled(False)
         self._switch_btn.setToolTip(
-            "Make the selected run the active run.  Closes this panel + "
-            "reloads the new run's state.  Disabled if you're already on "
-            "this run."
+            "Work on the picked run: this window closes and the panel loads "
+            "that run's patches.  Greyed when you are already on it."
         )
-        self._edit_btn = QPushButton("Edit Metadata", parent=self)
-        self._edit_btn.setStyleSheet(self._cancel_style)
+        self._edit_btn = QPushButton("Edit Metadata", parent=group)
+        self._edit_btn.setStyleSheet(RUN_BTN_STYLE)
         self._edit_btn.setEnabled(False)
         self._edit_btn.setToolTip(
-            "Edit the run's display name, target, and description.  The "
-            "run handle (folder name) + backend stay immutable.  Disabled "
-            "for the default run."
+            "Change the picked run's display name, target and description.  "
+            "The folder name and segmentation tool stay as they are.  "
+            "Greyed for the default run."
         )
-        self._archive_btn = QPushButton("Archive", parent=self)
-        self._archive_btn.setStyleSheet(self._cancel_style)
+        self._archive_btn = QPushButton("Archive", parent=group)
+        self._archive_btn.setStyleSheet(RUN_BTN_STYLE)
         self._archive_btn.setEnabled(False)
         self._archive_btn.setToolTip(
-            "Hide this run from the active picker.  Models + data stay on "
-            "disk.  Unarchive any time.  Disabled for the default run."
+            "Hide the picked run from the Run picker.  Its models and "
+            "labels stay on disk; Unarchive brings it back.  Greyed for the "
+            "default run and the run you are on."
         )
-        self._unarchive_btn = QPushButton("Unarchive", parent=self)
-        self._unarchive_btn.setStyleSheet(self._cancel_style)
+        self._unarchive_btn = QPushButton("Unarchive", parent=group)
+        self._unarchive_btn.setStyleSheet(RUN_BTN_STYLE)
         self._unarchive_btn.setEnabled(False)
         self._unarchive_btn.setVisible(False)
         self._unarchive_btn.setToolTip(
-            "Restore this archived run to the active picker."
+            "Put the picked archived run back in the Run picker."
         )
-        self._delete_btn = QPushButton("Delete", parent=self)
-        self._delete_btn.setStyleSheet(
-            "QPushButton {"
-            "  background-color: rgba(229, 115, 115, 0.20);"
-            "  border: 1px solid rgba(229, 115, 115, 0.45);"
-            "  border-radius: 4px;"
-            "  color: #ffcccc;"
-            "  padding: 6px 18px;"
-            "  min-width: 80px;"
-            "}"
-            "QPushButton:hover {"
-            "  background-color: rgba(229, 115, 115, 0.30);"
-            "}"
-            "QPushButton:disabled {"
-            "  background-color: rgba(229, 115, 115, 0.08);"
-            "  color: #886666;"
-            "}"
-        )
+        self._delete_btn = QPushButton("Delete", parent=group)
+        self._delete_btn.setStyleSheet(DELETE_BTN_STYLE)
         self._delete_btn.setEnabled(False)
         self._delete_btn.setToolTip(
-            "PERMANENTLY remove this run from disk + state.  Includes all "
-            "reconstructed + curated patch outputs for the run.  Disabled "
-            "for the default + active run.  Cannot be undone."
+            "Remove the picked run from disk for good: its reconstructed "
+            "and curated labels go with it.  Greyed for the default run and "
+            "the run you are on.  Cannot be undone."
         )
-        self._clean_btn = QPushButton("Clean intermediates", parent=self)
-        self._clean_btn.setStyleSheet(self._cancel_style)
+        self._clean_btn = QPushButton("Clean intermediates", parent=group)
+        self._clean_btn.setStyleSheet(RUN_BTN_STYLE)
         self._clean_btn.setEnabled(False)
         self._clean_btn.setToolTip(
-            "Free disk space by deleting this run's cached cellpose "
-            "prediction outputs (flows/probs) for its RECONSTRUCTED patches. "
-            "Reconstructions + curation are kept; only the regenerable "
-            "prediction cache is removed.  Re-PREDICT to re-reconstruct."
+            "Free disk space: delete the picked run's saved Cellpose "
+            "predictions for the patches it has reconstructed.  The "
+            "reconstructed and curated labels stay; Predict makes the "
+            "predictions again if you need them."
         )
         # Hide entirely if no clean callback was injected (back-compat).
         self._clean_btn.setVisible(self._on_clean_intermediates is not None)
@@ -318,28 +416,43 @@ class ManageRunsPanel(QDialog):
         action_row.addWidget(self._unarchive_btn)
         action_row.addWidget(self._delete_btn)
         action_row.addWidget(self._clean_btn)
+        action_row.addStretch(1)
+        group_lay.addLayout(action_row)
+        root.addWidget(group, 1)
+
+        # The foot: the workspace-wide action, then Close.
+        foot = QHBoxLayout()
+        foot.setSpacing(DIALOG_SPACING)
         # Phase 7: workspace-level (selection-INDEPENDENT) "Convert to
         # unified layout" button.  Deliberately NOT registered in
         # _update_action_buttons — its enablement depends only on whether the
         # workspace is already unified, never on the selected row.
         self._convert_btn = QPushButton("Convert to unified layout", parent=self)
-        self._convert_btn.setStyleSheet(self._cancel_style)
+        self._convert_btn.setStyleSheet(RUN_BTN_STYLE)
         if self._is_unified:
             self._convert_btn.setEnabled(False)
             self._convert_btn.setToolTip("Already unified")
         else:
             self._convert_btn.setToolTip(
-                "Move the default run's data into runs/default/ (the symmetric "
-                "nested layout).  A backup is taken first.  Optional + one-way."
+                "Move the default run's files into runs/default/, beside "
+                "the other runs.  A backup is taken first.  Optional, and "
+                "it cannot be reversed."
             )
         # Hide the button entirely if no migration callback was injected.
         self._convert_btn.setVisible(self._on_convert_layout is not None)
-        action_row.addWidget(self._convert_btn)
-        action_row.addStretch(1)
+        foot.addWidget(self._convert_btn)
+        foot.addStretch(1)
         self._close_btn = QPushButton("Close", parent=self)
         self._close_btn.setStyleSheet(self._cancel_style)
-        action_row.addWidget(self._close_btn)
-        root.addLayout(action_row)
+        foot.addWidget(self._close_btn)
+        # The button style's min-width would let the layout squeeze a button
+        # below its own word; hold each at its size hint so the narrowest
+        # window still shows every word whole and side by side.
+        for btn in (self._refresh_btn, self._switch_btn, self._edit_btn,
+                    self._archive_btn, self._unarchive_btn, self._delete_btn,
+                    self._clean_btn, self._convert_btn, self._close_btn):
+            btn.setMinimumWidth(btn.sizeHint().width())
+        root.addLayout(foot)
 
     # ------------------------------------------------------------------
     # Signals
@@ -395,6 +508,13 @@ class ManageRunsPanel(QDialog):
             self._convert_btn.setToolTip("Already unified")
             self._reload_from_callback()
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        try:
+            self._list.doItemsLayout()
+        except RuntimeError:
+            pass
+
     def showEvent(self, event):
         """Refresh-on-show so a re-opened panel never shows a stale snapshot."""
         super().showEvent(event)
@@ -417,7 +537,7 @@ class ManageRunsPanel(QDialog):
         Layout:
           ●  {run_handle}                         [active | archived]
              {display_name}
-             {target} · recon:N cur:N acc:N fin:N · total:N · {last_activity}
+             {target} · the patch counts in words · last used {date}
         """
         from napari_epicycle.ui_shell.theme import tier_pill_style
 
@@ -444,7 +564,7 @@ class ManageRunsPanel(QDialog):
         dot = QLabel("●" if is_active else " ", parent=card)
         dot.setFixedWidth(14)
         dot.setStyleSheet(
-            "color: #d4a843; font-size: 14px; font-weight: bold;"
+            f"color: {AMBER}; font-size: 14px; font-weight: bold;"
             " background: transparent; border: none;"
             if is_active else
             "color: transparent; background: transparent; border: none;"
@@ -455,28 +575,26 @@ class ManageRunsPanel(QDialog):
         text_col.setContentsMargins(0, 0, 0, 0)
         text_col.setSpacing(2)
 
-        handle_label = QLabel(run_handle, parent=card)
-        handle_color = "#888888" if archived else "#eeeeee"
+        handle_label = _ElidedLabel(run_handle, parent=card)
+        handle_color = PANEL_HELP_COLOR if archived else PANEL_BRIGHT_COLOR
         handle_label.setStyleSheet(
             f"color: {handle_color}; font-size: 12px; font-weight: bold;"
             " background: transparent; border: none;"
         )
         text_col.addWidget(handle_label)
 
-        display_label = QLabel(display_name, parent=card)
-        display_color = "#666666" if archived else "#bbbbbb"
+        display_label = _ElidedLabel(display_name, parent=card)
+        display_color = PANEL_ZERO_COLOR if archived else PANEL_ROW_LABEL_COLOR
         display_label.setStyleSheet(
             f"color: {display_color}; font-size: 11px;"
             " background: transparent; border: none;"
         )
         text_col.addWidget(display_label)
 
-        meta = (
-            f"target: {target}  ·  recon:{recon} cur:{cur} acc:{acc} "
-            f"fin:{fin}  ·  total:{total}  ·  {mtime_short}"
-        )
-        meta_label = QLabel(meta, parent=card)
-        meta_color = "#555555" if archived else "#999999"
+        meta = run_card_meta(target, recon, cur, acc, fin, total,
+                             mtime_short)
+        meta_label = _ElidedLabel(meta, parent=card)
+        meta_color = PANEL_ZERO_COLOR if archived else PANEL_HELP_COLOR
         meta_label.setStyleSheet(
             f"color: {meta_color}; font-size: 10px;"
             " background: transparent; border: none;"
@@ -487,10 +605,10 @@ class ManageRunsPanel(QDialog):
 
         if archived:
             badge = QLabel("archived", parent=card)
-            badge.setStyleSheet(tier_pill_style("#888888"))
+            badge.setStyleSheet(tier_pill_style(PANEL_HELP_COLOR))
         elif is_active:
             badge = QLabel("active", parent=card)
-            badge.setStyleSheet(tier_pill_style("#d4a843"))
+            badge.setStyleSheet(tier_pill_style(AMBER))
         else:
             badge = QLabel("", parent=card)
             badge.setStyleSheet("background: transparent; border: none;")
@@ -525,13 +643,52 @@ class ManageRunsPanel(QDialog):
         for s in rows:
             card = self._make_run_card(s)
             item = QListWidgetItem(self._list)
-            item.setSizeHint(card.sizeHint())
+            # the row asks only for the card's minimum width: the list
+            # gives it the viewport's width, and a long line is cut to it
+            item.setSizeHint(QSize(card.minimumSizeHint().width(),
+                                   card.sizeHint().height()))
             item.setData(Qt.UserRole, s)
             self._list.addItem(item)
             self._list.setItemWidget(item, card)
 
+        self._fit_list_to_cards()
         self._list.clearSelection()
         self._update_action_buttons(None)
+        self._selection_label.setText(MANAGE_NONE_PICKED)
+        self._selection_label.setStyleSheet(SELECTION_NONE_STYLE)
+
+    def _fit_list_to_cards(self) -> None:
+        """Hold the list at least as wide as its widest card's minimum (a
+        line longer than ``CARD_TEXT_CAP`` is cut with "…"), so the
+        window's minimum shows every card, and no name pushes it wider
+        than the screen."""
+        widest = 0
+        for i in range(self._list.count()):
+            card = self._list.itemWidget(self._list.item(i))
+            if card is not None:
+                widest = max(widest, card.minimumSizeHint().width())
+        if widest <= 0:
+            self._list.setMinimumWidth(0)
+            return
+        frame = 2 * self._list.frameWidth()
+        bar = self._list.verticalScrollBar().sizeHint().width()
+        # the list's own padding and its rows' (list_style: 2 px + 6 px a side)
+        pad = 2 * (2 + 6) + 4
+        self._list.setMinimumWidth(widest + frame + bar + pad)
+
+    def _open_at_default_width(self) -> None:
+        """Open at ``DEFAULT_WIDTH``, never under the content's minimum
+        and never wider than the screen the window is on."""
+        width = max(DEFAULT_WIDTH, self.minimumSizeHint().width())
+        try:
+            screen = self.screen() if hasattr(self, "screen") else None
+            if screen is not None:
+                width = min(width, int(screen.availableGeometry().width()
+                                       * 0.95))
+        except Exception:
+            pass
+        width = max(width, self.minimumSizeHint().width())
+        self.resize(width, max(self.height(), self.sizeHint().height()))
 
     def _selected_summary(self) -> Optional[Dict]:
         items = self._list.selectedItems()
@@ -543,16 +700,19 @@ class ManageRunsPanel(QDialog):
         summary = self._selected_summary()
         self._update_action_buttons(summary)
         if summary is None:
-            self._selection_label.setText("(no row selected)")
+            self._selection_label.setText(MANAGE_NONE_PICKED)
+            self._selection_label.setStyleSheet(SELECTION_NONE_STYLE)
         else:
+            self._selection_label.setStyleSheet(SELECTION_PICKED_STYLE)
             slug = summary.get("run_id", "?")
             display = (summary.get("display_name") or "").strip() or slug
-            active_suffix = " — currently ACTIVE" if summary.get("is_active") else ""
+            active_suffix = (" — the run you are on"
+                             if summary.get("is_active") else "")
             archived_suffix = " (archived)" if summary.get("archived") else ""
             if display != slug:
-                label = f"Selected: {display} (handle: {slug})"
+                label = f"Picked: {display} (folder: {slug})"
             else:
-                label = f"Selected: {slug}"
+                label = f"Picked: {slug}"
             self._selection_label.setText(
                 f"{label}{active_suffix}{archived_suffix}"
             )
@@ -645,7 +805,7 @@ class ManageRunsPanel(QDialog):
             return
         slug = summary["run_id"]
         display = (summary.get("display_name") or "").strip() or slug
-        label = f"{display} (handle: {slug})" if display != slug else slug
+        label = f"{display} (folder: {slug})" if display != slug else slug
         if not self._confirm(
             "Archive run?",
             f"Archive {label}?  It'll be hidden from the active picker but "
@@ -680,7 +840,7 @@ class ManageRunsPanel(QDialog):
             return
         slug = summary["run_id"]
         display = (summary.get("display_name") or "").strip() or slug
-        label = f"{display} (handle: {slug})" if display != slug else slug
+        label = f"{display} (folder: {slug})" if display != slug else slug
 
         # Provenance dependency check.  Step 3 uses copy-on-reuse, so a
         # dependent does NOT need the source on disk — this is a SOFT
@@ -771,22 +931,21 @@ class ManageRunsPanel(QDialog):
         self._summaries_provider = provider
 
     def _show_error(self, title: str, body: str):
-        from napari_epicycle.ui_shell.theme import _DIALOG_STYLE, _DIALOG_BTN_CANCEL
         dlg = QDialog(self)
         dlg.setWindowTitle(title)
-        dlg.setStyleSheet(_DIALOG_STYLE)
+        dlg.setStyleSheet(DIALOG_SHEET)
         dlg.setMinimumWidth(480)
         layout = QVBoxLayout(dlg)
-        layout.setContentsMargins(20, 16, 20, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(*DIALOG_MARGINS)
+        layout.setSpacing(DIALOG_SPACING)
         title_lbl = QLabel(title, parent=dlg)
         title_lbl.setStyleSheet(
-            "font-weight: bold; font-size: 14px; color: #e57373;"
+            DIALOG_TITLE_STYLE + f" color: {PANEL_ERROR_TEXT_COLOR};"
         )
         layout.addWidget(title_lbl)
         body_lbl = QLabel(body, parent=dlg)
         body_lbl.setWordWrap(True)
-        body_lbl.setStyleSheet("color: #cccccc; font-size: 11px;")
+        body_lbl.setStyleSheet(DIALOG_LABEL_STYLE)
         layout.addWidget(body_lbl)
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
@@ -800,25 +959,20 @@ class ManageRunsPanel(QDialog):
 
     def _confirm(self, title: str, body: str, confirm_text: str = "Confirm",
                  destructive: bool = False) -> bool:
-        from napari_epicycle.ui_shell.theme import (
-            _DIALOG_STYLE, _DIALOG_BTN_CANCEL, _DIALOG_BTN_CONFIRM,
-        )
         dlg = QDialog(self)
         dlg.setWindowTitle(title)
-        dlg.setStyleSheet(_DIALOG_STYLE)
+        dlg.setStyleSheet(DIALOG_SHEET)
         dlg.setMinimumWidth(440)
         layout = QVBoxLayout(dlg)
-        layout.setContentsMargins(20, 16, 20, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(*DIALOG_MARGINS)
+        layout.setSpacing(DIALOG_SPACING)
         title_lbl = QLabel(title, parent=dlg)
-        color = "#e57373" if destructive else "#d4a843"
-        title_lbl.setStyleSheet(
-            f"font-weight: bold; font-size: 14px; color: {color};"
-        )
+        color = PANEL_ERROR_TEXT_COLOR if destructive else AMBER
+        title_lbl.setStyleSheet(DIALOG_TITLE_STYLE + f" color: {color};")
         layout.addWidget(title_lbl)
         body_lbl = QLabel(body, parent=dlg)
         body_lbl.setWordWrap(True)
-        body_lbl.setStyleSheet("color: #cccccc; font-size: 11px;")
+        body_lbl.setStyleSheet(DIALOG_LABEL_STYLE)
         layout.addWidget(body_lbl)
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
@@ -829,14 +983,7 @@ class ManageRunsPanel(QDialog):
         btn_row.addWidget(cancel_btn)
         confirm_btn = QPushButton(confirm_text, parent=dlg)
         if destructive:
-            confirm_btn.setStyleSheet(
-                "QPushButton {"
-                "  background-color: rgba(229, 115, 115, 0.25);"
-                "  border: 1px solid rgba(229, 115, 115, 0.50);"
-                "  border-radius: 4px; color: #ffeeee;"
-                "  font-weight: bold; padding: 6px 18px; min-width: 80px;"
-                "} QPushButton:hover { background-color: rgba(229, 115, 115, 0.35); }"
-            )
+            confirm_btn.setStyleSheet(_DIALOG_BTN_CONFIRM_RED)
         else:
             confirm_btn.setStyleSheet(_DIALOG_BTN_CONFIRM)
         confirm_btn.clicked.connect(dlg.accept)
@@ -878,52 +1025,54 @@ class EditRunMetadataDialog(QDialog):
         }
         self._updates: Dict = {}
 
-        from napari_epicycle.ui_shell.theme import (
-            _DIALOG_STYLE, _DIALOG_BTN_CANCEL, _DIALOG_BTN_CONFIRM,
-        )
         self._cancel_style = _DIALOG_BTN_CANCEL
         self._confirm_style = _DIALOG_BTN_CONFIRM
 
         _title_display = (current_display_name or "").strip() or slug
         self.setWindowTitle(f"Edit Run: {_title_display}")
-        self.setStyleSheet(_DIALOG_STYLE)
+        self.setStyleSheet(DIALOG_SHEET + dialog_text_area_style(AMBER))
         self.setMinimumWidth(440)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 16, 20, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(*DIALOG_MARGINS)
+        layout.setSpacing(DIALOG_SPACING)
 
         title = QLabel(
-            f"Edit Metadata — {_title_display} (handle: {slug})",
+            f"Edit Metadata — {_title_display} (folder: {slug})",
             parent=self,
         )
-        title.setStyleSheet("font-weight: bold; font-size: 14px; color: #eeeeee;")
+        title.setStyleSheet(DIALOG_TITLE_STYLE)
+        # wraps: a long run name never widens the window
+        title.setWordWrap(True)
         layout.addWidget(title)
 
         subtitle = QLabel(
-            "Run handle + backend are immutable (they define the run's "
-            "identity).  Display name, target, and description can be "
-            "freely edited.",
+            "Type a new display name, target or description, then press "
+            "Save Changes.  The folder name and the "
+            "segmentation tool stay as they are: they say which run this is.",
             parent=self,
         )
         subtitle.setWordWrap(True)
-        subtitle.setStyleSheet("color: #aaaaaa; font-size: 11px;")
+        subtitle.setStyleSheet(PANEL_HELP_STYLE)
         layout.addWidget(subtitle)
 
-        form = QFormLayout()
-        form.setSpacing(8)
-        slug_lbl = QLabel(slug, parent=self)
-        slug_lbl.setStyleSheet("color: #888888; font-family: monospace;")
-        form.addRow("Run handle:", slug_lbl)
-        backend_lbl = QLabel(current_backend, parent=self)
-        backend_lbl.setStyleSheet("color: #888888;")
-        form.addRow("Backend:", backend_lbl)
-        self._display_name_edit = QLineEdit(current_display_name, parent=self)
+        group = make_dialog_group("Run details", parent=self)
+        form = QFormLayout(group)
+        form.setContentsMargins(8, 12, 8, 8)
+        form.setSpacing(DIALOG_SPACING)
+        slug_lbl = QLabel(slug, parent=group)
+        # the folder name: the dialog family's path text
+        slug_lbl.setStyleSheet(DIALOG_PATH_STYLE)
+        form.addRow("Folder name:", slug_lbl)
+        backend_lbl = QLabel(current_backend, parent=group)
+        backend_lbl.setStyleSheet(PANEL_HELP_STYLE)
+        form.addRow("Segmentation tool:", backend_lbl)
+        self._display_name_edit = QLineEdit(current_display_name, parent=group)
         form.addRow("Display name:", self._display_name_edit)
-        self._target_edit = QLineEdit(current_target, parent=self)
+        self._target_edit = QLineEdit(current_target, parent=group)
         self._target_edit.setPlaceholderText("e.g. cells, nuclei, membrane")
         form.addRow("Target:", self._target_edit)
-        self._description_edit = QTextEdit(parent=self)
+        self._description_edit = QPlainTextEdit(parent=group)
         self._description_edit.setMaximumHeight(80)
         self._description_edit.setPlaceholderText(
             "Optional notes about this run's purpose."
@@ -931,9 +1080,10 @@ class EditRunMetadataDialog(QDialog):
         if self._original_description:
             self._description_edit.setPlainText(self._original_description)
         form.addRow("Description:", self._description_edit)
-        layout.addLayout(form)
+        layout.addWidget(group)
 
         btn_row = QHBoxLayout()
+        btn_row.setSpacing(DIALOG_SPACING)
         btn_row.addStretch(1)
         self._cancel_btn = QPushButton("Cancel", parent=self)
         self._cancel_btn.setStyleSheet(self._cancel_style)
@@ -952,7 +1102,7 @@ class EditRunMetadataDialog(QDialog):
             from qtpy.QtWidgets import QMessageBox
             QMessageBox.warning(
                 self, "Display name required",
-                "Display name cannot be empty.  Use the run handle if you "
+                "Display name cannot be empty.  Use the folder name if you "
                 "want the human-readable name to match the filesystem name.",
             )
             return
@@ -963,7 +1113,7 @@ class EditRunMetadataDialog(QDialog):
                 self, "Display name already in use",
                 f"Another run already has the display name "
                 f"'{display_name}'.  Two runs with the same display name "
-                f"will look identical in the Run picker — only the handle "
+                f"will look identical in the Run picker — only the folder name "
                 f"distinguishes them.\n\nUse this name anyway?",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,

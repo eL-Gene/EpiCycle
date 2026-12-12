@@ -364,7 +364,7 @@ class TestTheReasonKeyedSentences:
         s1 = f.last_ui("status_text")
         assert s1.startswith("Nothing moved. 'Push outward' is 0.2 and the "
                              "Edge gate is 0.30")
-        assert "Lower the gate on the Advanced card" in s1
+        assert "Lower Edge gate under Advanced" in s1
 
     def test_at_the_limit_names_the_knob(self):
         f = self._finish(dict(reason="limit", limit_um=3.0))

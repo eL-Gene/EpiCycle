@@ -128,6 +128,33 @@ class TestThemedHelpDialog:
         assert "bullet one" in text
         dlg.close()
 
+    def test_the_plain_window_paints_the_full_guide_s_look(self, parent,
+                                                           guide_file,
+                                                           capsys):
+        """The plain window shares the card window's look: its browser
+        paints under the text in the passed accent, a rule above every
+        ``##`` (all open), and its ``##`` headings take the accent."""
+        from napari_epicycle.ui_shell import _help_card as HC
+        from napari_epicycle.ui_shell.theme import themed_help_dialog
+        from qtpy.QtWidgets import QTextBrowser
+        dlg = themed_help_dialog(parent, "Test Guide", str(guide_file),
+                                 accent="#6abf69")
+        browser = dlg.findChild(QTextBrowser)
+        assert isinstance(browser, HC.GuideBrowser)
+        assert browser.look_accent() == "#6abf69"
+        doc = browser.document()
+        heads, ruled = browser.look_heads()
+        assert len(heads) == 1 and ruled == heads
+        head = doc.findBlockByNumber(heads[0])
+        assert head.text() == "Section"
+        colour = head.begin().fragment().charFormat().foreground().color()
+        assert colour.name() == "#6abf69"
+        # a paint error is caught and logged, not raised: read the log
+        capsys.readouterr()
+        browser.viewport().grab()
+        assert "paint:" not in capsys.readouterr().out
+        dlg.close()
+
     def test_missing_file_renders_placeholder(self, parent, tmp_path):
         from napari_epicycle.ui_shell.theme import themed_help_dialog
         bogus = tmp_path / "does_not_exist.md"

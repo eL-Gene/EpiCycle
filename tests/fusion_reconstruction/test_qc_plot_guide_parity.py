@@ -48,6 +48,10 @@ def _templates() -> list:
     for name in dir(ST):
         if name.startswith("QC_"):
             take(getattr(ST, name))
+    # the two Step 3 refusals the Curate guide quotes (an open edit, Reset
+    # under a running job), both said in the status text above the plot
+    for name in ("S3_STAGED_WORK_OPEN", "S3_RESET_BUSY"):
+        take(getattr(ST, name))
     out = []
     for t in raw:
         t = t.strip()

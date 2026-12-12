@@ -14,9 +14,9 @@ Both use themed styles from ``ui_shell.theme`` for visual consistency
 with the other Step 3 dialogs (refinement registry, merge dialog).
 
 Terminology: user-facing strings prefer the ``display_name`` of each
-run; the handle (a.k.a. ``run_id`` / ``slug`` internally) is surfaced as
-a parenthetical when both are known.  When no display_name is provided,
-the handle stands in alone.
+run; the folder name (a.k.a. ``run_id`` / ``slug`` internally) is surfaced
+as a parenthetical when both are known.  When no display_name is provided,
+the folder name stands in alone.
 
 The Qt-constructing functions are not unit-tested (Qt teardown);
 :func:`_format_run_label` is a pure helper covered by
@@ -40,14 +40,14 @@ from qtpy.QtWidgets import (
 def _format_run_label(run_id: str, display_name: Optional[str]) -> str:
     """Format a run for user-facing display.
 
-    Prefers ``"Display Name (handle: rid)"`` when both exist + differ.
-    Falls back to the bare handle when no display_name is provided or it
-    matches the handle.
+    Prefers ``"Display Name (folder: rid)"`` when both exist + differ.
+    Falls back to the bare folder name when no display_name is provided or
+    it matches the folder name.
     """
     rid = (run_id or "").strip()
     dn = (display_name or "").strip()
     if dn and dn != rid:
-        return f"{dn} (handle: {rid})"
+        return f"{dn} (folder: {rid})"
     return rid
 
 

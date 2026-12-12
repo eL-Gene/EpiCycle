@@ -134,7 +134,7 @@ def test_every_help_line_is_a_tooltip(ui):
     tip = ui.rescale_cb.toolTip()
     assert "rule used is recorded with the result" in tip
     assert "factor" not in tip
-    assert ui.batch_sb.toolTip().startswith("How many slices")
+    assert ui.batch_sb.toolTip().startswith("How many 224 × 224 tiles")   # Cellpose batches tiles, not slices
 
 
 def test_the_cell_width_is_in_um_since_r2b(ui):

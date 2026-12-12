@@ -287,6 +287,12 @@ def test_the_two_cards_open_their_guides(ui):
         assert (root / g).exists()
 
 
+def test_the_two_cards_question_marks_name_their_section(ui):
+    P = _P()
+    tips = [b.toolTip() for b, _g in ui._pr_help_buttons]
+    assert tips == [f"Help: {P.S3_MODEL_TITLE}", f"Help: {P.S3_PATCHES_TITLE}"]
+
+
 def test_every_layout_help_line_is_a_tooltip(ui):
     for name, line in _P().S3_LAYOUT_HELP_LINES.items():
         assert getattr(ui, name).toolTip() == line, name

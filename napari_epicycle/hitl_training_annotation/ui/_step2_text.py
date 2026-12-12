@@ -440,6 +440,7 @@ FLOW_HINT = ("Select a patch → curate slices in the active view → finalize �
              "train a round")
 
 # -- brick A: the Slices list and Training's staged rows --
+SLICES_HEADER = "Slices"
 ROW_SLICE_NAME = "{view} slice {n}"
 ROW_CHIP_IMPORTED = "imported"
 ROW_LABELS = "{n} labels"
@@ -577,9 +578,13 @@ ADV_CHANNEL2 = "Helper channel"
 ADV_NORMALIZE = "Normalize"
 ADV_RESCALE = "Rescale"
 ADV_FLOWS = "Recompute flows"
+#: Step 2 trains on images in memory, so Cellpose always works the flows out
+#: of the masks once, before training: the tick changes nothing (it matters
+#: only to a training run that reads its images from files).  It stays on
+#: the page until the owner rules on hiding it.
 ADV_FLOWS_NOTE = (
-    "Recompute flows: work the flow targets out during training rather than "
-    "once before it.")
+    "Recompute flows: no effect in Step 2; the flows are always worked out "
+    "once, before training.")
 ADV_ENGINE_NAMES = {
     "learning_rate": "learning_rate",
     "weight_decay": "weight_decay",
@@ -612,6 +617,313 @@ DIAG_SYSTEM_HEADER = "System"
 DIAG_SYSTEM_DESC = "What this computer can train on."
 DIAG_LOG_HEADER = "Log output"
 DIAG_LOG_DESC = "Training events, checkpoint saves and pipeline messages."
+DIAG_GPU_CHECKING = "GPU: checking..."
+DIAG_GPU_NAME = "GPU: {name}"
+DIAG_GPU_NONE = "GPU: not available (CPU only)"
+DIAG_GPU_NO_TORCH = "GPU: torch not installed"
+DIAG_GPU_UNKNOWN = "GPU: unknown"
+
+
+# ---------------------------------------------------------------------------
+# The words that were still written inline in the panel, the controller's
+# boxes and the log (moved here so the guides can quote them; unchanged
+# apart from the fixes each one notes)
+# ---------------------------------------------------------------------------
+#: the second line of the hint above the accordion
+FLOW_ROUTING = "Routing: XY \u2192 lateral, XZ/YZ \u2192 pooled axial."
+
+# -- Session --
+SESSION_BROWSE_BTN = "Browse"
+SESSION_REFRESH_BTN = "Refresh"
+SESSION_REFRESH_TIP = (
+    "Re-scan the patch directory.  Use this after running Step 1 "
+    "re-extraction to pick up newly-extracted patches without "
+    "re-Browsing.  Idempotent \u2014 safe to click any time.")
+RUN_SUMMARY_RUN_TIP = (
+    "Active training run.  Step 2 supports multiple runs per "
+    "workspace (e.g. one for nuclei, one for membrane).  Switch "
+    "between them with the run picker at the top of Curation.")
+
+# -- the run row (the three hidden buttons' tooltips are kept with them) --
+RUN_PICKER_TIP = (
+    "Active training run.  Switch to load a different campaign's "
+    "state (data, models, channels).")
+NEW_RUN_TIP = (
+    "Create a new training run (campaign) in this workspace.  "
+    "Useful for bootstrapping a separate model for nuclei, membrane, "
+    "or experimenting with different segmentation styles.")
+IMPORT_PAIRS_TIP = (
+    "Copy accepted training pairs FROM ANOTHER RUN in this workspace "
+    "into the active run.  Useful for seeding a new run with curated "
+    "samples from an existing one (e.g. take round_3 lateral pairs "
+    "from 'default' and start training a focused model on them in "
+    "'nuclei_v1').  This is intra-workspace; for files from outside "
+    "EpiCycle use 'Import External' instead.")
+IMPORT_EXTERNAL_TIP = (
+    "Import 2D image+mask pairs FROM OUTSIDE EpiCycle into this run.  "
+    "Useful when you have curated training data from another tool "
+    "and want to reuse it here.  You specify the pair filename "
+    "convention (e.g. *_img.tif + *_mask.tif).  This is for files "
+    "in arbitrary folders; for pairs from another EpiCycle run use "
+    "'Import Pairs' instead.")
+MANAGE_RUNS_TIP = (
+    "Manage runs: edit metadata, archive, unarchive, delete.  "
+    "Delete is blocked if other runs depend on this one as their "
+    "init source.")
+
+# -- the Model block --
+#: the Use: combo's four items (the controller reads them by index)
+MODEL_SOURCE_ITEMS = (
+    "Auto (Recommended)",
+    "Round model",
+    "External model file",
+    "Cellpose pretrained",
+)
+#: fixed: it named the retired "Base Model" for the Starting model
+MODEL_SOURCE_TIP = (
+    "Which model the PREDICT button uses (this is for PREDICTION only "
+    "\u2014 it does NOT change what TRAINING starts from; that is the "
+    "Starting model in Training setup).\n\n"
+    " \u2022 Auto (Recommended): a trained round checkpoint for this view if "
+    "one exists, else the External model file if set, else the Cellpose "
+    "Pretrained below.\n"
+    " \u2022 Round model: ONLY a checkpoint trained in a prior round of this "
+    "run \u2014 can't predict if none exists yet.\n"
+    " \u2022 External model file: a .model checkpoint file on disk that "
+    "you point to (remembered for this run).\n"
+    " \u2022 Cellpose pretrained: a stock Cellpose builtin (the Pretrained "
+    "dropdown below \u2014 cyto3/nuclei/...).")
+MODEL_FILE_PLACEHOLDER = "Path to a model file on disk..."
+MODEL_FILE_BROWSE_BTN = "Browse"
+AUTO_UPDATE_TIP = (
+    "When checked, model source automatically switches to 'Auto' after\n"
+    "training completes so the new checkpoint is used for predictions.\n"
+    "Uncheck to keep your current model source setting after training.")
+
+# -- Inference parameters --
+PRESET_LABEL = "Preset:"
+#: the preset combo's items (the controller reads the word)
+PRESET_ITEMS = ("Balanced", "Conservative", "Aggressive", "Custom")
+PRESET_TIP = (
+    "Tune the threshold defaults for different prediction styles:\n"
+    "  \u2022 Balanced \u2014 default thresholds (flow=0.4, cellprob=0.0).\n"
+    "  \u2022 Conservative \u2014 stricter; fewer false positives, may miss "
+    "dim cells.\n"
+    "  \u2022 Aggressive \u2014 lower thresholds; catches more cells, may add "
+    "noise.\n"
+    "  \u2022 Custom \u2014 manual values below.")
+INFER_CHANNEL1_TIP = (
+    "The channel containing the objects you want segmented.\n"
+    "  \u2022 For cells: typically the membrane / cytoplasm stain.\n"
+    "  \u2022 For nuclei: the nuclear stain (DAPI, Hoechst, etc.).\n"
+    "  \u2022 Use '0: gray' to collapse all channels into grayscale.\n\n"
+    "When a patch is loaded, items show your viewer's channel "
+    "names (e.g. '1: DAPI'); otherwise Cellpose's RGB defaults.")
+INFER_CHANNEL2_TIP = (
+    "Optional auxiliary channel that helps Cellpose separate "
+    "touching objects.\n"
+    "  \u2022 Typically the nuclear channel when segmenting cells.\n"
+    "  \u2022 Leave on '0: none' if not using.")
+#: the two channel combos' items before a patch names its channels
+CHANNEL1_ITEMS = ("0: gray", "1: red", "2: green", "3: blue")
+CHANNEL2_ITEMS = ("0: none", "1: red", "2: green", "3: blue")
+FLOW_THRESHOLD_LABEL = "Flow threshold:"
+CELLPROB_THRESHOLD_LABEL = "Cellprob threshold:"
+DIAMETER_LABEL = "Diameter (px):"
+NITER_LABEL = "Dynamics iterations:"
+#: the word a spin box shows at 0 (Diameter, Dynamics iterations)
+AUTO_WORD = "Auto"
+FLOW_THRESHOLD_TIP = (
+    "Cellpose flow error threshold.  Higher = more permissive "
+    "(keeps more masks).  Default 0.4.")
+#: fixed: named by the label's own word, "Cellprob threshold"
+CELLPROB_THRESHOLD_TIP = (
+    "Cellprob threshold (Cellpose's cell probability).  Lower = more masks "
+    "(catches dim cells but may add false positives).  Default 0.")
+#: fixed: Auto is not an estimate from the data; Cellpose resizes the slice
+#: by the model's own size (the mean diameter of the objects it was trained
+#: on; 30 px for cyto3, 17 px for nuclei)
+DIAMETER_TIP = (
+    "Expected object diameter in pixels.  0 = Auto: the size the model "
+    "was trained on (30 px for cyto3, 17 for nuclei), not an estimate from "
+    "your data.  Set it when your objects are much larger or smaller.")
+NITER_TIP = (
+    "Number of dynamics simulation iterations during mask "
+    "recovery.  After the network predicts flow vectors, "
+    "Cellpose simulates particles following those vectors back "
+    "to cell centers \u2014 this is the iteration count for that "
+    "simulation.\n\n"
+    " \u2022 Auto (0): Cellpose picks ~2\u00d7 diameter (good default).\n"
+    " \u2022 Higher: needed for unusually elongated or large cells "
+    "where the default doesn't iterate enough to reach centers.\n"
+    " \u2022 Lower: faster, fine for round/small cells.")
+INFER_NORMALIZE = "Normalize"
+INFER_NORMALIZE_TIP = (
+    "Per-channel intensity normalization (Cellpose default: ON).")
+INFER_RESAMPLE = "Resample dynamics"
+INFER_RESAMPLE_TIP = (
+    "Resample flow dynamics at the model's expected diameter (default: ON).")
+INFER_INVERT = "Invert image"
+INFER_INVERT_TIP = (
+    "Invert image intensity before prediction.  Use for dark-cells-"
+    "on-bright-background data (e.g. some phase contrast).")
+APPLY_INFERENCE_BTN = "Apply Inference Params"
+APPLY_INFERENCE_TIP = (
+    "Push the parameters above into the active inference config.  "
+    "Affects the next 'Predict' run.")
+
+# -- the Curation foot's tooltips --
+ACCEPT_TIP = (
+    "Mark the selected slice(s) as ACCEPTED \u2014 their masks are "
+    "written to disk for this round.\n\n"
+    "Next step: click 'Finalize Accepted' to promote accepted "
+    "slices to FINALIZED, which makes them eligible for training "
+    "in the next round AND for cherry-pick import from another run.")
+FINALIZE_TIP = (
+    "Promote ALL accepted slices in the current view from "
+    "ACCEPTED to FINALIZED ('staged' internally).  This is the "
+    "step that:\n"
+    " \u2022 makes pairs visible to cherry-pick imports from other "
+    "runs (default filter is 'Finalized only')\n"
+    " \u2022 includes them in the next training round\n\n"
+    "Idempotent \u2014 clicking again with no new accepted slices is "
+    "a no-op.")
+REVERT_TIP = (
+    "Reopen the selected slice(s) for editing \u2014 sends them back to "
+    "the editable 'curating' state regardless of current status "
+    "(accepted / finalized / committed).\n\n"
+    "This is the deliberate way to edit a finalized slice: the "
+    "annotator soft-blocks edits on accepted/finalized slices, so "
+    "you revert here first, edit, then re-Accept.\n\n"
+    "Committed slices (already used to train a round) prompt for "
+    "confirmation before reverting.")
+
+# -- Training setup --
+DEVICE_CPU = "CPU"
+DEVICE_GPU = "GPU"
+STARTING_MODEL_TIP = (
+    "Starting model \u2014 the Cellpose weights TRAINING starts from when "
+    "no file is set below.  (This drives TRAINING; it is separate "
+    "from the 'Model source' dropdown in Curation, which only "
+    "chooses what the Predict button uses.)\n\n"
+    " \u2022 scratch = random initialization \u2014 true from-zero training.\n"
+    " \u2022 cyto3 / nuclei / cyto2_cp3 / ... = fine-tune from that stock "
+    "Cellpose model.\n\n"
+    "To start training from an OUTSIDE model file or a prior "
+    "checkpoint, put it in the file field below \u2014 it OVERRIDES "
+    "this starting model (that is NOT 'scratch').  In the continue "
+    "mode, round_01 onwards automatically inherits the previous "
+    "round's model and this starting model is ignored.")
+STARTING_FILE_TIP = (
+    "Optional .model file to fine-tune training FROM \u2014 an OUTSIDE model "
+    "or a prior round's checkpoint.  When set it OVERRIDES the "
+    "starting model (training fine-tunes from this file, not from "
+    "scratch).  Leave empty to use the starting model.  Ignored in "
+    "the continue mode from round_01 on (the prior round's model is "
+    "used automatically).")
+STARTING_FILE_PLACEHOLDER = "(optional) path to .model file..."
+STARTING_FILE_BROWSE_BTN = "Browse"
+MODE_TIP = (
+    "Both modes train on the SAME data \u2014 every accepted + staged pair "
+    "from prior rounds plus this round's staged pairs.  The only "
+    "difference is which weights each round STARTS from:\n\n"
+    " \u2022 Continue from the last round (cumulative): fine-tune from "
+    "the PREVIOUS round's model (round_01 onwards chains \u2014 the "
+    "starting model is ignored).  Faster convergence; the model "
+    "keeps what it learned.\n"
+    " \u2022 Start again from the starting model (from scratch): every "
+    "round restarts from the starting model / file instead of the "
+    "prior round.  What that means depends on the starting model:\n"
+    "      \u2013 'scratch' = random init every round (true from-zero).\n"
+    "      \u2013 'cyto3' / 'nuclei' / ...  = fine-tune that stock "
+    "Cellpose model fresh every round.\n"
+    "      \u2013 a file set  = fine-tune from that outside/prior file "
+    "every round.\n\n"
+    "Per bucket \u2014 choosing 'from scratch' for one view doesn't affect "
+    "the other bucket's model.")
+HISTORY_BTN = "History"
+HISTORY_TIP = (
+    "Open the Training History dialog (non-modal).  Shows every "
+    "round's init source, channels, pair count, and model "
+    "lineage across both buckets.")
+SAVE_CONFIG_BTN = "Save Config"
+LOAD_CONFIG_BTN = "Load Config"
+
+# -- Advanced --
+#: fixed: Step 2 trains with SGD (momentum 0.9) at 0.01; Cellpose's own
+#: default is 0.005 with AdamW
+ADV_LEARNING_RATE_TIP = (
+    "Learning rate.  Step 2's default: 0.01, with SGD (momentum 0.9); "
+    "Cellpose's own default is 0.005, with AdamW.")
+#: fixed: Step 2's default is 0.0001; Cellpose's own is 0.00001
+ADV_WEIGHT_DECAY_TIP = (
+    "L2 weight decay.  Step 2's default: 0.0001; Cellpose's own default "
+    "is 0.00001.")
+ADV_MIN_OBJECTS_TIP = ADV_MIN_OBJECTS_NOTE + "  Cellpose default: 5."
+ADV_CHANNEL1_TIP = (
+    "The channel containing the objects you want segmented.\n"
+    "  \u2022 For cells: typically the membrane / cytoplasm stain.\n"
+    "  \u2022 For nuclei segmentation: the nuclear stain (DAPI, Hoechst, "
+    "etc.).\n"
+    "  \u2022 Use '0: gray' to collapse all channels into grayscale.\n\n"
+    "When a patch is loaded, items show your viewer's channel "
+    "names (e.g. '1: DAPI'); otherwise Cellpose's RGB defaults.")
+ADV_CHANNEL2_TIP = (
+    "Optional helper channel that helps Cellpose separate "
+    "touching objects.\n"
+    "  \u2022 Typically the nuclear channel when segmenting cells.\n"
+    "  \u2022 Leave on '0: none' if not using.")
+ADV_NORMALIZE_TIP = (
+    "Per-channel intensity normalization using 1st/99th percentile "
+    "rescale to [0,1].  Cellpose default: ON.  Disable only if "
+    "your inputs are already normalized.")
+ADV_RESCALE_TIP = (
+    "Auto-resample each image to match Cellpose's expected cell "
+    "diameter.  Default: ON \u2014 almost always correct.")
+#: the Recompute flows tick's tooltip (the same sentence as the note under it)
+ADV_FLOWS_TIP = ADV_FLOWS_NOTE
+
+# -- the controller's boxes and log lines --
+#: Segment on a slice you drew on (``curating``)
+RESEGMENT_DRAWN_TITLE = "Replace the drawing on this slice?"
+RESEGMENT_DRAWN_BODY = (
+    "You have drawn on {slice_label}.\n\n"
+    "Running the model again will replace everything you drew "
+    "here, and this cannot be undone.\n\n"
+    "Until you accept this slice again, it also stops being used "
+    "to train from earlier rounds.\n\n"
+    "If you want a fresh prediction, cancel and discard the slice "
+    "first.\n\nReplace your drawing?")
+RESEGMENT_DRAWN_KEPT = (
+    "[STEP2] Left {slice_label} alone \u2014 it still has your "
+    "drawing.  Discard the slice first if you want a fresh "
+    "prediction.")
+#: Segment on a slice already accepted / finalized / trained
+RESEGMENT_DONE_TITLE = "Replace a slice you already finished?"
+RESEGMENT_DONE_BODY = (
+    "You have already marked {slice_label} as {status}.\n\n"
+    "Running the model again will replace the mask you "
+    "approved.\n\nReplace it?")
+RESEGMENT_DONE_KEPT = (
+    "[STEP2] Left {slice_label} alone \u2014 you had already marked "
+    "it {status}.")
+#: Discard with a finalized (or trained) slice in the selection
+DISCARD_FINALIZED_TITLE = "Discard finalized slices?"
+DISCARD_FINALIZED_BODY = (
+    "{n} slice(s) selected, some are finalized.\n"
+    "Discarding will remove them from the training set.\n\nContinue?")
+#: a round whose lateral and / or axial model failed
+TRAIN_FAILED_LINE = "[TRAIN FAILED] {bucket} ({view_type}) {stage}: {error}"
+TRAIN_FAILED_SUMMARY = (
+    "[TRAIN FAILED] No model was produced for {buckets}; "
+    "those slices stay staged so you can retry.  {outcome}")
+TRAIN_FAILED_ONLY = "Only the {buckets} model was trained this round."
+TRAIN_FAILED_NONE = "No model was trained this round."
+TRAIN_FAILED_TITLE = "Training incomplete"
+TRAIN_FAILED_TEXT = "Training failed for the {buckets} view(s)."
+TRAIN_FAILED_INFO = (
+    "{outcome} The failed view's slices remain staged \u2014 see the "
+    "training log for the error.")
 
 
 def hint_text(case: str, **kw: Any) -> str:
@@ -701,3 +1013,246 @@ def round_from_name(round_name: str) -> Optional[int]:
     """The disk round number in ``{run}_{bucket}_round_{NN}`` / ``round_NN``."""
     m = re.search(r"round_(\d+)\s*$", str(round_name or ""))
     return int(m.group(1)) if m else None
+
+
+# ---------------------------------------------------------------------------
+# The launched windows' words (Training History, New Run, Manage Runs,
+# the two Import windows, the switch questions).  Each window imports
+# them under its own short names.
+# ---------------------------------------------------------------------------
+
+# -- Training History --
+#: the window's title (frame and in-window); the controller writes the same
+#: pattern into the frame title when it reuses the window for another run
+HISTORY_TITLE = "Training History — {name}"
+HISTORY_SUBTITLE = (
+    "Each dot is a round.  The top line is the pairs, which only ever "
+    "grow; the bottom line is the model, broken where a round started "
+    "again instead of continuing.  Hover a dot for a summary; click it to "
+    "show the round below."
+)
+HISTORY_LATERAL = "Lateral"
+HISTORY_AXIAL = "Axial"
+#: the line at the top of a box, when the window knows the view you train
+HISTORY_ACTIVE_LINE = (
+    "The view you train: a click on a round also copies its settings to "
+    "Training setup."
+)
+HISTORY_INACTIVE_LINE = (
+    "Inspection only: a click shows the round.  Switch View in Curation to "
+    "copy one."
+)
+#: shown over the rows before a dot is clicked
+HISTORY_LATEST_HINT = "The latest round.  Click a dot to show another."
+#: shown under the rows after a click in the view you do not train
+HISTORY_INACTIVE_CLICK_NOTE = (
+    "Shown only: you train the {active} view, so this round's settings were "
+    "not copied.  Switch View in Curation to the {bucket} view to copy them."
+)
+HISTORY_NO_ROUNDS = "(no rounds yet)"
+#: the rows of the shown round
+HISTORY_ROW_ROUND = "Round"
+HISTORY_ROW_STARTED_FROM = "Started from"
+HISTORY_ROW_CHANNELS = "Channels"
+HISTORY_ROW_PAIRS = "Pairs"
+HISTORY_ROW_EPOCHS = "Epochs"
+HISTORY_ROW_FINISHED = "Finished"
+HISTORY_ROW_DURATION = "Duration"
+HISTORY_ROW_CELLPOSE = "Cellpose"
+HISTORY_ROW_WEIGHTS = "Weights file"
+HISTORY_ROW_MANIFEST = "Manifest"
+HISTORY_NOT_RECORDED = "not recorded"
+HISTORY_COPY_PATH = "Copy path"
+HISTORY_COPY_PATH_TIP = "Put the manifest file's full path on the clipboard."
+#: the round's number, and the same for the last round of the view
+HISTORY_ROUND_VALUE = "{n:02d}"
+HISTORY_ROUND_VALUE_LATEST = "{n:02d} (latest)"
+#: how a round started, by the manifest's ``init.mode``; ``{name}`` is the
+#: starting model's file or name
+HISTORY_STARTED_FROM = {
+    "scratch": "Scratch (no starting model)",
+    "inherited": "Continued from {name}",
+    "cross_bucket": "The other view's model: {name}",
+    "step3_refined": "Step 3 refined model: {name}",
+    "browse": "Model file: {name}",
+    "pretrained": "Pretrained model: {name}",
+}
+#: a duration in plain minutes and seconds
+HISTORY_DURATION_H = "{h} h {m:02d} min"
+HISTORY_DURATION_M = "{m} min {s:02d} s"
+HISTORY_DURATION_S = "{s} s"
+#: the joins of a list on one line
+HISTORY_CHANNEL_JOIN = " · "
+#: the hover tooltip of a dot (one line per fact)
+HISTORY_TIP_ROUND = "Round {n:02d}"
+HISTORY_TIP_PAIRS = "{n} pairs"
+HISTORY_TIP_EPOCHS = "{n} epochs"
+HISTORY_TIP_FINISHED = "finished {when}"
+#: the timeline's row labels and the pair count under a dot (unchanged)
+HISTORY_TL_ROUND = "Round:"
+HISTORY_TL_DATA = "Data:"
+HISTORY_TL_MODEL = "Model:"
+HISTORY_TL_PAIRS = "{n}p"
+HISTORY_REFRESH = "Refresh"
+HISTORY_CLOSE = "Close"
+
+# -- New Run --
+#: the five starting choices: the words only, their icon beside them
+NEW_RUN_CHOICE_SCRATCH = "Scratch"
+NEW_RUN_CHOICE_RUN_MODEL = "Run model"
+NEW_RUN_CHOICE_STEP3 = "Step 3 refined"
+NEW_RUN_CHOICE_PRETRAINED = "Pretrained"
+NEW_RUN_CHOICE_BROWSE = "Browse"
+#: the line under an empty Run handle: what the field is for (Create waits)
+NEW_RUN_SLUG_HELP = "The run's folder: letters, digits, _ and -"
+#: a source table's date that the record does not hold
+NEW_RUN_NOT_RECORDED = "not recorded"
+#: the Scratch page: round 0 starts from Training setup's Starting model
+#: (it starts as scratch, random weights), not from a model picked here
+NEW_RUN_SCRATCH_HINT = (
+    "Each view's first round, round 0, starts from the Starting model in "
+    "Training setup.  It starts as scratch: random weights.  Set it before "
+    "the first Train, for example to cyto3 or nuclei."
+)
+
+# -- Manage Runs and Edit Metadata --
+MANAGE_TITLE = "Manage Runs"
+MANAGE_INTRO = (
+    "Click a run in the list, then press a button under it.  The run you "
+    "are working on has an amber dot and an \"active\" tag.  Archive moves "
+    "a run to the foot of the Run picker and keeps its files on disk."
+)
+MANAGE_GROUP_TITLE = "Runs in this workspace"
+MANAGE_SEARCH_HINT = "Part of a handle, name or target"
+MANAGE_NONE_PICKED = "No run picked: click a run in the list above."
+#: the picked-run line: the display name, the handle when it differs
+MANAGE_PICKED = "Picked: {name}"
+MANAGE_PICKED_WITH_HANDLE = "Picked: {name} (handle: {handle})"
+MANAGE_PICKED_ACTIVE = " — the run you are on"
+MANAGE_PICKED_ARCHIVED = " (archived)"
+#: a card's third line, in words
+MANAGE_CARD_META = ("{target}  ·  rounds: {lateral} lateral, {axial} axial  ·  "
+             "{pairs}  ·  last used {day}")
+MANAGE_CARD_NO_TARGET = "no target"
+MANAGE_CARD_PAIRS_ONE = "1 pair"
+MANAGE_CARD_PAIRS_MANY = "{n} pairs"
+MANAGE_NOT_RECORDED = "not recorded"
+MANAGE_BADGE_ACTIVE = "active"
+MANAGE_BADGE_ARCHIVED = "archived"
+MANAGE_EDIT_GROUP_TITLE = "Run details"
+#: the Delete button's tooltip: the run's folder moves to a trash folder
+#: (the old tooltip said "PERMANENTLY" and "Cannot be undone", which the
+#: move made false)
+MANAGE_DELETE_TIP = (
+    "Remove this run from Step 2: its folder moves to "
+    "artifacts/step2/.trash/, after a question naming its rounds.  "
+    "Blocked if any other run was initialized from this one as its "
+    "starting checkpoint."
+)
+#: Archive and Unarchive: an archived run sits at the foot of the Run
+#: picker, marked archived (it was "hidden from the active dropdown")
+MANAGE_ARCHIVE_TIP = (
+    "Move this run to the foot of the Run picker, marked archived.  Its "
+    "models and pairs stay on disk, and Step 3 still finds its models.  "
+    "Unarchive any time."
+)
+MANAGE_UNARCHIVE_TIP = "Bring this archived run back up the Run picker."
+MANAGE_ARCHIVE_BODY = (
+    "Archive {label}?  It moves to the foot of the Run picker, marked "
+    "archived, and its files stay on disk.  You can unarchive it any time.  "
+    "Step 3 still finds the models this run trained."
+)
+MANAGE_EDIT_INTRO = (
+    "Run handle + backend are immutable (they define the run's identity).  "
+    "Display name, target, and description can be freely edited."
+)
+
+# -- Import Pairs from Another Run --
+IMPORT_PAIRS_WINDOW_TITLE = "Import Pairs from Another Run"
+#: the source run's line under its picker: the day it was last used is
+#: the local day now, and a missing one reads "not recorded" (was "—")
+IMPORT_PAIRS_SOURCE_INFO = ("target: {target}  ·  backend: {backend}  ·  "
+               "lateral rounds: {lat}  ·  axial rounds: {ax}  ·  "
+               "last activity: {day}")
+IMPORT_PAIRS_NOT_RECORDED = "not recorded"
+#: the cross-view question: its window title is now also its own title
+#: (with a warning icon), the source / target line under it (no glyph);
+#: the body said "Copying lateral → axial": the arrow glyph is now "to"
+IMPORT_PAIRS_CROSS_TITLE = "Cross-bucket import — are you sure?"
+IMPORT_PAIRS_CROSS_BUCKETS = "Source = {source}, Target = {target}"
+IMPORT_PAIRS_CROSS_BODY = (
+    "Lateral pairs contain XY slices; axial pairs contain XZ/YZ slices.  "
+    "Copying lateral to axial (or vice versa) means Cellpose will train on "
+    "mis-oriented data, silently corrupting the dataset.\n\n"
+    "Only proceed if you understand the implication — e.g., you're "
+    "manually augmenting an axial set with cross-orientation samples "
+    "as a known experiment."
+)
+IMPORT_PAIRS_CROSS_PROCEED = "Proceed anyway"
+
+# -- Import External Pairs --
+IMPORT_EXT_WINDOW_TITLE = "Import External Pairs"
+IMPORT_EXT_NO_FOLDER = "(no folder selected)"
+#: the suffix refusal (was "⚠ Image + mask suffixes must differ."; the
+#: warning is now an icon beside the words)
+IMPORT_EXT_SUFFIXES_MUST_DIFFER = "Image + mask suffixes must differ."
+#: the channel-axis checks of the first pair (each was led by a glyph,
+#: "ℹ  " or "⚠  "; the glyph is now an icon beside the words)
+IMPORT_EXT_AXIS_2D_HINT = (
+    "Source is 2D ({shape}) — consider picking '2D / grayscale' for "
+    "clarity (but 'Channels {chosen}' will also work since there are no "
+    "channels to transpose)."
+)
+IMPORT_EXT_AXIS_3D_PICKED_2D = (
+    "Source has 3 dims ({shape}) but you picked '2D / grayscale'.  Pick "
+    "'Channels first' or 'Channels last' depending on layout."
+)
+IMPORT_EXT_AXIS_LOOKS_LAST = (
+    "Detected shape {shape} — channels look like the LAST axis (size "
+    "{size}), but you picked 'Channels first'.  Check the radio above."
+)
+IMPORT_EXT_AXIS_LOOKS_FIRST = (
+    "Detected shape {shape} — channels look like the FIRST axis (size "
+    "{size}), but you picked 'Channels last'.  Check the radio above."
+)
+IMPORT_EXT_AXIS_TOO_MANY = (
+    "Source has {n} dimensions ({shape}).  EpiCycle's 2D Cellpose "
+    "pipeline expects 2D (H, W) or 3D (C, H, W) input.  Volumetric data "
+    "may not import correctly."
+)
+#: the orientation question: its frame title, its own title, the lines
+IMPORT_EXT_ORIENT_WINDOW_TITLE = "Confirm Orientation"
+IMPORT_EXT_ORIENT_TITLE = "Confirm orientation: importing as {kind}"
+IMPORT_EXT_ORIENT_BODY = (
+    "You're importing {n} pair(s) into the '{bucket}' bucket.  EpiCycle "
+    "will tag them as <b>{view}</b> slices (per the locked view routing: "
+    "lateral=XY, axial=XZ/YZ pooled)."
+)
+#: (was led by "⚠  "; the warning is now an icon beside the words)
+IMPORT_EXT_ORIENT_WARN = (
+    "If these pairs are actually <b>{wrong}</b> slices, Cellpose will "
+    "train on mis-oriented data with no warning and the resulting model "
+    "will be broken.  There is no automatic recovery — you'd have to "
+    "discard the round and retrain from scratch."
+)
+IMPORT_EXT_ORIENT_INFO = ("Click Confirm only if you're certain these are {view} "
+               "slices.")
+IMPORT_EXT_ORIENT_CONFIRM = "Confirm — these are {view} slices"
+
+# -- The switch questions --
+#: the blocked window's frame title and its own title (unchanged)
+SWITCH_BLOCKED_WINDOW_TITLE = "Cannot Switch Runs"
+SWITCH_BLOCKED_TITLE = "Cannot switch runs right now"
+SWITCH_BLOCKED_TRIED = "Tried to switch from {old} to {new}."
+#: the switch question's frame title, its title and its info line
+#: (the title was "Switch {old} → {new}?": the arrow glyph is now words)
+SWITCH_CONFIRM_WINDOW_TITLE = "Switch Run?"
+SWITCH_CONFIRM_TITLE = "Switch from {old} to {new}?"
+SWITCH_CONFIRM_INFO = (
+    "Your saved annotations remain on disk and will be there when you "
+    "switch back to {old}.  The annotator will close and auto-reopen on "
+    "{new}'s last-used patch (if any)."
+)
+SWITCH_CONFIRM_BUTTON = "Switch + Reload Annotator"
+SWITCH_OK_BUTTON = "OK"
+SWITCH_CANCEL_BUTTON = "Cancel"

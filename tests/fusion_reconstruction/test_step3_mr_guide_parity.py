@@ -201,3 +201,70 @@ def test_the_loss_header_suffix_stays_empty():
         refine_loss_collapsible=SimpleNamespace(_epicycle_engine_label=eng))
     C.set_refine_loss_names(ui, "refined_04")
     assert eng.text() == ""
+
+
+def test_the_sgd_box_names_adamw_the_optimiser_cellpose_uses():
+    """Cellpose's train_seg uses AdamW when SGD is off (its docstring
+    still says RAdam); the label, its tooltip and the guide say AdamW."""
+    from napari_epicycle.fusion_reconstruction import _step3_mr_text as M
+    assert M.MR_SGD_LABEL == "Use SGD (instead of AdamW)"
+    assert M.MR_SGD_TIP.split("\n")[0] == (
+        "Use SGD optimizer with momentum instead of AdamW.")
+    text = TRAINING.read_text(encoding="utf-8")
+    assert f"**{M.MR_SGD_LABEL}**" in text
+    for g in ALL_GUIDES:
+        assert "RAdam" not in g.read_text(encoding="utf-8"), g
+
+
+def test_round3_words_state_what_training_does():
+    """The presets, the SGD tip and Advanced's tooltips say what Cellpose's
+    train_seg does (batch counts 224 x 224 crops, the LR schedule, the
+    per-epoch reseed, the scale range, flows held in memory)."""
+    from napari_epicycle.fusion_reconstruction import _step3_mr_text as M
+    assert M.PRESET_DESCRIPTIONS["dense_tissue"] == (
+        "750 epochs, batch 8. A smaller batch needs less memory on crowded "
+        "slices; Min train masks stays 0, so every pair trains.")
+    assert M.PRESET_DESCRIPTIONS["quick"].endswith(
+        "batch 32. Half the weight updates of default, so it is faster and "
+        "learns less: a check before a long run.")
+    assert M.MR_SGD_TIP == "Use SGD optimizer with momentum instead of AdamW."
+    assert "224 × 224 crops" in M.MR_BATCH_TIP
+    assert "first 10 epochs" in M.MR_LR_TIP and "over 100 epochs" in M.MR_LR_TIP
+    assert "not identical" in M.MR_SEED_TIP
+    assert "1.0 instead of 0.5" in M.MR_RESCALE_TIP
+    assert "No effect with pairs held in memory." in M.MR_FLOWS_TIP
+    assert M.MR_SPLIT_SUMMARY == "Train 80 % · validation 20 %."
+
+
+def test_the_split_line_follows_the_fraction_in_the_summary_form():
+    from types import SimpleNamespace
+    from napari_epicycle.fusion_reconstruction.controller import (
+        FusionReconstructionController as C)
+    seen = []
+    ui = SimpleNamespace(
+        refine_train_frac_sb=SimpleNamespace(value=lambda: 0.75),
+        refine_split_summary_label=SimpleNamespace(setText=seen.append))
+    C._update_split_summary(SimpleNamespace(ui=ui))
+    assert seen == ["Train 75 % · validation 25 %."]
+
+
+def test_the_extraction_tooltips_name_both_defaults():
+    from napari_epicycle.fusion_reconstruction import (
+        extraction_config_dialog as X)
+    tips = X._TOOLTIPS
+    assert tips["edge_buffer"].endswith("Default: 5 lateral, 20 axial.")
+    assert tips["min_labels_per_slice"].endswith("Default: 3 lateral, 2 axial.")
+    assert "Acts only when Slices per patch is above 0 and below the valid " \
+        "count." in " ".join(tips["min_distance"].split())
+    assert tips["min_distance"].endswith("Default: 3 lateral, 5 axial.")
+    for key in ("edge_buffer", "min_labels_per_slice", "min_distance"):
+        L, A = X.LATERAL_DEFAULT_CONFIG[key], X.AXIAL_DEFAULT_CONFIG[key]
+        assert f"Default: {L} lateral, {A} axial." in tips[key], key
+
+
+def test_view_models_says_the_list_is_per_run():
+    """The model registry is per run, and it opens a window."""
+    from napari_epicycle.fusion_reconstruction import _step3_mr_text as M
+    assert M.MR_VIEW_MODELS_TIP == (
+        "Lists this run's refined models, with the Step 2 models beside "
+        "them, in a window.")

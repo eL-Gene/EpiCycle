@@ -328,6 +328,40 @@ def _write_patch(ws, name, data, *, selected_z_range, channel_names, axes):
     return res["tiff_path"], res["sidecar_path"]
 
 
+class TestSnapThenTrim:
+    """④ snap followed by Trim keeps every slice with signal.
+
+    snap writes the Z-truncate pair from the sample-range detector and Trim
+    crops ``data[z0:z1]``; the two must mean the same thing (``[z0, z1)``) or
+    the last slice with signal is silently cut off the saved patch."""
+
+    def test_snap_then_trim_keeps_the_last_signal_slice(self):
+        from napari_epicycle.data_preparation.logic import (
+            detect_sample_range_all_channels,
+        )
+        with tempfile.TemporaryDirectory() as ws:
+            n_z, first, last = 20, 4, 13          # signal in slices 4..13
+            data = np.zeros((2, n_z, 16, 16), dtype=np.uint16)
+            data[0, first:last + 1] = 1000
+            data[1, first + 2:last + 1] = 500
+            # each signal slice carries its own index so a kept slice is named
+            for z in range(first, last + 1):
+                data[0, z, 0, 0] = 1000 + z
+            tp, sp = _write_patch(
+                ws, "snap", data, selected_z_range=[0, n_z],
+                channel_names=["a", "b"], axes="CZYX")
+
+            z0, z1 = detect_sample_range_all_channels(data)     # "snap"
+            crop_patch_in_place(tp, sp, z0, z1)                  # "Trim"
+
+            arr = tifffile.imread(tp, squeeze=False)
+            assert arr.shape[1] == last - first + 1              # the signal span
+            assert np.array_equal(arr, data[:, first:last + 1])  # slice 13 kept
+            assert int(arr[0, -1, 0, 0]) == 1000 + last
+            meta = json.loads(open(sp).read())
+            assert meta["selected_z_range"] == [first, last + 1]
+
+
 class TestCropPatchInPlace:
     def test_4d_czyx_crop_pixels_and_sidecar(self):
         with tempfile.TemporaryDirectory() as ws:

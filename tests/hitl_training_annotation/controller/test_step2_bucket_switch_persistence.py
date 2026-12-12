@@ -650,8 +650,12 @@ class TestBenchmarkingHidden:
 class TestPlainLanguageCopy:
 
     def _ui_source(self):
+        # the panel's words live in ui/_step2_text.py since the Step 2 help
+        # brick (2026-12-11); a grep for a label reads both files
         import napari_epicycle.hitl_training_annotation.ui.main_widget as m
-        return Path(m.__file__).read_text(encoding="utf-8")
+        import napari_epicycle.hitl_training_annotation.ui._step2_text as t
+        return (Path(m.__file__).read_text(encoding="utf-8")
+                + Path(t.__file__).read_text(encoding="utf-8"))
 
     def test_external_model_file_replaces_imported_model(self):
         text = self._ui_source()

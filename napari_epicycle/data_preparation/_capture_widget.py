@@ -11,9 +11,10 @@ placeholder quadrant (bottom-right) where the 3-D volume lands in Brick 3.  Only
 Point mode is built here; Scrub mode, the 3-D volume, the
 render-mode combo and Save-figure are LATER bricks.
 
-This module is deliberately self-contained: it imports only numpy, tifffile,
-qtpy and vispy.  It does NOT import from any other ``napari_epicycle`` module so
-it can be wired in from Step 1's UI without dragging in cross-step dependencies.
+This module is deliberately self-contained: at import it needs only numpy,
+qtpy, vispy and Step 1's words (``_step1_text``); tifffile is read in the load
+worker, and the plugin's theme (the family window look in Step 1's blue) only
+when the window is built, so the pure helpers import without either.
 
 Pure, unit-tested, Qt-free / GL-free helpers live at the top (this is where the
 interaction correctness is tested):
@@ -35,6 +36,7 @@ from __future__ import annotations
 import os
 
 import numpy as np
+from . import _step1_text as S1
 
 
 # --------------------------------------------------------------------------- #
@@ -545,10 +547,8 @@ def cut_plane_quads(cursor, shape):
 def _parse_voxel_size(voxel_size):
     """Coerce a ``(sz, sy, sx)`` voxel size to positive floats, or ``None``.
 
-    Any non-3-tuple / non-finite / non-positive spacing collapses to ``None``.
-    Accepted + stored but currently UNUSED — the panels render stretch-to-fill
-    (matplotlib ``aspect='auto'``); anisotropy / true-proportion display is
-    deferred to a later toggle.
+    Any non-3-tuple / non-finite / non-positive spacing collapses to ``None``
+    (the panels then draw every voxel as a square).
     """
     if voxel_size is None:
         return None
@@ -559,6 +559,122 @@ def _parse_voxel_size(voxel_size):
     if not all(np.isfinite(v) and v > 0.0 for v in (sz, sy, sx)):
         return None
     return (sz, sy, sx)
+
+
+#: The most a panel's horizontal / vertical spacing may differ by on screen.
+_MAX_DRAWN_ASPECT = 20.0
+_NOTE_UNKNOWN = S1.CAP_NOTE_Z_UNKNOWN
+_NOTE_LIMITED = S1.CAP_NOTE_ASPECT_LIMITED
+
+
+def display_spacing(voxel_size):
+    """``(spacing, note)``: the ``(sz, sy, sx)`` the panels draw with, and the
+    stamp the side views show.
+
+    An unknown spacing (``None``, malformed, or the 1 / 1 / 1 placeholder)
+    draws square voxels -- ``(None, "Z unknown · square voxels")``.  A
+    real spacing is drawn as it is, except that no axis may be drawn more
+    than 20x another (a value that would make a panel a sliver is a bad
+    value): it is limited and the note says so."""
+    vs = _parse_voxel_size(voxel_size)
+    if vs is None or all(abs(v - 1.0) < 1e-9 for v in vs):
+        return None, _NOTE_UNKNOWN
+    cap = min(vs) * _MAX_DRAWN_ASPECT
+    limited = tuple(min(v, cap) for v in vs)
+    if limited != vs:
+        return limited, _NOTE_LIMITED
+    return vs, ""
+
+
+def apply_volume_spacing(nodes, spacing):
+    """Scale each 3-D node (the Volumes, the cut planes; they hold (Z, Y, X)
+    voxel data as vispy x = X, y = Y, z = Z) by the spacing, so the 3-D view
+    keeps the same proportions as the panels.  ``spacing`` is ``(sz, sy, sx)``
+    from :func:`display_spacing`, or ``None`` (1 / 1 / 1)."""
+    from vispy.visuals.transforms import STTransform
+    sz, sy, sx = spacing if spacing is not None else (1.0, 1.0, 1.0)
+    for node in nodes:
+        try:
+            node.transform = STTransform(scale=(sx, sy, sz))
+        except Exception:
+            pass
+
+
+def frame_volume_camera(camera, shape_zyx, spacing):
+    """Frame the 3-D camera on the volume AS DRAWN: X * sx by Y * sy by
+    Z * sz (see :func:`apply_volume_spacing`).  vispy's bare
+    ``set_range()`` reads the visuals' own (unscaled, voxel) bounds, so a
+    tall volume would sit off-centre and be cut off."""
+    Z, Y, X = (float(v) for v in shape_zyx)
+    sz, sy, sx = spacing if spacing is not None else (1.0, 1.0, 1.0)
+    camera.set_range(x=(0.0, X * sx), y=(0.0, Y * sy), z=(0.0, Z * sz))
+
+
+def ortho_camera_aspect(panel, voxel_size):
+    """The camera aspect that draws ``panel`` at the patch's physical scale.
+
+    vispy's ``PanZoomCamera.aspect`` is screen pixels per data unit along the
+    panel's horizontal axis divided by those along its vertical axis.  The
+    panels hold DATA VOXEL coords (XY: x=X, y=Y; XZ: x=X, y=Z; YZ: x=Z, y=Y),
+    so equal pixels per micron means aspect = horizontal spacing / vertical
+    spacing.  ``voxel_size`` is ``(sz, sy, sx)`` or ``None`` (then 1.0: each
+    voxel a square)."""
+    vs = _parse_voxel_size(voxel_size)
+    if vs is None:
+        return 1.0
+    sz, sy, sx = vs
+    horizontal, vertical = {"XY": (sx, sy), "XZ": (sx, sz),
+                            "YZ": (sz, sy)}[panel]
+    return float(horizontal) / float(vertical)
+
+
+def pick_ortho_panel(pos, views, images, panel_hw):
+    """Which ortho panel (+ data row/col) a canvas ``pos`` lands on.
+
+    A panel claims the click only when ``pos`` lies inside its OWN plot area
+    (its viewbox's local rect): a wheel-zoomed image reaches far past its plot
+    area (the canvas clips it), so mapping into the image alone would let a
+    zoomed panel take a click made in a neighbour.  Then the panel image's
+    ``canvas -> visual`` transform (camera, flip, aspect) gives the voxel,
+    which must fall inside ``[0, W) x [0, H)``.  ``views`` / ``images`` map a
+    panel to its viewbox / image (anything with ``get_transform`` and, for a
+    view, ``size``).  Returns ``(panel, row, col)`` or ``None``."""
+    try:
+        px = float(pos[0])
+        py = float(pos[1])
+    except Exception:
+        return None
+    for panel in _PANELS:
+        vb = views.get(panel)
+        img = images.get(panel)
+        if vb is None or img is None or panel not in panel_hw:
+            continue
+        try:
+            local = vb.get_transform("canvas", "visual").map([px, py])
+            w, h = float(vb.size[0]), float(vb.size[1])
+            if not (0.0 <= float(local[0]) < w and 0.0 <= float(local[1]) < h):
+                continue
+            mapped = img.get_transform("canvas", "visual").map([px, py])
+            col = float(mapped[0])
+            row = float(mapped[1])
+        except Exception:
+            continue
+        H, W = panel_hw[panel]
+        ci = int(np.floor(col))
+        ri = int(np.floor(row))
+        if 0 <= ci < W and 0 <= ri < H:
+            return panel, ri, ci
+    return None
+
+
+def make_ortho_camera(panel, voxel_size):
+    """The 2-D camera of one ortho panel: flipped on Y (row 0 at the TOP) and
+    aspect-locked to the patch's physical proportions (see
+    :func:`ortho_camera_aspect`).  The image keeps its proportions and the
+    panel letterboxes with the black canvas around it."""
+    cam = _VpPanZoomCamera(aspect=ortho_camera_aspect(panel, voxel_size))
+    cam.flip = (False, True, False)
+    return cam
 
 
 # --------------------------------------------------------------------------- #
@@ -593,6 +709,21 @@ def _nice_tick_step(span, target=8):
     return 10.0 * mag
 
 
+#: About one tick label per this many px of axis, so a short axis (a thin
+#: side view) does not pile its labels up.
+_PX_PER_TICK_LABEL = 28.0
+
+
+def _tick_target(length_px):
+    """How many tick intervals an axis of ``length_px`` gets: 8 on a long
+    axis, fewer on a short one, never below 2."""
+    try:
+        n = int(float(length_px) // _PX_PER_TICK_LABEL)
+    except Exception:
+        return 8
+    return max(2, min(8, n))
+
+
 def _make_fine_ticker(orig_method):
     """Build a replacement ``Ticker._get_tick_frac_labels`` bound-method body
     that uses :func:`_nice_tick_step`; falls back to ``orig_method`` on any
@@ -610,7 +741,12 @@ def _make_fine_ticker(orig_method):
                 dom = (domain[0], domain[1])
             offset = dom[0]
             scale = dom[1] - dom[0]
-            step = _nice_tick_step(scale, target=8)
+            try:
+                ends = np.asarray(self.axis.pos, dtype=float)
+                length_px = float(np.hypot(*(ends[1] - ends[0])[:2]))
+            except Exception:
+                length_px = 1e9
+            step = _nice_tick_step(scale, target=_tick_target(length_px))
             if not np.isfinite(step) or step <= 0 or scale <= 0:
                 return orig_method()
             start = np.ceil(dom[0] / step - 1e-9) * step
@@ -710,16 +846,228 @@ except Exception as _vp_exc:  # pragma: no cover - only in headless installs
     _diag(f"vispy unavailable, GPU capture disabled ({_vp_exc})")
 
 
-_DARK_BG = "#0e1a1a"
+if _VISPY_AVAILABLE:
+    class _DataAxisWidget(_vp_scene.AxisWidget):
+        """A linked ``AxisWidget`` that numbers only the data it sits beside.
+
+        vispy's ``AxisWidget`` recomputes its numbers when the linked camera
+        moves but not when the axis itself is resized or moved, so after a window
+        resize it kept the old range; and it numbers the whole visible range,
+        so beside a letterboxed image it ran over the black bars.  Here the
+        range is recomputed on both events and clipped to ``[0, data_extent]``
+        (voxels), and the axis line is drawn only over that part.  With
+        ``data_extent`` unset it behaves like vispy's own."""
+
+        data_extent = None
+
+        def link_view(self, view):
+            super().link_view(view)
+            # A grid sets a widget's size and THEN its position, and a
+            # viewbox's camera can settle after the axis has resized: any of
+            # them moves the data under the axis, so each re-reads it.
+            for emitter in (self.transform.changed, view.transform.changed,
+                            view.events.resize):
+                try:
+                    emitter.connect(self._view_changed)
+                except Exception:
+                    pass
+
+        def on_resize(self, event):
+            super().on_resize(event)
+            if self._linked_view is not None:
+                self._view_changed()
+
+        def _view_changed(self, event=None):
+            view = self._linked_view
+            if view is None:
+                return
+            ends = np.asarray(self._axis_ends(), dtype=float)
+            tr = self.node_transform(view.scene)
+            mapped = np.asarray(tr.map(ends), dtype=float)
+            k = 1 if self.orientation in ("left", "right") else 0
+            d1, d2 = float(mapped[0][k]), float(mapped[1][k])
+            ext = self.data_extent
+            if (ext is None or not np.isfinite(d1) or not np.isfinite(d2)
+                    or d1 == d2):
+                self.axis.pos = ends
+                self.axis.domain = (d1, d2)
+                return
+            lo, hi = max(min(d1, d2), 0.0), min(max(d1, d2), float(ext))
+            if hi <= lo:              # the data is scrolled out of view
+                lo, hi = (min(d1, d2), max(d1, d2))
+            c1, c2 = (lo, hi) if d1 <= d2 else (hi, lo)
+            t1 = (c1 - d1) / (d2 - d1)
+            t2 = (c2 - d1) / (d2 - d1)
+            self.axis.pos = np.array([ends[0] + t1 * (ends[1] - ends[0]),
+                                      ends[0] + t2 * (ends[1] - ends[0])])
+            self.axis.domain = (c1, c2)
+
+
+#: The ortho grid's spacing between cells (px), as built in ``_build_canvas``.
+_GRID_SPACING = 12.0
+#: Each ortho cell's fixed strips around its plot (px): the left axis is
+#: 48 wide (its title sits clear of 3-digit tick labels); the title (20) and the bottom axis (28) are 48 tall.  The grid's
+#: spacing (12) and margin (8) as built in ``_build_canvas``.
+_CELL_AXIS_W = 48.0
+_CELL_STRIPS_H = 48.0
+_GRID_GAPS = 12.0 + 2 * 8.0
+#: The canvas size the cell proportions are worked out for (the dialog's
+#: default; other sizes stay close, the aspect lock letterboxes the rest).
+_NOMINAL_CANVAS = (660.0, 560.0)
+
+
+def ortho_cell_stretch(shape_zyx, voxel_size, canvas=_NOMINAL_CANVAS):
+    """Each grid cell's ``(width, height)`` stretch, so each plot area takes
+    its panel's physical proportions (voxels x spacing; 1 / 1 / 1 when
+    unknown).
+
+    The 2 x 2 grid is XY | YZ over XZ | 3-D, so column 0 is X wide, column 1
+    Z wide, row 0 Y tall and row 1 Z tall -- the side views get the room
+    their proportions need instead of square cells.  The cells' fixed
+    strips (title, axes) are added at the scale that fills ``canvas``.  No
+    extent is taken below a quarter of the largest, so a very thin stack
+    keeps usable side views (they letterbox)."""
+    Z, Y, X = (float(v) for v in shape_zyx)
+    vs = _parse_voxel_size(voxel_size) or (1.0, 1.0, 1.0)
+    ez, ey, ex = Z * vs[0], Y * vs[1], X * vs[2]
+    floor = max(ez, ey, ex) / 4.0
+    ez, ey, ex = (max(v, floor, 1e-6) for v in (ez, ey, ex))
+    cw, ch = float(canvas[0]), float(canvas[1])
+    s = max(min((cw - 2 * _CELL_AXIS_W - _GRID_GAPS) / (ex + ez),
+                (ch - 2 * _CELL_STRIPS_H - _GRID_GAPS) / (ey + ez)), 1e-6)
+    col0, col1 = ex * s + _CELL_AXIS_W, ez * s + _CELL_AXIS_W
+    row0, row1 = ey * s + _CELL_STRIPS_H, ez * s + _CELL_STRIPS_H
+    return {"XY": (col0, row0), "YZ": (col1, row0),
+            "XZ": (col0, row1), "3D": (col1, row1)}
+
+
+def apply_cell_stretch(views, vb_3d, shape_zyx, voxel_size, canvas=None):
+    """Set each grid cell's stretch from :func:`ortho_cell_stretch` for the
+    canvas size ``canvas`` (``(w, h)`` px; ``None``: the grid's own current
+    size, else the nominal size) and return the cells' ``(w, h)`` px.
+
+    Run at load AND on every canvas resize: the fixed title / axis strips
+    are a different share of a cell at every size, so proportions worked
+    out for one size drift at another."""
+    stretch = {}
+    try:
+        cells = [getattr(vb, "parent", None) for vb in views.values()]
+        grids = {c.parent for c in cells if c is not None}
+        if vb_3d is not None:
+            grids.add(vb_3d.parent)
+        grids.discard(None)
+        if canvas is None:
+            sizes = [tuple(g.size) for g in grids
+                     if g.size[0] > 0 and g.size[1] > 0]
+            canvas = sizes[0] if sizes else _NOMINAL_CANVAS
+        stretch = ortho_cell_stretch(shape_zyx, voxel_size, canvas=canvas)
+        for panel, vb in views.items():
+            cell = getattr(vb, "parent", None)
+            if cell is not None and panel in stretch:
+                cell.stretch = stretch[panel]
+        if vb_3d is not None:
+            vb_3d.stretch = stretch["3D"]
+        # The 2 x 2 layout has one physical aspect; a window of another
+        # shape has room left over in one direction.  It goes into the gap
+        # between the columns (or rows), not into the cells, so every plot
+        # keeps its image's proportions instead of letterboxing inside it.
+        used_w = stretch["XY"][0] + stretch["YZ"][0] + _GRID_GAPS
+        used_h = stretch["XY"][1] + stretch["XZ"][1] + _GRID_GAPS
+        gap_w = _GRID_SPACING + max(0.0, float(canvas[0]) - used_w)
+        gap_h = _GRID_SPACING + max(0.0, float(canvas[1]) - used_h)
+        for grid in grids:
+            try:
+                grid.spacing = (int(gap_w), int(gap_h))   # vispy: ints only
+            except Exception:
+                pass
+        # vispy's Grid reads ``stretch`` only when it builds its layout
+        # solver, which the first draw already did: ask for a rebuild, as
+        # vispy's own add / remove / resize_widget do; the next draw solves it.
+        for grid in grids:
+            if hasattr(grid, "_need_solver_recreate"):
+                grid._need_solver_recreate = True
+                try:
+                    grid.update()
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return stretch
+
+
+#: The ortho titles' font size (pt) and the room kept beside a title (px).
+_TITLE_FONT_PT = 5
+_TITLE_PAD_PX = 8.0
+
+
+def title_text_width(text, font_size, dpi):
+    """A title's drawn width in px, estimated the way vispy sizes text (an
+    em is ``font_size / 72 * dpi`` px) at 0.6 em per character -- a little
+    wider than OpenSans' average, so a title that fits by this measure fits
+    on screen."""
+    try:
+        em = float(font_size) / 72.0 * float(dpi)
+    except Exception:
+        em = 7.0
+    return len(str(text)) * 0.6 * em
+
+
+def fit_title_text(variants, width_px, font_size=_TITLE_FONT_PT, dpi=96.0):
+    """The first (longest) of ``variants`` whose drawn width fits
+    ``width_px`` minus a small pad; the last (shortest) when none does.
+    vispy's Label cannot elide, so the title drops parts instead."""
+    for text in variants:
+        if title_text_width(text, font_size, dpi) <= float(width_px) - _TITLE_PAD_PX:
+            return text
+    return variants[-1]
+
+
+def frame_ortho_panels(views, vb_3d, panel_axes, panel_hw, shape_zyx,
+                       voxel_size):
+    """Frame each ortho panel on its data once the volume has loaded.
+
+    Sets each camera rect to the exact data bounds ``(0, 0, W, H)`` (the
+    aspect lock letterboxes it) and tells each panel's two axes the data
+    extent they number (``_DataAxisWidget.data_extent``: W for the bottom
+    axis, H for the left one), and sizes each grid cell by its panel's
+    physical extent at the grid's current size (:func:`apply_cell_stretch`;
+    the dialog re-runs that on every canvas resize).  ``panel_hw`` maps a
+    panel to ``(H, W)``.  Returns the cells' ``(w, h)`` px."""
+    stretch = apply_cell_stretch(views, vb_3d, shape_zyx, voxel_size)
+    for panel, vb in views.items():
+        if panel not in panel_hw:
+            continue
+        H, W = panel_hw[panel]
+        try:
+            vb.camera.rect = (0, 0, int(W), int(H))
+        except Exception:
+            pass
+        xaxis, yaxis = panel_axes.get(panel, (None, None))
+        for axis, extent in ((xaxis, W), (yaxis, H)):
+            if axis is None:
+                continue
+            try:
+                axis.data_extent = float(extent)
+                axis._view_changed()
+            except Exception:
+                pass
+    return stretch
+
+
+#: Step 1's accent, the family's blue (the theme's ``STEP1_ACCENT``; a test
+#: holds the two together).  Written out here so the vispy colours below need
+#: no theme import; the window's chrome reads the theme itself.
+_ACCENT = "#5ba4cf"
 _CANVAS_BG = "black"          # image-forward: black everywhere behind the plots
 _CROSSHAIR = (1.0, 1.0, 1.0, 0.8)  # thin but clearly-visible white crosshair
                                     # (matches the 164816 target).  Width >= 1.0
                                     # below — a sub-1px vispy GL line vanishes.
-_AX_FG = "#9fd8d8"            # muted teal for the placeholder text
-_AXIS_FG = "#c8d0d0"          # light grey for framed axes + tick numbers + X/Y/Z
-_AXIS_BORDER = (0.72, 0.78, 0.78, 1.0)  # thin light-grey plot frame (spines)
+_AX_FG = _ACCENT              # the 3-D quadrant's placeholder words
+_AXIS_FG = "#cccccc"          # light grey for framed axes + tick numbers + X/Y/Z
+_AXIS_BORDER = (0.78, 0.78, 0.78, 1.0)  # thin light-grey plot frame (spines)
 _CLICK_PX = 3                # release within this pixel radius of press == a click
-_CUT_COLOR = (0.25, 0.90, 0.90, 0.14)   # faint translucent cyan 3-D cut planes
+#: the 3-D cut planes: Step 1's blue, faint and translucent
+_CUT_COLOR = (0x5B / 255.0, 0xA4 / 255.0, 0xCF / 255.0, 0.14)
 
 
 def _query_max_3d_texture_size(canvas):
@@ -747,24 +1095,97 @@ def _query_max_3d_texture_size(canvas):
         _diag(f"GL_MAX_3D_TEXTURE_SIZE query failed ({exc})")
         return None
 
-_DARK_STYLE = """
-QDialog { background-color: #0e1a1a; color: #dddddd; }
-QLabel { color: #dddddd; background: transparent; }
-QCheckBox { color: #dddddd; background: transparent; }
-QPushButton {
-    background-color: #16302f; color: #dddddd;
-    border: 1px solid #3fb6b6; border-radius: 4px;
-    padding: 5px 12px;
-}
-QPushButton:hover { background-color: #1f4544; }
-QPushButton:pressed { background-color: #3fb6b6; color: #0e1a1a; }
-QSlider::groove:horizontal {
-    height: 6px; background: #16302f; border-radius: 3px;
-}
-QSlider::handle:horizontal {
-    background: #3fb6b6; width: 14px; margin: -5px 0; border-radius: 7px;
-}
-"""
+# --------------------------------------------------------------------------- #
+# The window's look: the family dialog in Step 1's blue.  The canvas keeps
+# its black viewing ground; everything around it is the settings-dialog
+# family (ground, title, ticks, dropdown, foot button) in the accent.
+# --------------------------------------------------------------------------- #
+#: the object name of the black well the vispy canvas sits in
+_CANVAS_WELL_OBJECT = "captureCanvasWell"
+#: the canvas's smallest side on a screen with room; on a short screen it
+#: gives way (never below the floor) so the whole window fits
+_CANVAS_MIN = 460
+_CANVAS_MIN_FLOOR = 240
+#: the size the window opens at when the screen has the room
+_NATURAL_SIZE = (820, 860)
+#: room kept for the frame the window system draws around the window
+#: (height) and beside it (width)
+_FRAME_ROOM = 40
+_SIDE_ROOM = 20
+
+
+def _family_theme():
+    """The plugin's theme module, read when the window is built (so the pure
+    helpers above import without it)."""
+    from ..ui_shell import theme
+    return theme
+
+
+def capture_slider_style(accent=_ACCENT):
+    """A family slider: a thin light groove and a round handle in *accent*
+    (the look of Step 3's prediction window's plane sliders)."""
+    return (
+        "QSlider::groove:horizontal { height: 4px; border-radius: 2px;"
+        " background: rgba(255, 255, 255, 0.15); }"
+        "QSlider::handle:horizontal { width: 12px; height: 12px;"
+        f" margin: -4px 0; border-radius: 6px; background: {accent}; }}"
+        "QSlider::handle:horizontal:disabled {"
+        " background: #666666; }"
+    )
+
+
+def capture_mode_chip_style(accent=_ACCENT):
+    """The Point / Scrub mode button: it always names the mode in force, so
+    both of its states wear the accent chip (the theme's toggle look when
+    checked); Scrub, the checked state, a shade stronger."""
+    T = _family_theme()
+    rgba = T._rgba
+    return (
+        "QPushButton {"
+        f"  background-color: {rgba(accent, 0.16)};"
+        f"  border: 1px solid {rgba(accent, 0.40)};"
+        "  border-radius: 4px; padding: 5px 12px;"
+        "  font-size: 11px; font-weight: bold; color: #eeeeee;"
+        "}"
+        "QPushButton:hover {"
+        f"  background-color: {rgba(accent, 0.28)};"
+        f"  border: 1px solid {rgba(accent, 0.55)};"
+        "}"
+        "QPushButton:checked {"
+        f"  background-color: {rgba(accent, 0.25)};"
+        f"  border: 1px solid {rgba(accent, 0.55)};"
+        "}"
+        "QPushButton:checked:hover {"
+        f"  background-color: {rgba(accent, 0.35)};"
+        f"  border: 1px solid {rgba(accent, 0.65)};"
+        "}"
+        "QPushButton:disabled {"
+        "  background-color: rgba(255, 255, 255, 0.02);"
+        "  border: 1px solid rgba(255, 255, 255, 0.06); color: #666666;"
+        "}"
+    )
+
+
+def capture_window_style(accent=_ACCENT):
+    """The whole window's sheet: the settings-dialog family in *accent*
+    (ground, labels, ticks, the dropdown and its open list), the inert
+    row wrappers on the ground, the slider, and the canvas's black well."""
+    T = _family_theme()
+    return (
+        T.settings_dialog_style(accent)
+        + T.dialog_popup_style(accent)
+        + capture_slider_style(accent)
+        + f"QWidget#{_CANVAS_WELL_OBJECT} {{ background: {_CANVAS_BG}; }}"
+    )
+
+
+def capture_status_style(kind="loading"):
+    """The status line over the canvas: ``loading`` in the accent, ``warn``
+    and ``error`` in the family's warning and error colours."""
+    T = _family_theme()
+    color = {"warn": T.PANEL_WARN_COLOR,
+             "error": T.PANEL_ERROR_TEXT_COLOR}.get(kind, T.STEP1_ACCENT)
+    return f"color: {color}; font-size: 12px; background: transparent;"
 
 
 # Keep a strong reference to any load worker that outlives its dialog (a slow
@@ -879,7 +1300,9 @@ if _QT_AVAILABLE:
             self._patch_name = str(patch_name or "patch")
             self._tiff_path = tiff_path
             self._channel_names = list(channel_names or [])
-            self._voxel_size = _parse_voxel_size(voxel_size)
+            # What the panels draw with (an unknown spacing draws square
+            # voxels; an extreme one is limited) + the side views' stamp.
+            self._voxel_size, self._spacing_note = display_spacing(voxel_size)
             self._on_close = on_close if callable(on_close) else None
             self._on_close_fired = False
             # Fires ONCE when the patch data has loaded (or failed) — lets the
@@ -909,6 +1332,10 @@ if _QT_AVAILABLE:
             self._ortho_views = {}       # panel -> ViewBox
             self._titles = {}            # panel -> Label (per-panel slice title)
             self._axis_widgets = []      # AxisWidgets (numbered L/B tick axes)
+            self._panel_axes = {}        # panel -> (bottom axis, left axis)
+            self._cell_px = {}           # panel -> its cell's (w, h) px
+            self._canvas_well = None     # the black well the canvas sits in
+            self._close_btn = None       # the foot's Close button
             self._images = {}            # panel -> Image visual
             self._crosshairs = {}        # panel -> Line visual
             self._overlay_visuals = []   # placeholder / stamp Text visuals
@@ -947,24 +1374,30 @@ if _QT_AVAILABLE:
         # -- UI construction ------------------------------------------------ #
         def _build_ui(self):
             try:
-                self.setWindowTitle(f"Capture — {self._patch_name}")
+                self.setWindowTitle(S1.CAP_WINDOW_TITLE.format(
+                    patch_name=self._patch_name))
                 # Float as its own top-level window while keeping a parent so
                 # it is not a taskbar orphan.
                 self.setWindowFlags(Qt.Window)
                 self.setModal(False)
-                self.setStyleSheet(_DARK_STYLE)
-                self.resize(820, 860)
+                T = _family_theme()
+                accent = T.STEP1_ACCENT
+                # The family dialog in Step 1's blue; the canvas keeps its
+                # black viewing ground (its well, built in _build_canvas).
+                self.setStyleSheet(capture_window_style(accent))
 
                 root = QVBoxLayout(self)
+                root.setContentsMargins(*T.DIALOG_MARGINS)
+                root.setSpacing(T.DIALOG_SPACING)
 
                 self._title = QLabel(self._patch_name, self)
-                self._title.setStyleSheet("font-size: 15px; font-weight: bold;")
+                self._title.setStyleSheet(T.DIALOG_TITLE_STYLE)
                 root.addWidget(self._title)
 
                 # "Loading…" / error / disabled placeholder shown over the canvas.
                 self._status = QLabel("Loading…", self)
                 self._status.setAlignment(Qt.AlignCenter)
-                self._status.setStyleSheet("font-size: 14px; color: #3fb6b6;")
+                self._status.setStyleSheet(capture_status_style("loading"))
                 root.addWidget(self._status)
 
                 # -- The GPU surface (build order) --------------- #
@@ -972,13 +1405,12 @@ if _QT_AVAILABLE:
                 # probe + Volume construction hook go where marked below.
                 if _gl_disabled_by_env():
                     self._display_mode = "gl_disabled"
-                    self._status.setText(
-                        "Capture GL disabled (EPICYCLE_CAPTURE_NO_GL set).")
-                    self._status.setStyleSheet("color: #d0b46a; font-size: 13px;")
+                    self._status.setText(S1.CAP_STATUS_GL_DISABLED)
+                    self._status.setStyleSheet(capture_status_style("warn"))
                 elif not _VISPY_AVAILABLE:
                     self._display_mode = "unavailable"
-                    self._status.setText("Capture view unavailable (vispy).")
-                    self._status.setStyleSheet("color: #e07a7a; font-size: 13px;")
+                    self._status.setText(S1.CAP_STATUS_UNAVAILABLE_VISPY)
+                    self._status.setStyleSheet(capture_status_style("error"))
                 else:
                     try:
                         self._build_canvas(root)
@@ -986,25 +1418,36 @@ if _QT_AVAILABLE:
                     except Exception as exc:  # pragma: no cover - GPU/driver
                         _diag(f"canvas build failed {exc}")
                         self._teardown_canvas()  # undo any partial build
+                        if self._canvas_well is not None:
+                            self._canvas_well.setVisible(False)
                         self._display_mode = "unavailable"
-                        self._status.setText("Capture view unavailable.")
+                        self._status.setText(S1.CAP_STATUS_UNAVAILABLE)
                         self._status.setStyleSheet(
-                            "color: #e07a7a; font-size: 13px;")
+                            capture_status_style("error"))
 
                 # Controls row: mode toggle + Z slider + channel toggles.
-                controls = QWidget(self)
+                # The row and the channel box are inert wrappers: the
+                # dialog's ground shows through them (napari's own QWidget
+                # rule would paint them blue-grey).
+                controls = T.mark_dialog_wrap(QWidget(self))
                 crow = QHBoxLayout(controls)
                 crow.setContentsMargins(0, 0, 0, 0)
+                crow.setSpacing(T.DIALOG_SPACING)
 
                 # Point <-> Scrub mode toggle (checkable = clear indicator; the
                 # mouse cursor also changes per mode).  Default = Point.
                 self._mode_btn = QPushButton("Point mode", controls)
                 self._mode_btn.setCheckable(True)
                 self._mode_btn.setChecked(False)
-                self._mode_btn.setToolTip(
-                    "Point: click to move the crosshair.\n"
-                    "Scrub: wheel = step depth; drag = scrub in-plane "
-                    "(crosshair locked to centre).")
+                self._mode_btn.setToolTip(S1.CAP_MODE_BTN_TIP)
+                self._mode_btn.setStyleSheet(capture_mode_chip_style(accent))
+                # Never narrower than its longer word (the text flips with
+                # the mode; a layout must not squeeze it below either).
+                _hint_w = self._mode_btn.sizeHint().width()
+                self._mode_btn.setText("Scrub mode")
+                _hint_w = max(_hint_w, self._mode_btn.sizeHint().width())
+                self._mode_btn.setText("Point mode")
+                self._mode_btn.setMinimumWidth(_hint_w)
                 self._mode_btn.toggled.connect(self._on_mode_toggled)
                 crow.addWidget(self._mode_btn)
 
@@ -1018,9 +1461,10 @@ if _QT_AVAILABLE:
                 crow.addWidget(self._z_slider, stretch=1)
 
                 # Container for the per-channel checkboxes (populated on load).
-                self._chan_container = QWidget(controls)
+                self._chan_container = T.mark_dialog_wrap(QWidget(controls))
                 self._chan_layout = QHBoxLayout(self._chan_container)
                 self._chan_layout.setContentsMargins(0, 0, 0, 0)
+                self._chan_layout.setSpacing(T.DIALOG_SPACING)
                 crow.addWidget(self._chan_container)
 
                 # 3-D render-mode combo — default Attenuated.
@@ -1028,8 +1472,7 @@ if _QT_AVAILABLE:
                 self._mode3d_combo.addItem("3D: Attenuated", "attenuated")
                 self._mode3d_combo.addItem("3D: MIP", "mip")
                 self._mode3d_combo.setCurrentIndex(0)
-                self._mode3d_combo.setToolTip(
-                    "3-D render method: attenuated MIP (depth cue) or plain MIP.")
+                self._mode3d_combo.setToolTip(S1.CAP_MODE3D_COMBO_TIP)
                 self._mode3d_combo.currentIndexChanged.connect(
                     self._on_mode3d_changed)
                 crow.addWidget(self._mode3d_combo)
@@ -1037,8 +1480,7 @@ if _QT_AVAILABLE:
                 # "Show cut planes" — default on.
                 self._cut_check = QCheckBox("Cut planes", controls)
                 self._cut_check.setChecked(True)
-                self._cut_check.setToolTip(
-                    "Show the 3 translucent cut-plane quads at the cursor.")
+                self._cut_check.setToolTip(S1.CAP_CUT_CHECK_TIP)
                 self._cut_check.stateChanged.connect(self._on_cut_toggled)
                 crow.addWidget(self._cut_check)
 
@@ -1048,9 +1490,18 @@ if _QT_AVAILABLE:
                 btns = QHBoxLayout()
                 btns.addStretch(1)
                 close_btn = QPushButton("Close", self)
+                close_btn.setStyleSheet(T._DIALOG_BTN_CANCEL)
+                # a style min-width must not let the layout squeeze the
+                # button below its word
+                close_btn.setMinimumWidth(close_btn.sizeHint().width())
                 close_btn.clicked.connect(self.close)
                 btns.addWidget(close_btn)
                 root.addLayout(btns)
+                self._close_btn = close_btn
+
+                # Open at the natural size when the screen has the room,
+                # else as tall as the screen allows (the foot stays on it).
+                self._fit_to_screen()
             except Exception as exc:  # pragma: no cover - defensive
                 _diag(f"build_ui failed {exc}")
 
@@ -1068,10 +1519,20 @@ if _QT_AVAILABLE:
                                           show=False)
             native = self._canvas.native
             try:
-                native.setMinimumSize(460, 460)
+                native.setMinimumSize(_CANVAS_MIN, _CANVAS_MIN)
             except Exception:
                 pass
-            root_layout.addWidget(native, stretch=1)
+            # The canvas sits in a black well: the viewing ground stays
+            # black around and behind the plots whatever the window's ground.
+            well = QWidget(self)
+            well.setObjectName(_CANVAS_WELL_OBJECT)
+            well.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            well_lay = QVBoxLayout(well)
+            well_lay.setContentsMargins(0, 0, 0, 0)
+            well_lay.setSpacing(0)
+            well_lay.addWidget(native, stretch=1)
+            self._canvas_well = well
+            root_layout.addWidget(well, stretch=1)
 
             outer = self._canvas.central_widget.add_grid(spacing=12, margin=8)
             # 2x2 layout:  XY | YZ  /  XZ | (3-D placeholder), square cells.
@@ -1107,6 +1568,8 @@ if _QT_AVAILABLE:
             self._canvas.events.mouse_release.connect(self._on_mouse_release)
             self._canvas.events.mouse_move.connect(self._on_mouse_move)
             self._canvas.events.mouse_wheel.connect(self._on_mouse_wheel)
+            # The cells' proportions and the titles follow the real size.
+            self._canvas.events.resize.connect(self._on_canvas_resize)
             self._apply_mode_cursor()  # default Point -> cross cursor
 
             # ----------------------------------------------------------------
@@ -1132,19 +1595,18 @@ if _QT_AVAILABLE:
                 |      |       Xaxis         |   row 2, col 1
                 +------+---------------------+
 
-            The camera is FLIPPED on Y (row 0 at the TOP) with NO aspect
-            lock, so the image STRETCHES edge-to-edge to fill the plot rectangle
-            (matplotlib ``aspect='auto'``; the fill rect is set on load in
+            The camera is FLIPPED on Y (row 0 at the TOP) and aspect-locked
+            to the patch's physical proportions from ``voxel_size`` (1/1/1 when
+            unknown), so a side view shows Z at its true scale and the panel
+            letterboxes (the frame rect is set on load in
             :meth:`_populate_panels`).  Both axes ``link_view`` the viewbox, so
             their numbers read DATA VOXEL coords and honour the flip
             (``AxisWidget`` derives its domain from the live scene transform, so
-            "0" ends up where the old matplotlib figures had it).
-
-            Anisotropy / ``voxel_size`` true-proportion is DEFERRED (a later
-            toggle); ``voxel_size`` is still accepted + stored but unused."""
+            "0" ends up where the old matplotlib figures had it)."""
             sub = outer.add_grid(row=row, col=col, spacing=0, margin=0)
 
-            title = _vp_scene.Label("", color=_AXIS_FG, font_size=5)
+            title = _vp_scene.Label("", color=_AXIS_FG,
+                                    font_size=_TITLE_FONT_PT)
             try:
                 title.height_max = 20
             except Exception:
@@ -1152,14 +1614,14 @@ if _QT_AVAILABLE:
             sub.add_widget(title, row=0, col=0, col_span=2)
             self._titles[panel] = title
 
-            yaxis = _vp_scene.AxisWidget(
+            yaxis = _DataAxisWidget(
                 orientation="left", axis_label=ylabel,
                 axis_color=_AXIS_FG, tick_color=_AXIS_FG, text_color=_AXIS_FG,
-                axis_font_size=4, tick_font_size=3, axis_label_margin=22,
+                axis_font_size=4, tick_font_size=3, axis_label_margin=30,
                 tick_label_margin=6, axis_width=1, tick_width=1,
                 major_tick_length=4, minor_tick_length=0)
             try:
-                yaxis.width_max = 40
+                yaxis.width_max = _CELL_AXIS_W
             except Exception:
                 pass
             sub.add_widget(yaxis, row=1, col=0)
@@ -1167,11 +1629,9 @@ if _QT_AVAILABLE:
             # Thin light-grey frame (the matplotlib spines) around the plot.
             vb = sub.add_view(row=1, col=1, bgcolor=_CANVAS_BG,
                               border_color=_AXIS_BORDER)
-            cam = _VpPanZoomCamera()            # NO aspect lock -> stretch to fill
-            cam.flip = (False, True, False)
-            vb.camera = cam
+            vb.camera = make_ortho_camera(panel, self._voxel_size)
 
-            xaxis = _vp_scene.AxisWidget(
+            xaxis = _DataAxisWidget(
                 orientation="bottom", axis_label=xlabel,
                 axis_color=_AXIS_FG, tick_color=_AXIS_FG, text_color=_AXIS_FG,
                 axis_font_size=4, tick_font_size=3, axis_label_margin=18,
@@ -1190,6 +1650,7 @@ if _QT_AVAILABLE:
             _install_fine_ticks(xaxis)
             _install_fine_ticks(yaxis)
             self._axis_widgets.extend([xaxis, yaxis])
+            self._panel_axes[panel] = (xaxis, yaxis)
             return vb
 
         def _rebuild_channel_checks(self, n_channels):
@@ -1220,6 +1681,104 @@ if _QT_AVAILABLE:
                     self._chan_checks.append(cb)
             except Exception as exc:  # pragma: no cover - defensive
                 _diag(f"rebuild channel checks failed {exc}")
+
+        # -- The window's size ---------------------------------------------- #
+        def _available_rect(self):
+            """The free area of the screen the window opens on (its
+            parent's screen until it is shown: an unshown window's own
+            screen is a guess from its default position); ``None`` when
+            no screen is known."""
+            try:
+                screen = None
+                parent = self.parentWidget()
+                if not self.isVisible() and parent is not None:
+                    screen = parent.screen()
+                if screen is None:
+                    screen = self.screen()
+                if screen is not None:
+                    return screen.availableGeometry()
+            except Exception:
+                pass
+            return None
+
+        def _fit_to_screen(self, shrink_only=False):
+            """Size the window for its screen: the natural size when the
+            screen has the room, else the screen's free height less the
+            frame (and its free width less a margin).  On a short screen
+            the canvas's minimum gives way first (never below the floor),
+            so the title, the controls and the Close button all stay on
+            the screen.  *shrink_only* (at show, once the real screen is
+            known) never makes the window bigger."""
+            try:
+                nat_w, nat_h = _NATURAL_SIZE
+                avail = self._available_rect()
+                if avail is None:
+                    cap_w, cap_h = nat_w, nat_h
+                else:
+                    cap_w = max(200, avail.width() - _SIDE_ROOM)
+                    cap_h = max(200, avail.height() - _FRAME_ROOM)
+                for w in [self, *self.findChildren(QWidget)]:
+                    w.ensurePolished()
+                root = self.layout()
+                native = (self._canvas.native
+                          if self._canvas is not None else None)
+                if native is not None and root is not None:
+                    # measure the chrome with the canvas at its full minimum
+                    self._set_canvas_minimum(native, _CANVAS_MIN, _CANVAS_MIN)
+                    chrome_h = (self.minimumSizeHint().height()
+                                - _CANVAS_MIN)
+                    m = root.contentsMargins()
+                    side_h = min(_CANVAS_MIN, cap_h - chrome_h)
+                    side_w = min(_CANVAS_MIN,
+                                 cap_w - m.left() - m.right())
+                    self._set_canvas_minimum(
+                        native, max(_CANVAS_MIN_FLOOR, int(side_w)),
+                        max(_CANVAS_MIN_FLOOR, int(side_h)))
+                elif root is not None:
+                    root.invalidate()
+                    root.activate()
+                floor = self.minimumSizeHint()
+                if shrink_only:
+                    w = min(self.width(), cap_w)
+                    h = min(self.height(), cap_h)
+                else:
+                    w = min(nat_w, cap_w)
+                    h = min(nat_h, cap_h)
+                w = max(w, floor.width())
+                h = max(h, floor.height())
+                if (w, h) != (self.width(), self.height()):
+                    self.resize(w, h)
+                if shrink_only and avail is not None:
+                    # keep the frame's foot on the screen
+                    bottom = self.y() + self.height() + _FRAME_ROOM
+                    if bottom > avail.y() + avail.height():
+                        self.move(self.x(), max(
+                            avail.y(), avail.y() + avail.height()
+                            - self.height() - _FRAME_ROOM))
+            except Exception as exc:  # pragma: no cover - defensive
+                _diag(f"fit to screen failed {exc}")
+
+        def _set_canvas_minimum(self, native, width, height):
+            """Set the canvas's minimum and re-measure the layout now: the
+            canvas sits one layout down (in its well), so without this the
+            window's minimum would be read from the old size."""
+            native.setMinimumSize(int(width), int(height))
+            well = self._canvas_well
+            if well is not None and well.layout() is not None:
+                well.layout().invalidate()
+                well.updateGeometry()
+            root = self.layout()
+            root.invalidate()
+            root.activate()
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            # a second monitor's size is known only once the window is on
+            # it: fit at the FIRST show only, so a restore after a minimise
+            # keeps the size the user gave the window
+            if not self._closing and not getattr(self, "_shown_fitted", False):
+                self._shown_fitted = True
+                self._fit_to_screen(shrink_only=True)
 
         # -- Loading -------------------------------------------------------- #
         def _start_load(self):
@@ -1287,7 +1846,7 @@ if _QT_AVAILABLE:
                 # unlike processEvents).  Hidden only once the view is ready.
                 if self._canvas is not None:
                     try:
-                        self._status.setText("Building 3-D view…")
+                        self._status.setText(S1.CAP_STATUS_BUILDING_3D)
                         self._status.repaint()
                     except Exception:
                         pass
@@ -1315,8 +1874,12 @@ if _QT_AVAILABLE:
             try:
                 _diag(f"on_load_failed {msg}")
                 self._status.setVisible(True)
-                self._status.setText(f"Could not load patch:\n{msg}")
-                self._status.setStyleSheet("color: #e07a7a; font-size: 13px;")
+                self._status.setText(S1.CAP_STATUS_COULD_NOT_LOAD.format(
+                    msg=msg))
+                self._status.setStyleSheet(capture_status_style("error"))
+                # the reason may take two lines: the canvas gives way so the
+                # window still fits its screen
+                self._fit_to_screen(shrink_only=True)
             except Exception as exc:  # pragma: no cover - defensive
                 _diag(f"on_load_failed handler failed {exc}")
             self._fire_loaded_cb()   # clear the caller's busy cue on failure too
@@ -1336,13 +1899,13 @@ if _QT_AVAILABLE:
         # -- Panel construction (needs data) -------------------------------- #
         def _populate_panels(self):
             """Create the per-panel ``Image`` + crosshair ``Line`` once the volume
-            is loaded and STRETCH each image edge-to-edge to fill its plot.
+            is loaded and frame each image in its plot.
 
             Image + crosshair sit directly under ``vb.scene`` in DATA VOXEL coords.
-            The camera has no aspect lock, and the fill rect is set to the exact
-            data bounds ``(0, 0, W, H)`` so the image fills its cell with no black
-            bars (matplotlib ``aspect='auto'``).  The fill runs ONCE here; cursor
-            moves never re-fit (a scrub must not re-zoom)."""
+            The camera rect is set to the exact data bounds ``(0, 0, W, H)``; the
+            camera's aspect lock keeps the physical proportions, so the image
+            fits its cell with black bars on the long sides.  The framing runs
+            ONCE here; cursor moves never re-fit (a scrub must not re-zoom)."""
             if self._canvas is None or self._vol is None:
                 return
             channels_on = self._current_channels_on()
@@ -1378,23 +1941,21 @@ if _QT_AVAILABLE:
                         _diag(f"crosshair gl_state {panel} failed: {exc}")
                     self._crosshairs[panel] = line
 
-                    title = self._titles.get(panel)
-                    if title is not None:
-                        try:
-                            title.text = self._panel_title(panel, (z, y, x))
-                        except Exception:
-                            pass
-
-                    # Fill-on-open: set the camera rect to the exact data bounds
-                    # (0..W, 0..H) so the image fills edge-to-edge (no aspect
-                    # lock, no letterbox).  Done ONCE; scrubbing never re-fits.
-                    try:
-                        H, W = self._panel_hw[panel]
-                        vb.camera.rect = (0, 0, int(W), int(H))
-                    except Exception:
-                        pass
+                    self._apply_title(panel, (z, y, x))
                 except Exception as exc:  # pragma: no cover - GPU/driver
                     _diag(f"populate panel {panel} failed {exc}")
+
+            # Frame-on-open: each camera on its data bounds (0..W, 0..H; the
+            # aspect lock letterboxes it) and each axis on its data extent.
+            # Done ONCE; scrubbing never re-fits.
+            try:
+                self._cell_px = frame_ortho_panels(
+                    self._ortho_views, self._vb_3d, self._panel_axes,
+                    self._panel_hw, tuple(self._vol.shape[1:4]),
+                    self._voxel_size) or {}
+                self._refit_titles()
+            except Exception as exc:  # pragma: no cover - defensive
+                _diag(f"frame panels failed {exc}")
 
             # Build the 3-D volume quadrant (gated by the capability probe).
             self._build_volume()
@@ -1456,14 +2017,14 @@ if _QT_AVAILABLE:
 
             if Z < 2:
                 _diag("3D skip: flat patch (Z<2)")
-                self._show_3d_message("2-D patch — no 3-D view")
+                self._show_3d_message(S1.CAP_MSG_2D_PATCH)
                 return
 
             need = max(Z, Y, X)
             maxtex = _query_max_3d_texture_size(self._canvas)
             if maxtex is not None and need > maxtex:
                 _diag(f"3D skip: GL_MAX_3D_TEXTURE_SIZE={maxtex} < need={need}")
-                self._show_3d_message("3-D volume unavailable on this GPU",
+                self._show_3d_message(S1.CAP_MSG_NO_3D_GPU,
                                       color="#e0a06a")
                 return
             _diag(f"3D build: GL_MAX_3D_TEXTURE_SIZE={maxtex} need={need} "
@@ -1519,6 +2080,11 @@ if _QT_AVAILABLE:
                     mesh.visible = self._cut_visible
                     self._cut_meshes[panel] = mesh
 
+                # The same proportions as the panels.
+                apply_volume_spacing(
+                    list(self._volumes.values())
+                    + list(self._cut_meshes.values()), self._voxel_size)
+
                 # Hide the loading text; frame the data.
                 if self._vol3d_label is not None:
                     try:
@@ -1526,7 +2092,7 @@ if _QT_AVAILABLE:
                     except Exception:
                         pass
                 try:
-                    vb.camera.set_range()
+                    frame_volume_camera(vb.camera, (Z, Y, X), self._voxel_size)
                 except Exception:
                     pass
 
@@ -1536,7 +2102,7 @@ if _QT_AVAILABLE:
             except Exception as exc:  # pragma: no cover - GPU/driver
                 _diag(f"3D build failed ({exc}); showing unavailable label")
                 self._teardown_3d_visuals()
-                self._show_3d_message("3-D volume unavailable", color="#e0a06a")
+                self._show_3d_message(S1.CAP_MSG_NO_3D, color="#e0a06a")
 
         def _sync_3d(self):
             """Keep the 3-D quadrant in step with the cursor + channel state.
@@ -1637,16 +2203,61 @@ if _QT_AVAILABLE:
             z, y, x = cursor
             return {"XY": z, "XZ": y, "YZ": x}[panel]
 
-        @staticmethod
-        def _panel_title(panel, cursor):
+        def _panel_title(self, panel, cursor):
             """Header text showing the cursor's slice index for ``panel``:
-            XY -> z, XZ -> y, YZ -> x."""
+            XY -> z, XZ -> y, YZ -> x.  The side views add the spacing stamp
+            (unknown, or limited) when there is one."""
+            return PatchCaptureDialog._title_variants(self, panel, cursor)[0]
+
+        def _title_variants(self, panel, cursor):
+            """The title, longest first, for a cell too narrow for it: the
+            stamp goes first, then the slice index, leaving the panel name."""
             z, y, x = cursor
             if panel == "XY":
-                return f"XY  (z={z})"
-            if panel == "XZ":
-                return f"XZ  (y={y})"
-            return f"YZ  (x={x})"
+                return [f"XY  (z={z})", "XY"]
+            text = f"XZ  (y={y})" if panel == "XZ" else f"YZ  (x={x})"
+            note = getattr(self, "_spacing_note", "")
+            out = [f"{text} · {note}"] if note else []
+            return out + [text, panel]
+
+        def _apply_title(self, panel, cursor):
+            """Set ``panel``'s title to the longest variant its cell fits."""
+            title = self._titles.get(panel)
+            if title is None:
+                return
+            try:
+                variants = PatchCaptureDialog._title_variants(
+                    self, panel, cursor)
+                cell = self._cell_px.get(panel)
+                if not cell:
+                    title.text = variants[0]
+                    return
+                dpi = getattr(self._canvas, "dpi", None) or 96.0
+                title.text = fit_title_text(variants, cell[0],
+                                            font_size=_TITLE_FONT_PT, dpi=dpi)
+            except Exception:
+                pass
+
+        def _refit_titles(self):
+            if self._vol is None:
+                return
+            cursor = tuple(self._clamped_cursor())
+            for panel in _PANELS:
+                self._apply_title(panel, cursor)
+
+        def _on_canvas_resize(self, event=None):
+            """The canvas changed size: re-derive the cells' proportions for
+            the real size (the next draw lays them out) and re-fit titles."""
+            try:
+                if self._closing or self._vol is None or self._canvas is None:
+                    return
+                self._cell_px = apply_cell_stretch(
+                    self._ortho_views, self._vb_3d,
+                    tuple(self._vol.shape[1:4]), self._voxel_size,
+                    canvas=tuple(self._canvas.size)) or self._cell_px
+                self._refit_titles()
+            except Exception as exc:  # pragma: no cover - defensive
+                _diag(f"canvas resize failed {exc}")
 
         def _panel_incol_row(self, panel, cursor):
             """(col, row, W, H) — the in-plane crosshair coords for ``panel``."""
@@ -1744,12 +2355,7 @@ if _QT_AVAILABLE:
                                 pos=self._crosshair_pos(panel, (z, y, x)))
                         except Exception:
                             pass
-                    title = self._titles.get(panel)
-                    if title is not None:
-                        try:
-                            title.text = self._panel_title(panel, (z, y, x))
-                        except Exception:
-                            pass
+                    self._apply_title(panel, (z, y, x))
                 # 3-D quadrant: move cut planes to the cursor + apply channel
                 # visibility in place (never rebuilds a Volume).
                 self._sync_3d()
@@ -1788,8 +2394,8 @@ if _QT_AVAILABLE:
             try:
                 shape = tuple(int(s) for s in self._vol.shape)
                 self._title.setText(
-                    f"{self._patch_name}    (C,Z,Y,X)={shape}    "
-                    f"cursor z={z} y={y} x={x}")
+                    S1.CAP_READOUT.format(patch_name=self._patch_name,
+                                          shape=shape, z=z, y=y, x=x))
             except Exception:
                 pass
 
@@ -1828,7 +2434,7 @@ if _QT_AVAILABLE:
                 # axes-HIGH-4).
                 self._center_cameras_on_cursor()
             else:
-                # Back to fill (Brick-1 look): rect = exact data bounds.
+                # Back to the framed view: rect = exact data bounds.
                 for panel in _PANELS:
                     vb = self._ortho_views.get(panel)
                     if vb is None:
@@ -2037,35 +2643,12 @@ if _QT_AVAILABLE:
                 _diag(f"mouse release failed {exc}")
 
         def _hit_test(self, pos):
-            """Which ortho panel (+ data row/col) contains canvas ``pos``.
-
-            Inverts EACH panel image's ``canvas -> visual`` transform (which
-            already accounts for that panel's on-canvas region, camera flip and
-            anisotropy scale) and returns the first whose data-pixel coords fall
-            inside ``[0, W) x [0, H)`` (the mandatory per-viewbox
-            hit-test).  Returns ``(panel, row, col)`` or ``None``."""
-            try:
-                px = float(pos[0])
-                py = float(pos[1])
-            except Exception:
-                return None
-            for panel in _PANELS:
-                img = self._images.get(panel)
-                if img is None:
-                    continue
-                try:
-                    tr = img.get_transform("canvas", "visual")
-                    mapped = tr.map([px, py])
-                    col = float(mapped[0])
-                    row = float(mapped[1])
-                except Exception:
-                    continue
-                H, W = self._panel_hw[panel]
-                ci = int(np.floor(col))
-                ri = int(np.floor(row))
-                if 0 <= ci < W and 0 <= ri < H:
-                    return panel, ri, ci
-            return None
+            """Which ortho panel (+ data row/col) contains canvas ``pos``:
+            the panel whose plot area holds the point (see
+            :func:`pick_ortho_panel`).  Returns ``(panel, row, col)`` or
+            ``None``."""
+            return pick_ortho_panel(pos, self._ortho_views, self._images,
+                                    self._panel_hw)
 
         # -- Teardown ------------------------------------------- #
         def _detach_worker(self):
@@ -2128,6 +2711,7 @@ if _QT_AVAILABLE:
                 self._crosshairs = {}
                 self._titles = {}
                 self._axis_widgets = []
+                self._panel_axes = {}
                 self._overlay_visuals = []
                 self._ortho_views = {}
                 self._volumes = {}
@@ -2143,7 +2727,7 @@ if _QT_AVAILABLE:
             #     stop any such timer BEFORE the volume textures are freed.  The
             #     3-D render-mode combo + cut-plane signals are cut here too.
             for evt in ("draw", "mouse_press", "mouse_release", "mouse_move",
-                        "mouse_wheel"):
+                        "mouse_wheel", "resize"):
                 try:
                     getattr(c.events, evt).disconnect()
                 except Exception:
@@ -2210,6 +2794,7 @@ if _QT_AVAILABLE:
             self._vb_3d = None
             self._titles = {}
             self._axis_widgets = []
+            self._panel_axes = {}
             self._overlay_visuals = []
             self._ortho_views = {}
             self._canvas = None

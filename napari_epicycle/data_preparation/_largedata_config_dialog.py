@@ -4,8 +4,9 @@ Lets the user pick a resource-adaptive PRESET (Safe / Balanced / Fast) or drop
 into CUSTOM to hand-set every convert knob, with a live "Estimated peak RAM"
 readout.  The adaptive math + validation are the PURE helpers in
 ``packages/epicycle_largedata/config.py`` (unit-tested headless); this module is
-only the Qt shell that wires them, mirroring the other Step-1 dialogs
-(``_migrate_step1_dialog.py``) for theming.
+only the Qt shell that wires them, in the settings-dialog family in Step 1's
+blue (``_dialog_frame.py``): a title row, the form in one group with one
+label column, the Cancel / OK pair at the foot.
 
 Contract:
 
@@ -35,11 +36,8 @@ from qtpy.QtWidgets import (
     QComboBox,
     QDialog,
     QFormLayout,
-    QHBoxLayout,
     QLabel,
-    QPushButton,
     QSpinBox,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -56,6 +54,16 @@ from packages.epicycle_largedata.config import (
     normalize_convert_config,
     recommend_convert_settings,
 )
+from ..ui_shell.theme import (
+    PANEL_HELP_STYLE,
+    STEP1_ACCENT,
+    _DIALOG_BTN_CANCEL,
+    dialog_confirm_btn_style,
+    fit_spin_box_width,
+    make_dialog_group,
+)
+from . import _dialog_frame as frame
+from . import _step1_text as S1
 
 _GB = 1024 ** 3
 _MB = 1024 ** 2
@@ -66,18 +74,6 @@ _PRESET_LABELS = (("Safe", "safe"), ("Balanced", "balanced"),
                   ("Fast", "fast"), ("Custom", "custom"))
 _LABEL_FOR = {name: label for label, name in _PRESET_LABELS}
 _NAME_FOR = {label: name for label, name in _PRESET_LABELS}
-
-
-def _dialog_styles():
-    """Pull dialog stylesheets from theme.py at call time (avoid import cost /
-    circulars); return ``("", "", "")`` if theme is unavailable (headless)."""
-    try:
-        from napari_epicycle.ui_shell.theme import (
-            DIALOG_FORM_STYLE, _DIALOG_BTN_CANCEL, _DIALOG_BTN_CONFIRM,
-        )
-        return DIALOG_FORM_STYLE, _DIALOG_BTN_CANCEL, _DIALOG_BTN_CONFIRM
-    except Exception:
-        return "", "", ""
 
 
 class LargeDataConfigDialog(QDialog):
@@ -122,62 +118,53 @@ class LargeDataConfigDialog(QDialog):
             if isinstance(_c, str) and _c.lower() in ALLOWED_COMPRESSORS:
                 self._compressor = _c.lower()
 
-        self.setWindowTitle("Large-data preparation settings")
+        self.setWindowTitle(S1.LD_TITLE)
         self.setMinimumWidth(460)
         self.setModal(True)
-        form_style, self._btn_cancel_style, self._btn_confirm_style = _dialog_styles()
-        self.setStyleSheet(form_style)
+        self.setStyleSheet(frame.dialog_sheet(STEP1_ACCENT))
+        self._btn_cancel_style = _DIALOG_BTN_CANCEL
+        self._btn_confirm_style = dialog_confirm_btn_style(STEP1_ACCENT)
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(18, 18, 18, 18)
-        root.setSpacing(12)
+        # the title row and the foot stay put; the form scrolls between
+        # them on a short screen
+        self._frame = frame.build_frame(self, S1.LD_TITLE)
+        body = self._frame.body
+        root = self._frame.body_layout
 
-        # --- header: detected resources ------------------------------------
+        # --- detected resources: a readout line, not a heading -------------
         total_gb = self._total_ram / _GB
         avail_gb = self._avail_ram / _GB
         if self._total_ram > 0:
-            detected = (f"Detected: {self._cpu} cores · {total_gb:.0f} GB "
-                        f"RAM ({avail_gb:.0f} GB free)")
+            detected = (S1.LD_DETECTED.format(cpu=self._cpu, total_gb=total_gb,
+                                              avail_gb=avail_gb))
         else:
             # psutil-less host: RAM unknown, report cores only.
-            detected = f"Detected: {self._cpu} cores · RAM unknown"
-        header = QLabel(detected)
-        header.setStyleSheet("font-weight: bold; color: #d4a843;")
+            detected = S1.LD_DETECTED_RAM_UNKNOWN.format(cpu=self._cpu)
+        header = QLabel(detected, parent=body)
         header.setWordWrap(True)
         root.addWidget(header)
 
-        intro = QLabel(
-            "Choose how much of your machine to use when converting a big stack "
-            "for smooth viewing. A faster preset uses more cores and memory."
-        )
+        intro = QLabel(S1.LD_INTRO, parent=body)
         intro.setWordWrap(True)
-        intro.setStyleSheet("color: #9aa0a6; font-size: 10px;")
+        intro.setStyleSheet(PANEL_HELP_STYLE)
         root.addWidget(intro)
 
-        # --- preset dropdown -----------------------------------------------
-        preset_row = QFormLayout()
-        preset_row.setLabelAlignment(Qt.AlignRight)
-        self.preset_combo = QComboBox()
+        # --- the preset and the knobs: one group, one label column --------
+        group = make_dialog_group("Settings", parent=body)
+        adv = QFormLayout(group)
+        adv.setContentsMargins(8, 12, 8, 8)
+        adv.setLabelAlignment(Qt.AlignRight)
+        adv.setSpacing(6)
+
+        self.preset_combo = QComboBox(group)
         for label, _name in _PRESET_LABELS:
             self.preset_combo.addItem(label)
-        self.preset_combo.setToolTip(
-            "Safe = 1 worker, most portable. Balanced = a few cores. "
-            "Fast = all cores. They all write the file the same way — they "
-            "differ only in how many cores are used while converting. "
-            "Custom = set every value yourself.")
-        preset_row.addRow("Preset", self.preset_combo)
-        root.addLayout(preset_row)
+        self.preset_combo.setToolTip(S1.LD_PRESET_COMBO_TIP)
+        adv.addRow("Preset", self.preset_combo)
 
-        # --- advanced knobs -------------------------------------------------
-        adv = QFormLayout()
-        adv.setLabelAlignment(Qt.AlignRight)
-        adv.setSpacing(8)
-
-        self.workers_spin = QSpinBox()
+        self.workers_spin = QSpinBox(group)
         self.workers_spin.setRange(1, self._cpu)
-        self.workers_spin.setToolTip(
-            "Parallel workers — more = faster, uses more memory and CPU. "
-            "Capped at your core count.")
+        self.workers_spin.setToolTip(S1.LD_WORKERS_SPIN_TIP)
         adv.addRow("Parallel workers", self.workers_spin)
 
         # Brick 4b: the chunk is a per-axis Z x Y x X SHAPE, not a cube edge.
@@ -185,57 +172,45 @@ class LargeDataConfigDialog(QDialog):
         # unread depth decompressed) AND the write fast (few, large chunks).
         # The cubic edges stay available under "Advanced" for reproducing an
         # older store's layout; they are never the default.
-        self.chunk_combo = QComboBox()
+        self.chunk_combo = QComboBox(group)
         for zyx in ALLOWED_CHUNK_ZYX:
             self.chunk_combo.addItem(
                 "{} deep x {} x {}".format(*zyx), tuple(zyx))
         for c in ALLOWED_CHUNKS:
             self.chunk_combo.addItem(
                 f"Older layout: {c} in every direction", (int(c),) * 3)
-        self.chunk_combo.setToolTip(
-            "How big a piece of the image is read or written at a time, as "
-            "depth x height x width. A piece that is shallow but wide keeps "
-            "scrolling through slices fast — looking at one slice only has to "
-            "unpack a few slices' worth of depth instead of a deep block. "
-            "32 x 128 x 128 is the default and suits most images.")
+        self.chunk_combo.setToolTip(S1.LD_CHUNK_COMBO_TIP)
         adv.addRow("Block size", self.chunk_combo)
 
-        self.downsample_spin = QSpinBox()
+        self.downsample_spin = QSpinBox(group)
         self.downsample_spin.setRange(2, 4)
-        self.downsample_spin.setToolTip(
-            "Coarsening factor per level — how much each overview level "
-            "shrinks. 2 = halve each step (most levels); higher = fewer, "
-            "coarser levels.")
+        self.downsample_spin.setToolTip(S1.LD_DOWNSAMPLE_SPIN_TIP)
         adv.addRow("Coarsening factor", self.downsample_spin)
 
-        self.min_size_spin = QSpinBox()
+        self.min_size_spin = QSpinBox(group)
         self.min_size_spin.setRange(64, 1024)
         self.min_size_spin.setSingleStep(64)
-        self.min_size_spin.setToolTip(
-            "Smallest overview — stop making coarser levels once an axis "
-            "would fall below this many voxels. Smaller = more overview levels.")
-        adv.addRow("Smallest overview (min size)", self.min_size_spin)
+        self.min_size_spin.setToolTip(S1.LD_MIN_SIZE_SPIN_TIP)
+        adv.addRow(S1.LD_MIN_SIZE_LABEL, self.min_size_spin)
 
-        root.addLayout(adv)
+        root.addWidget(group)
 
         # --- live peak-RAM readout -----------------------------------------
-        self.estimate_label = QLabel("")
-        self.estimate_label.setStyleSheet("color: #9aa0a6; font-size: 10px;")
+        self.estimate_label = QLabel("", parent=body)
+        self.estimate_label.setStyleSheet(PANEL_HELP_STYLE)
         self.estimate_label.setWordWrap(True)
         root.addWidget(self.estimate_label)
+        root.addStretch(1)
 
         # --- OK / Cancel ----------------------------------------------------
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-        self.cancel_button = QPushButton("Cancel")
-        self.cancel_button.setStyleSheet(self._btn_cancel_style)
+        self.cancel_button = frame.foot_button(
+            self, "Cancel", self._btn_cancel_style)
         self.cancel_button.clicked.connect(self.reject)
-        btn_row.addWidget(self.cancel_button)
-        self.ok_button = QPushButton("OK")
-        self.ok_button.setStyleSheet(self._btn_confirm_style)
+        self._frame.foot.addWidget(self.cancel_button)
+        self.ok_button = frame.foot_button(
+            self, "OK", self._btn_confirm_style)
         self.ok_button.clicked.connect(self.accept)
-        btn_row.addWidget(self.ok_button)
-        root.addLayout(btn_row)
+        self._frame.foot.addWidget(self.ok_button)
 
         # --- wire signals + seed -------------------------------------------
         self.preset_combo.currentIndexChanged.connect(self._on_preset_changed)
@@ -245,6 +220,14 @@ class LargeDataConfigDialog(QDialog):
         self.min_size_spin.valueChanged.connect(self._update_estimate)
 
         self._seed(initial_config)
+        for spin in (self.workers_spin, self.downsample_spin,
+                     self.min_size_spin):
+            fit_spin_box_width(spin)
+        # the estimate's second line comes and goes with the preset: size
+        # the window with both lines' room so it never gains a scroll bar
+        self.estimate_label.setMinimumHeight(
+            self.estimate_label.fontMetrics().lineSpacing() * 3)
+        frame.fit_to_screen(self, self._frame)
 
     # -- seeding ------------------------------------------------------------
     def _seed(self, initial_config: Optional[dict]) -> None:

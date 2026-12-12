@@ -1,24 +1,58 @@
-"""Phase B + C — Themed non-modal dialog showing training history per
-bucket.
+"""The Training History window: every round of a Step 2 run, per view.
 
-Pulls per-round data via ``_training_history.read_full_history`` and
-displays it as two parallel lifelines per bucket (data + model).  The
-data line is always continuous (pairs accumulate); the model line
-breaks when ``init_mode != "inherited"`` (user restarted training).
+Pulls per-round data via ``_training_history.read_full_history`` and shows
+each view (lateral, axial) in its own box: the rounds as two parallel
+lifelines (pairs + model) and, under them, the shown round as labelled
+rows.  The pairs line is always continuous (pairs accumulate); the model
+line breaks where a round did not continue the previous round's model
+(``init_mode != "inherited"``).
 
+The window is in the settings-dialog family look in Step 2's accent: a
+fixed title row (with its ``?``), the two boxes scrolling between it and a
+fixed button row, sized to show everything when the screen has the room.
 
-Non-modal: ``setModal(False) + show()`` — user can keep dialog open
-while interacting with the main napari window.
+* Before any dot is clicked a box shows its latest round; a click on a dot
+  shows that round.  A click in the view you train also hands the round to
+  ``use_config_callback`` (its settings fill Training setup); a click in
+  the other view only shows it.
+* A time is shown in the computer's local time; a fact the round's
+  manifest does not hold reads "not recorded"; the manifest's path has a
+  Copy path button.
+* Non-modal; the window deletes itself on close (the controller treats a
+  deleted window as closed).  Every widget is parented; no lambda slot.
 """
 from __future__ import annotations
 
-from typing import Callable, List, Optional
+import os
+from typing import Callable, Dict, List, Optional, Tuple
 
-from qtpy.QtCore import Qt, Signal
+from qtpy.QtCore import QSize, Qt, QTimer, Signal
 from qtpy.QtGui import QColor, QFont, QPainter, QPen
 from qtpy.QtWidgets import (
-    QDialog, QGroupBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-    QTextEdit, QVBoxLayout, QWidget,
+    QDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+    QVBoxLayout, QWidget,
+)
+
+from napari_epicycle.ui_shell._dialog_kit import (
+    ICON_SIZE, MiddleElidedLabel, PathValue, dialog_icon,
+    fit_scroll_dialog, keep_on_screen, local_time, make_scroll_body,
+)
+from napari_epicycle.ui_shell.theme import (
+    _DIALOG_BTN_CANCEL,
+    DIALOG_LABEL_STYLE,
+    DIALOG_MARGINS,
+    DIALOG_NOT_RECORDED_STYLE,
+    DIALOG_SPACING,
+    DIALOG_TITLE_STYLE,
+    PANEL_HELP_COLOR,
+    PANEL_HELP_STYLE,
+    PANEL_ROW_LABEL_COLOR,
+    PANEL_ROW_LABEL_STYLE,
+    SECONDARY_BTN_STYLE,
+    STEP2_ACCENT,
+    dialog_window_sheet,
+    make_dialog_group,
+    mark_dialog_wrap,
 )
 
 from ._training_history import (
@@ -26,101 +60,258 @@ from ._training_history import (
 )
 
 
+from .ui._step2_text import (  # the window's words
+    HISTORY_TITLE as TITLE,
+    HISTORY_SUBTITLE as SUBTITLE,
+    HISTORY_LATERAL as LATERAL,
+    HISTORY_AXIAL as AXIAL,
+    HISTORY_ACTIVE_LINE as ACTIVE_LINE,
+    HISTORY_INACTIVE_LINE as INACTIVE_LINE,
+    HISTORY_LATEST_HINT as LATEST_HINT,
+    HISTORY_INACTIVE_CLICK_NOTE as INACTIVE_CLICK_NOTE,
+    HISTORY_NO_ROUNDS as NO_ROUNDS,
+    HISTORY_ROW_ROUND as ROW_ROUND,
+    HISTORY_ROW_STARTED_FROM as ROW_STARTED_FROM,
+    HISTORY_ROW_CHANNELS as ROW_CHANNELS,
+    HISTORY_ROW_PAIRS as ROW_PAIRS,
+    HISTORY_ROW_EPOCHS as ROW_EPOCHS,
+    HISTORY_ROW_FINISHED as ROW_FINISHED,
+    HISTORY_ROW_DURATION as ROW_DURATION,
+    HISTORY_ROW_CELLPOSE as ROW_CELLPOSE,
+    HISTORY_ROW_WEIGHTS as ROW_WEIGHTS,
+    HISTORY_ROW_MANIFEST as ROW_MANIFEST,
+    HISTORY_NOT_RECORDED as NOT_RECORDED,
+    HISTORY_COPY_PATH as COPY_PATH,
+    HISTORY_COPY_PATH_TIP as COPY_PATH_TIP,
+    HISTORY_ROUND_VALUE as ROUND_VALUE,
+    HISTORY_ROUND_VALUE_LATEST as ROUND_VALUE_LATEST,
+    HISTORY_STARTED_FROM as STARTED_FROM,
+    HISTORY_DURATION_H as DURATION_H,
+    HISTORY_DURATION_M as DURATION_M,
+    HISTORY_DURATION_S as DURATION_S,
+    HISTORY_CHANNEL_JOIN as CHANNEL_JOIN,
+    HISTORY_TIP_ROUND as TIP_ROUND,
+    HISTORY_TIP_PAIRS as TIP_PAIRS,
+    HISTORY_TIP_EPOCHS as TIP_EPOCHS,
+    HISTORY_TIP_FINISHED as TIP_FINISHED,
+    HISTORY_TL_ROUND as TL_ROUND,
+    HISTORY_TL_DATA as TL_DATA,
+    HISTORY_TL_MODEL as TL_MODEL,
+    HISTORY_TL_PAIRS as TL_PAIRS,
+    HISTORY_REFRESH as REFRESH,
+    HISTORY_CLOSE as CLOSE,
+)
+
+
+#: the narrowest the window opens (the timeline's room, the label column
+#: and a path with its Copy path button)
+PREF_W = 600
+#: the smallest height the window is ever sized to
+MIN_FIT_H = 360
+
+
 # ---------------------------------------------------------------------------
 # Pure-Python rendering helpers (unit-testable without Qt instantiation)
 # ---------------------------------------------------------------------------
 
+def _base_name(path: Optional[str]) -> str:
+    """The file or folder name at the end of *path* ("" for none)."""
+    if not path:
+        return ""
+    text = str(path)
+    if "/" in text or "\\" in text:
+        return os.path.basename(text.rstrip("/\\"))
+    return text
+
+
 def format_round_summary(entry: RoundHistoryEntry) -> str:
-    """One-line text summary of a round.  Used as a tooltip / fallback
-    text rendering in Phase B + in tooltips in Phase C."""
+    """One-line text summary of a round (its raw words: ``round_NN``, the
+    init mode, the channels, pairs, epochs and the finish time in local
+    time)."""
     parts = [f"round_{entry.round_idx:02d}"]
     init_disp = entry.init_mode
     if entry.init_path:
-        # For non-inherited modes, the path is meaningful.
-        import os
-        path_str = entry.init_path
-        # Shorten long paths to basename for display.
-        if "/" in path_str or "\\" in path_str:
-            path_str = os.path.basename(path_str.rstrip("/\\"))
-        init_disp = f"{entry.init_mode}: {path_str}" if entry.init_mode != "inherited" else f"inherited ({path_str})"
+        path_str = _base_name(entry.init_path)
+        init_disp = (f"{entry.init_mode}: {path_str}"
+                     if entry.init_mode != "inherited"
+                     else f"inherited ({path_str})")
     parts.append(init_disp)
     parts.append(f"ch{entry.channels_used}")
     parts.append(f"{entry.n_train_pairs} pairs")
     parts.append(f"ep={entry.n_epochs}")
-    if entry.finished_at:
-        # First 16 chars: "YYYY-MM-DDTHH:MM"
-        parts.append(entry.finished_at[:16].replace("T", " "))
+    when = local_time(entry.finished_at)
+    if when:
+        parts.append(when)
     return "  ·  ".join(parts)
 
 
 def format_history_for_bucket(
     entries: List[RoundHistoryEntry], bucket: str,
 ) -> str:
-    """Render a bucket's history as a multi-line text block.
-
-    Used in Phase B (placeholder rendering before the QPainter
-    timeline lands).  Also used as the accessible-text fallback /
-    clipboard export from the timeline widget.
-    """
+    """A bucket's history as a multi-line text block (one
+    ``format_round_summary`` line per round; a round that did not continue
+    the previous model is marked "reset")."""
     if not entries:
         return f"({bucket}: no training rounds yet)"
     lineage = has_continuous_lineage_from_prior(entries)
     lines: List[str] = []
     for idx, entry in enumerate(entries):
         line = format_round_summary(entry)
-        # Mark broken lineage with a "↺ reset" tag.
         if idx > 0 and not lineage[idx]:
-            line = "↺ reset  " + line
+            line = "reset: " + line
         lines.append(line)
     return "\n".join(lines)
 
 
+def started_from_text(entry: RoundHistoryEntry) -> Optional[str]:
+    """How the round started, in plain words, or None when the manifest
+    names a start this window has no words for and no starting model."""
+    mode = str(entry.init_mode or "")
+    name = _base_name(entry.init_path) or _base_name(entry.init_combo_text)
+    template = STARTED_FROM.get(mode)
+    if template is None:
+        if not mode:
+            return None
+        return f"{mode}: {name}" if name else mode
+    if "{name}" in template:
+        return template.format(name=name or NOT_RECORDED)
+    return template
+
+
+def duration_text(seconds) -> Optional[str]:
+    """A duration in plain hours / minutes / seconds, or None for none."""
+    try:
+        total = int(round(float(seconds)))
+    except (TypeError, ValueError):
+        return None
+    if total <= 0:
+        return None
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return DURATION_H.format(h=hours, m=minutes)
+    if minutes:
+        return DURATION_M.format(m=minutes, s=secs)
+    return DURATION_S.format(s=secs)
+
+
+def round_rows(entry: RoundHistoryEntry, *, latest: bool = False
+               ) -> List[Tuple[str, Optional[str]]]:
+    """The shown round as ``[(row label, value or None)]``; None is a fact
+    the manifest does not hold ("not recorded").  The manifest row's value
+    is its full path."""
+    channels = [str(c) for c in (entry.channels_used or []) if str(c)]
+    return [
+        (ROW_ROUND, (ROUND_VALUE_LATEST if latest else ROUND_VALUE).format(
+            n=entry.round_idx)),
+        (ROW_STARTED_FROM, started_from_text(entry)),
+        (ROW_CHANNELS, CHANNEL_JOIN.join(channels) if channels else None),
+        # a round trains on at least one pair for at least one epoch: a 0
+        # is the reader's default for a missing key
+        (ROW_PAIRS, str(entry.n_train_pairs) if entry.n_train_pairs > 0
+         else None),
+        (ROW_EPOCHS, str(entry.n_epochs) if entry.n_epochs > 0 else None),
+        (ROW_FINISHED, local_time(entry.finished_at)),
+        (ROW_DURATION, duration_text(entry.duration_seconds)),
+        (ROW_CELLPOSE, entry.cellpose_version or None),
+        (ROW_WEIGHTS, entry.weights_filename or None),
+        (ROW_MANIFEST, entry.manifest_path or None),
+    ]
+
+
+def round_tooltip(entry: RoundHistoryEntry) -> str:
+    """A dot's hover text in plain words: the round, its start, channels,
+    pairs, epochs and finish time (a missing fact left out)."""
+    lines = [TIP_ROUND.format(n=entry.round_idx)]
+    start = started_from_text(entry)
+    if start:
+        lines.append(start)
+    channels = [str(c) for c in (entry.channels_used or []) if str(c)]
+    if channels:
+        lines.append(CHANNEL_JOIN.join(channels))
+    counts = []
+    if entry.n_train_pairs > 0:
+        counts.append(TIP_PAIRS.format(n=entry.n_train_pairs))
+    if entry.n_epochs > 0:
+        counts.append(TIP_EPOCHS.format(n=entry.n_epochs))
+    if counts:
+        lines.append(CHANNEL_JOIN.join(counts))
+    when = local_time(entry.finished_at)
+    if when:
+        lines.append(TIP_FINISHED.format(when=when))
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------------------
-# Phase C — Parallel-line timeline widget
+# The parallel-line timeline
 # ---------------------------------------------------------------------------
 
 class _TimelineWidget(QWidget):
     """Custom-painted parallel-line timeline for one bucket.
 
-    Layout (height ≈ 100 px):
+    Layout (height ``HEIGHT``):
 
         Round:    00      01      02      03
 
         Data:     ●───────●───────●───────●     (always solid)
-        Model:    ●───────●       ●───────●     (broken on init != inherited)
+        Model:    ●───────●       ○───────●     (broken on init != inherited)
 
-    Emits ``round_clicked(int)`` when user clicks a dot.
+    The shown round is ringed.  Emits ``round_clicked(int)`` when the user
+    clicks a dot.  Colours from the Step 2 accent and the theme's greys;
+    type at the dialog's sizes.
     """
     round_clicked = Signal(int)
 
     # Layout constants
-    LEFT_PADDING = 80           # space for "Data:" / "Model:" labels
-    RIGHT_PADDING = 20
-    TOP_PADDING = 18            # space for round-number axis
+    LEFT_PADDING = 64           # room for the "Data:" / "Model:" labels
+    RIGHT_PADDING = 28
+    TOP_PADDING = 18            # room for the round-number axis
     DOT_RADIUS = 6
     DATA_LINE_Y_OFFSET = 25     # below the top padding
     MODEL_LINE_Y_OFFSET = 60
+    HEIGHT = 112
+    LABEL_PX = 11
+    SMALL_PX = 10
+    #: the widest a label under a dot is drawn (elided beyond)
+    UNDER_W = 96
 
-    # Colors
-    AMBER = QColor("#d4a843")
-    DIM_GRAY = QColor("#666666")
-    TEXT = QColor("#cccccc")
-    LABEL_TEXT = QColor("#888888")
-    BG = QColor("transparent")
+    # Colours (theme tokens)
+    ACCENT = QColor(STEP2_ACCENT)
+    TEXT = QColor(PANEL_ROW_LABEL_COLOR)
+    LABEL_TEXT = QColor(PANEL_HELP_COLOR)
 
     def __init__(self, entries: List[RoundHistoryEntry], parent=None):
         super().__init__(parent)
         self._entries = list(entries)
         self._lineage = has_continuous_lineage_from_prior(self._entries)
-        self.setMinimumHeight(110)
+        self._selected: Optional[int] = None
+        self.setMinimumHeight(self.HEIGHT)
         self.setMinimumWidth(320)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding,
+                           QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
+
+    def sizeHint(self):                       # noqa: N802 -- Qt
+        return QSize(360, self.HEIGHT)
+
+    def minimumSizeHint(self):                # noqa: N802 -- Qt
+        return QSize(320, self.HEIGHT)
 
     def set_entries(self, entries: List[RoundHistoryEntry]) -> None:
         self._entries = list(entries)
         self._lineage = has_continuous_lineage_from_prior(self._entries)
+        if self._selected is not None and not any(
+                e.round_idx == self._selected for e in self._entries):
+            self._selected = None
         self.update()
+
+    def set_selected(self, round_idx: Optional[int]) -> None:
+        """Ring the dots of round *round_idx* (None: no ring)."""
+        self._selected = round_idx
+        self.update()
+
+    def selected(self) -> Optional[int]:
+        return self._selected
 
     # ------------------------------------------------------------------
     # Geometry helpers (testable separately from paintEvent)
@@ -137,9 +328,8 @@ class _TimelineWidget(QWidget):
         return int(self.LEFT_PADDING + idx * step)
 
     def _hit_test(self, mouse_x: int, mouse_y: int) -> int:
-        """Return the round_idx the mouse is over (by hit-test radius),
-        or -1 if no dot was hit.
-        """
+        """Return the index of the round the mouse is over (by hit-test
+        radius), or -1 if no dot was hit."""
         data_y = self.TOP_PADDING + self.DATA_LINE_Y_OFFSET
         model_y = self.TOP_PADDING + self.MODEL_LINE_Y_OFFSET
         for i in range(len(self._entries)):
@@ -155,112 +345,130 @@ class _TimelineWidget(QWidget):
     # Painting
     # ------------------------------------------------------------------
 
-    def paintEvent(self, _event):
-        if not self._entries:
-            painter = QPainter(self)
-            painter.setPen(self.LABEL_TEXT)
-            painter.drawText(self.rect(), Qt.AlignCenter, "(no rounds yet)")
-            painter.end()
-            return
+    def _font(self, px: int) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(px)
+        font.setBold(False)
+        return font
 
+    def _centred_text(self, painter: QPainter, cx: int, baseline: int,
+                      text: str, width: int) -> None:
+        metrics = painter.fontMetrics()
+        shown = metrics.elidedText(text, Qt.TextElideMode.ElideMiddle, width)
+        w = metrics.horizontalAdvance(shown)
+        x = int(cx - w / 2)
+        x = max(0, min(x, self.width() - w))
+        painter.drawText(x, baseline, shown)
+
+    def paintEvent(self, _event):             # noqa: N802 -- Qt
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        try:
+            self._paint(painter)
+        finally:
+            painter.end()
+
+    def _paint(self, painter: QPainter) -> None:
+        if not self._entries:
+            painter.setFont(self._font(self.LABEL_PX))
+            painter.setPen(self.LABEL_TEXT)
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
+                             NO_ROUNDS)
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         data_y = self.TOP_PADDING + self.DATA_LINE_Y_OFFSET
         model_y = self.TOP_PADDING + self.MODEL_LINE_Y_OFFSET
+        n = len(self._entries)
+        gap = self.UNDER_W if n < 2 else max(
+            24, min(self.UNDER_W, self._dot_x(1) - self._dot_x(0) - 6))
 
         # Row labels.
-        label_font = QFont()
-        label_font.setPointSize(9)
-        painter.setFont(label_font)
+        painter.setFont(self._font(self.LABEL_PX))
+        half = painter.fontMetrics().ascent() // 2 - 1
         painter.setPen(self.LABEL_TEXT)
-        painter.drawText(8, self.TOP_PADDING - 2, "Round:")
-        painter.drawText(8, data_y + 4, "Data:")
-        painter.drawText(8, model_y + 4, "Model:")
+        painter.drawText(0, self.TOP_PADDING - 2, TL_ROUND)
+        painter.drawText(0, data_y + half, TL_DATA)
+        painter.drawText(0, model_y + half, TL_MODEL)
 
         # Round numbers along the top.
-        for i in range(len(self._entries)):
-            dx = self._dot_x(i)
-            painter.setPen(self.TEXT)
-            painter.drawText(dx - 12, self.TOP_PADDING - 2, f"{i:02d}")
+        painter.setPen(self.TEXT)
+        for i, entry in enumerate(self._entries):
+            self._centred_text(painter, self._dot_x(i), self.TOP_PADDING - 2,
+                               ROUND_VALUE.format(n=entry.round_idx), gap)
 
-        # Data lifeline — always continuous solid amber line.
-        data_pen = QPen(self.AMBER, 2)
-        painter.setPen(data_pen)
-        if len(self._entries) > 1:
-            for i in range(len(self._entries) - 1):
-                x1 = self._dot_x(i) + self.DOT_RADIUS
-                x2 = self._dot_x(i + 1) - self.DOT_RADIUS
-                painter.drawLine(x1, data_y, x2, data_y)
+        # Data lifeline -- always continuous.
+        painter.setPen(QPen(self.ACCENT, 2))
+        for i in range(n - 1):
+            x1 = self._dot_x(i) + self.DOT_RADIUS
+            x2 = self._dot_x(i + 1) - self.DOT_RADIUS
+            painter.drawLine(x1, data_y, x2, data_y)
 
-        # Model lifeline — broken where lineage[i] == False (i > 0).
-        model_pen = QPen(self.AMBER, 2)
-        painter.setPen(model_pen)
-        for i in range(1, len(self._entries)):
+        # Model lifeline -- broken where lineage[i] is False (i > 0).
+        for i in range(1, n):
             if not self._lineage[i]:
-                continue  # skip broken segment
+                continue
             x1 = self._dot_x(i - 1) + self.DOT_RADIUS
             x2 = self._dot_x(i) - self.DOT_RADIUS
             painter.drawLine(x1, model_y, x2, model_y)
 
-        # Dots — data row (amber filled).
-        painter.setPen(QPen(self.AMBER, 1))
-        painter.setBrush(self.AMBER)
-        for i in range(len(self._entries)):
+        # Dots -- data row (filled).
+        painter.setPen(QPen(self.ACCENT, 1))
+        painter.setBrush(self.ACCENT)
+        for i in range(n):
             painter.drawEllipse(
                 self._dot_x(i) - self.DOT_RADIUS, data_y - self.DOT_RADIUS,
                 self.DOT_RADIUS * 2, self.DOT_RADIUS * 2,
             )
 
-        # Dots — model row.  Filled amber when continuous incoming link;
-        # outlined amber (hollow) when this round starts a new lineage.
-        for i in range(len(self._entries)):
-            is_lineage_start = (i == 0) or (not self._lineage[i])
-            painter.setPen(QPen(self.AMBER, 2))
-            if is_lineage_start and i > 0:
-                # Hollow dot — marks a model-lineage break.
-                painter.setBrush(Qt.NoBrush)
+        # Dots -- model row: filled when the round continued the previous
+        # model, hollow where a new model line starts.
+        for i in range(n):
+            painter.setPen(QPen(self.ACCENT, 2))
+            if i > 0 and not self._lineage[i]:
+                painter.setBrush(Qt.BrushStyle.NoBrush)
             else:
-                painter.setBrush(self.AMBER)
+                painter.setBrush(self.ACCENT)
             painter.drawEllipse(
                 self._dot_x(i) - self.DOT_RADIUS, model_y - self.DOT_RADIUS,
                 self.DOT_RADIUS * 2, self.DOT_RADIUS * 2,
             )
 
-        # Pair counts under data dots.
-        small_font = QFont()
-        small_font.setPointSize(8)
-        painter.setFont(small_font)
-        painter.setPen(self.LABEL_TEXT)
-        for i, entry in enumerate(self._entries):
-            painter.drawText(
-                self._dot_x(i) - 12, data_y + 18, f"{entry.n_train_pairs}p"
-            )
+        # The shown round: a ring round both of its dots.
+        if self._selected is not None:
+            ring = self.DOT_RADIUS + 3
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(self.TEXT, 1))
+            for i, entry in enumerate(self._entries):
+                if entry.round_idx != self._selected:
+                    continue
+                for y in (data_y, model_y):
+                    painter.drawEllipse(self._dot_x(i) - ring, y - ring,
+                                        ring * 2, ring * 2)
 
-        # Init labels under model dots (only when broken, shows source).
+        # Pair counts under the data dots; the start under a model dot
+        # where a model line starts.
+        painter.setFont(self._font(self.SMALL_PX))
+        painter.setPen(self.LABEL_TEXT)
+        under = painter.fontMetrics().ascent() + self.DOT_RADIUS + 3
+        for i, entry in enumerate(self._entries):
+            self._centred_text(painter, self._dot_x(i), data_y + under,
+                               TL_PAIRS.format(n=entry.n_train_pairs), gap)
         for i, entry in enumerate(self._entries):
             if i == 0 or not self._lineage[i]:
-                label = entry.init_mode
-                if entry.init_path:
-                    import os
-                    label = os.path.basename(entry.init_path.rstrip("/\\")) or entry.init_mode
-                painter.drawText(
-                    self._dot_x(i) - 30, model_y + 18, label[:14],
-                )
+                label = _base_name(entry.init_path) or entry.init_mode
+                self._centred_text(painter, self._dot_x(i), model_y + under,
+                                   label, gap)
 
-        painter.end()
-
-    def mouseMoveEvent(self, event):
+    def mouseMoveEvent(self, event):          # noqa: N802 -- Qt
         idx = self._hit_test(event.x(), event.y())
         if idx >= 0:
-            entry = self._entries[idx]
-            self.setToolTip(format_round_summary(entry))
+            self.setToolTip(round_tooltip(self._entries[idx]))
         else:
             self.setToolTip("")
         super().mouseMoveEvent(event)
 
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
+    def mousePressEvent(self, event):         # noqa: N802 -- Qt
+        if event.button() == Qt.MouseButton.LeftButton:
             idx = self._hit_test(event.x(), event.y())
             if idx >= 0:
                 self.round_clicked.emit(self._entries[idx].round_idx)
@@ -268,23 +476,161 @@ class _TimelineWidget(QWidget):
 
 
 # ---------------------------------------------------------------------------
-# Phase B — Themed dialog shell
+# The shown round: labelled rows
+# ---------------------------------------------------------------------------
+
+def _icon_label(icon_name: str, color: str, parent: QWidget) -> QLabel:
+    """A small icon in a label (empty when qtawesome has no icon)."""
+    lbl = QLabel(parent)
+    icon = dialog_icon(icon_name, color)
+    if icon is not None:
+        lbl.setPixmap(icon.pixmap(ICON_SIZE, ICON_SIZE))
+    lbl.setFixedWidth(ICON_SIZE + 2)
+    lbl.setAlignment(Qt.AlignmentFlag.AlignHCenter
+                     | Qt.AlignmentFlag.AlignTop)
+    return lbl
+
+
+class _IconLine(QWidget):
+    """A help line with a small icon before it (the view's state, the
+    shown-only note)."""
+
+    def __init__(self, icon_name: str, color: str, parent: QWidget):
+        super().__init__(parent)
+        mark_dialog_wrap(self)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        self.icon = _icon_label(icon_name, color, self)
+        lay.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        self.label = QLabel("", self)
+        self.label.setWordWrap(True)
+        self.label.setStyleSheet(PANEL_HELP_STYLE)
+        lay.addWidget(self.label, 1)
+
+    def set_line(self, icon_name: str, color: str, text: str) -> None:
+        icon = dialog_icon(icon_name, color)
+        if icon is not None:
+            self.icon.setPixmap(icon.pixmap(ICON_SIZE, ICON_SIZE))
+        self.label.setText(text)
+
+    def text(self) -> str:
+        return self.label.text()
+
+
+class _RoundDetail(QWidget):
+    """Under a box's timeline: the shown round as labelled rows (a key
+    column, a value column), the manifest's path with Copy path, a missing
+    fact "not recorded"; or "(no rounds yet)"; and the shown-only note of a
+    click in the view you do not train."""
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        mark_dialog_wrap(self)
+        self._lay = QVBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
+        self._lay.setSpacing(4)
+        self.hint_label = QLabel("", self)
+        self.hint_label.setWordWrap(True)
+        self.hint_label.setStyleSheet(PANEL_HELP_STYLE)
+        self._lay.addWidget(self.hint_label)
+        self._holder: Optional[QWidget] = None
+        self._rows: List[Tuple[str, Optional[str]]] = []
+        self.path_value: Optional[PathValue] = None
+        self.note = _IconLine("fa5s.info-circle", PANEL_HELP_COLOR, self)
+        self.note.hide()
+        self._lay.addWidget(self.note)
+
+    # -- what is shown --------------------------------------------------
+    def rows(self) -> List[Tuple[str, Optional[str]]]:
+        """The shown ``[(row label, value or None)]`` (for tests)."""
+        return list(self._rows)
+
+    def text(self) -> str:
+        """Everything the area shows, one line per row (for tests)."""
+        lines = [self.hint_label.text()] if not self.hint_label.isHidden() \
+            else []
+        lines += [f"{k}: {v if v is not None else NOT_RECORDED}"
+                  for k, v in self._rows]
+        if not self.note.isHidden():
+            lines.append(self.note.text())
+        return "\n".join(line for line in lines if line)
+
+    def _drop_rows(self) -> None:
+        if self._holder is not None:
+            self._lay.removeWidget(self._holder)
+            self._holder.hide()
+            self._holder.setParent(None)
+            self._holder.deleteLater()
+            self._holder = None
+        self._rows = []
+        self.path_value = None
+
+    def show_empty(self) -> None:
+        self._drop_rows()
+        self.hint_label.setText(NO_ROUNDS)
+        self.hint_label.show()
+        self.note.hide()
+
+    def show_entry(self, entry: RoundHistoryEntry, *, latest: bool,
+                   hint: str = "") -> None:
+        self._drop_rows()
+        self.hint_label.setText(hint)
+        self.hint_label.setVisible(bool(hint))
+        self.note.hide()
+        holder = mark_dialog_wrap(QWidget(self))
+        form = QFormLayout(holder)
+        form.setContentsMargins(0, 2, 0, 0)
+        form.setHorizontalSpacing(12)
+        form.setVerticalSpacing(4)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
+        form.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft
+                               | Qt.AlignmentFlag.AlignVCenter)
+        self._rows = round_rows(entry, latest=latest)
+        for label, value in self._rows:
+            key = QLabel(label, holder)
+            key.setStyleSheet(PANEL_ROW_LABEL_STYLE)
+            if label == ROW_MANIFEST and value is not None:
+                field = PathValue(value, value, button=COPY_PATH,
+                                  tip=COPY_PATH_TIP, parent=holder)
+                self.path_value = field
+                key.setMinimumHeight(field.sizeHint().height())
+            else:
+                field = MiddleElidedLabel(
+                    value if value is not None else NOT_RECORDED, holder)
+                field.setStyleSheet(DIALOG_LABEL_STYLE if value is not None
+                                    else DIALOG_NOT_RECORDED_STYLE)
+            form.addRow(key, field)
+        self._holder = holder
+        self._lay.insertWidget(1, holder)
+
+    def show_note(self, text: str) -> None:
+        self.note.label.setText(text)
+        self.note.show()
+
+    def hide_note(self) -> None:
+        self.note.hide()
+
+
+# ---------------------------------------------------------------------------
+# The window
 # ---------------------------------------------------------------------------
 
 class TrainingHistoryDialog(QDialog):
-    """Non-modal dialog showing training history per bucket.
+    """Non-modal window showing training history per bucket.
 
     Layout:
-        Title bar
-        ┌─ Lateral ─────────┐
-        │  timeline widget   │
-        │  detail panel      │
-        └────────────────────┘
-        ┌─ Axial ────────────┐
-        │  timeline widget   │
-        │  detail panel      │
-        └────────────────────┘
-        [Refresh]  [Close]
+        title row (title + ?)                       fixed
+        subtitle                                    scrolls
+        ┌─ Lateral ──────────┐
+        │  state line         │
+        │  timeline           │                     scrolls
+        │  the shown round    │
+        └─────────────────────┘
+        ┌─ Axial ────────────┐  (the same)
+        [Refresh]          [Close]                  fixed
     """
 
     def __init__(
@@ -302,156 +648,186 @@ class TrainingHistoryDialog(QDialog):
         self._run_id = run_id
         self._display_name = display_name or run_id
         self._use_config_callback = use_config_callback
-        # 2026-05-27 user feedback: clicks should only apply config for
-        # the bucket matching the current view target.  Without this
-        # gate, clicking an axial round while on lateral view would
-        # push axial round's params to the shared widgets — confusing.
-        # Inactive bucket dots still update the detail panel (read-only
-        # inspection) but skip the use_config callback.
+        # A click applies a round's config only for the bucket matching the
+        # current view target; a click in the other bucket only shows the
+        # round (read-only inspection).
         self._active_bucket_callback = active_bucket_callback
         self._lateral_entries: List[RoundHistoryEntry] = []
         self._axial_entries: List[RoundHistoryEntry] = []
+        #: the round each box shows after a click, and the run it belongs
+        #: to (a Refresh keeps it; another run shows the latest again)
+        self._shown: Dict[str, Optional[int]] = {"lateral": None,
+                                                 "axial": None}
+        self._shown_run: Optional[str] = None
+        self._note_bucket = "axial"
+        self._fitted = False
 
         self.setModal(False)
-        self.setWindowTitle(f"Training History — {self._display_name}")
-        self.setMinimumWidth(640)
-        self.setMinimumHeight(440)
-
-        # Apply themed style (same DIALOG_FORM_STYLE used by other Step 2 dialogs).
-        try:
-            from napari_epicycle.ui_shell.theme import DIALOG_FORM_STYLE
-            self.setStyleSheet(DIALOG_FORM_STYLE)
-        except Exception:
-            pass  # style is cosmetic; never crash on missing theme
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.setWindowTitle(TITLE.format(name=self._display_name))
+        self.setStyleSheet(dialog_window_sheet(STEP2_ACCENT))
 
         self._build_ui()
         self.refresh()
+        self._set_minimum_width()
+
+    # ------------------------------------------------------------------
+    # Building
+    # ------------------------------------------------------------------
+
+    def _build_bucket(self, body: QWidget, title: str, bucket: str):
+        group = make_dialog_group(title, body)
+        lay = QVBoxLayout(group)
+        lay.setContentsMargins(8, 4, 8, 6)
+        lay.setSpacing(4)
+        state = _IconLine("fa5s.check-circle", STEP2_ACCENT, group)
+        state.hide()
+        lay.addWidget(state)
+        timeline = _TimelineWidget([], parent=group)
+        lay.addWidget(timeline)
+        detail = _RoundDetail(group)
+        lay.addWidget(detail)
+        return group, state, timeline, detail
 
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(10)
+        root.setContentsMargins(*DIALOG_MARGINS)
+        root.setSpacing(DIALOG_SPACING)
 
-        title = QLabel(f"Training History — {self._display_name}", parent=self)
-        title.setStyleSheet("font-weight: bold; font-size: 14px; color: #eeeeee;")
-        root.addWidget(title)
+        self._title_label = QLabel(TITLE.format(name=self._display_name),
+                                   parent=self)
+        self._title_label.setStyleSheet(DIALOG_TITLE_STYLE)
+        # the window's ``?`` on its title row (its guide's how-to)
+        from ._step2_help import title_row_with_help
+        _title_row, self.help_btn = title_row_with_help(
+            self, self._title_label, "training_history")
+        root.addLayout(_title_row)
 
-        subtitle = QLabel(
-            "Top line = data accumulation (always continuous).  "
-            "Bottom line = model lineage (broken where the round restarted "
-            "from a new base).  Hover a dot for details, click to open "
-            "manifest actions.",
-            parent=self,
-        )
-        subtitle.setWordWrap(True)
-        subtitle.setStyleSheet("color: #aaaaaa; font-size: 11px;")
-        root.addWidget(subtitle)
-
-        # Lateral group
-        self._lateral_group = lat_group = QGroupBox("Lateral", parent=self)
-        lat_v = QVBoxLayout(lat_group)
-        lat_v.setContentsMargins(8, 14, 8, 8)
-        lat_v.setSpacing(4)
-        self._lateral_timeline = _TimelineWidget([], parent=lat_group)
+        self._scroll, body, body_lay = make_scroll_body(self)
+        self._body = body
+        # the subtitle opens the scrolling form: a wrapped line is measured
+        # at the width it is drawn at only inside the form
+        self._subtitle = QLabel(SUBTITLE, parent=body)
+        self._subtitle.setWordWrap(True)
+        self._subtitle.setStyleSheet(PANEL_HELP_STYLE)
+        body_lay.addWidget(self._subtitle)
+        (self._lateral_group, self._lateral_state, self._lateral_timeline,
+         self._lateral_detail) = self._build_bucket(body, LATERAL, "lateral")
         self._lateral_timeline.round_clicked.connect(
-            lambda idx: self._on_round_clicked("lateral", idx)
-        )
-        lat_v.addWidget(self._lateral_timeline)
-        self._lateral_detail = QTextEdit(parent=lat_group)
-        self._lateral_detail.setReadOnly(True)
-        self._lateral_detail.setMaximumHeight(120)
-        self._lateral_detail.setStyleSheet(
-            "background-color: rgba(0,0,0,0.30); color: #cccccc; "
-            "font-family: 'Consolas', 'Courier New', monospace; font-size: 10px;"
-        )
-        lat_v.addWidget(self._lateral_detail)
-        root.addWidget(lat_group)
-
-        # Axial group
-        self._axial_group = ax_group = QGroupBox("Axial", parent=self)
-        ax_v = QVBoxLayout(ax_group)
-        ax_v.setContentsMargins(8, 14, 8, 8)
-        ax_v.setSpacing(4)
-        self._axial_timeline = _TimelineWidget([], parent=ax_group)
+            self._on_lateral_round_clicked)
+        body_lay.addWidget(self._lateral_group)
+        (self._axial_group, self._axial_state, self._axial_timeline,
+         self._axial_detail) = self._build_bucket(body, AXIAL, "axial")
         self._axial_timeline.round_clicked.connect(
-            lambda idx: self._on_round_clicked("axial", idx)
-        )
-        ax_v.addWidget(self._axial_timeline)
-        self._axial_detail = QTextEdit(parent=ax_group)
-        self._axial_detail.setReadOnly(True)
-        self._axial_detail.setMaximumHeight(120)
-        self._axial_detail.setStyleSheet(self._lateral_detail.styleSheet())
-        ax_v.addWidget(self._axial_detail)
-        root.addWidget(ax_group)
+            self._on_axial_round_clicked)
+        body_lay.addWidget(self._axial_group)
+        body_lay.addStretch(1)
+        root.addWidget(self._scroll, 1)
 
-        # Bottom buttons
+        # Bottom buttons: Refresh is a body action (left), Close the foot's
         btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
-        self._refresh_btn = QPushButton("Refresh", parent=self)
+        btn_row.setContentsMargins(0, 0, 0, 0)
+        self._refresh_btn = QPushButton(REFRESH, parent=self)
+        self._refresh_btn.setStyleSheet(SECONDARY_BTN_STYLE)
+        self._refresh_btn.setAutoDefault(False)
         self._refresh_btn.clicked.connect(self.refresh)
         btn_row.addWidget(self._refresh_btn)
-        self._close_btn = QPushButton("Close", parent=self)
+        btn_row.addStretch(1)
+        self._close_btn = QPushButton(CLOSE, parent=self)
+        self._close_btn.setStyleSheet(_DIALOG_BTN_CANCEL)
         self._close_btn.clicked.connect(self.close)
         btn_row.addWidget(self._close_btn)
         root.addLayout(btn_row)
 
+    # ------------------------------------------------------------------
+    # Contents
+    # ------------------------------------------------------------------
+
+    def _parts(self, bucket: str):
+        if bucket == "lateral":
+            return (self._lateral_entries, self._lateral_state,
+                    self._lateral_timeline, self._lateral_detail)
+        return (self._axial_entries, self._axial_state,
+                self._axial_timeline, self._axial_detail)
+
+    def _show_round(self, bucket: str) -> None:
+        """Fill *bucket*'s box: the clicked round when one is kept, else
+        the latest; "(no rounds yet)" for none."""
+        entries, _state, timeline, detail = self._parts(bucket)
+        timeline.setVisible(bool(entries))
+        if not entries:
+            self._shown[bucket] = None
+            timeline.set_selected(None)
+            detail.show_empty()
+            return
+        wanted = self._shown.get(bucket)
+        entry = next((e for e in entries if e.round_idx == wanted), None)
+        hint = ""
+        if entry is None:
+            self._shown[bucket] = None
+            entry = entries[-1]
+            hint = LATEST_HINT
+        timeline.set_selected(entry.round_idx)
+        detail.show_entry(entry, latest=entry is entries[-1], hint=hint)
+
     def refresh(self):
-        """Re-read manifests from disk and re-render timelines."""
+        """Re-read manifests from disk and re-render both boxes (and the
+        in-window title, which follows ``_display_name``)."""
+        name = self._display_name or self._run_id
+        self._title_label.setText(TITLE.format(name=name))
+        if self._shown_run != self._run_id:
+            self._shown = {"lateral": None, "axial": None}
+            self._shown_run = self._run_id
         history = read_full_history(self._workspace, self._run_id)
         self._lateral_entries = history.get("lateral", [])
         self._axial_entries = history.get("axial", [])
         self._lateral_timeline.set_entries(self._lateral_entries)
         self._axial_timeline.set_entries(self._axial_entries)
-        # Populate detail panels with full-text history.
-        self._lateral_detail.setPlainText(
-            format_history_for_bucket(self._lateral_entries, "lateral")
-        )
-        self._axial_detail.setPlainText(
-            format_history_for_bucket(self._axial_entries, "axial")
-        )
-        # Visual cue: append "(active)" / "(inactive — click to inspect)"
-        # to group-box titles so user knows which bucket Use-config
-        # clicks will land on.  Only renders when an active_bucket
-        # callback was wired.
+        self._show_round("lateral")
+        self._show_round("axial")
+        # Which view a click copies from: a line at the top of each box,
+        # only when the window was told the view you train.
         active_bucket = self._resolve_active_bucket()
-        if active_bucket is not None:
-            lat_active = (active_bucket == "lateral")
-            ax_active = (active_bucket == "axial")
-            self._lateral_group.setTitle(
-                "Lateral  ● active" if lat_active
-                else "Lateral  (inactive — inspection only)"
-            )
-            self._axial_group.setTitle(
-                "Axial  ● active" if ax_active
-                else "Axial  (inactive — inspection only)"
-            )
+        for bucket in ("lateral", "axial"):
+            state = self._parts(bucket)[1]
+            if active_bucket is None:
+                state.hide()
+            elif active_bucket == bucket:
+                state.set_line("fa5s.check-circle", STEP2_ACCENT, ACTIVE_LINE)
+                state.show()
+            else:
+                state.set_line("fa5s.eye", PANEL_HELP_COLOR, INACTIVE_LINE)
+                state.show()
+        if self._fitted and self.isVisible():
+            self._refit(grow_only=True)
+
+    def _on_lateral_round_clicked(self, round_idx: int) -> None:
+        self._on_round_clicked("lateral", round_idx)
+
+    def _on_axial_round_clicked(self, round_idx: int) -> None:
+        self._on_round_clicked("axial", round_idx)
 
     def _on_round_clicked(self, bucket: str, round_idx: int):
         entries = self._lateral_entries if bucket == "lateral" else self._axial_entries
         entry = next((e for e in entries if e.round_idx == round_idx), None)
         if entry is None:
             return
-        # Highlight the selected round in the detail panel — this is
-        # read-only inspection, allowed for BOTH buckets regardless of
-        # the active view target.
-        detail = self._lateral_detail if bucket == "lateral" else self._axial_detail
+        # Show the round -- read-only inspection, allowed for BOTH buckets
+        # regardless of the active view target.
+        self._shown[bucket] = round_idx
+        self._show_round(bucket)
+        detail = self._parts(bucket)[3]
         active_bucket = self._resolve_active_bucket()
         is_active = (active_bucket == bucket) or active_bucket is None
-        applied_note = "" if is_active else (
-            f"\n\n⚠ Click outside the active view ({active_bucket}).  "
-            f"Config NOT applied to widgets — switch to {bucket} view to apply."
-        )
-        detail.setPlainText(
-            format_round_summary(entry) + "\n\n"
-            + "Manifest: " + entry.manifest_path
-            + (f"\nWeights: {entry.weights_filename}" if entry.weights_filename else "")
-            + (f"\nDuration: {entry.duration_seconds:.1f}s" if entry.duration_seconds else "")
-            + (f"\nCellpose: {entry.cellpose_version}" if entry.cellpose_version else "")
-            + applied_note
-        )
-        # Invoke "Use this config" callback ONLY when the clicked bucket
-        # matches the current view target.  User feedback 2026-05-27:
-        # "it should only be clickable on the respective mode".
+        if not is_active:
+            detail.show_note(INACTIVE_CLICK_NOTE.format(
+                active=active_bucket, bucket=bucket))
+            if self.isVisible():
+                # scrolled into view once the new rows are laid out
+                self._note_bucket = bucket
+                QTimer.singleShot(0, self._scroll_to_note)
+        # The config callback fires ONLY when the clicked bucket matches
+        # the current view target.
         if not is_active:
             return
         if self._use_config_callback is not None:
@@ -460,6 +836,14 @@ class TrainingHistoryDialog(QDialog):
             except Exception as exc:
                 print(f"[HISTORY-CALLBACK] use_config_callback failed: "
                       f"{type(exc).__name__}: {exc}")
+
+    def _scroll_to_note(self) -> None:
+        try:
+            note = self._parts(self._note_bucket)[3].note
+            if not note.isHidden():
+                self._scroll.ensureWidgetVisible(note)
+        except RuntimeError:      # closed (and deleted) before the timer
+            pass
 
     def _resolve_active_bucket(self) -> Optional[str]:
         """Return the active bucket name via the callback, or None if no
@@ -473,3 +857,54 @@ class TrainingHistoryDialog(QDialog):
             return v if v in ("lateral", "axial") else None
         except Exception:
             return None
+
+    # ------------------------------------------------------------------
+    # Size: the whole window when the screen has the room
+    # ------------------------------------------------------------------
+
+    def _set_minimum_width(self) -> None:
+        """Never narrower than the form's own minimum (the timeline, the
+        label column, a path with its Copy path button) or the title row."""
+        bar = self._scroll.verticalScrollBar().sizeHint().width()
+        body_min = self._body.minimumSizeHint().width()
+        layout = self.layout()
+        need = max(body_min + bar + 6,
+                   layout.minimumSize().width()
+                   - DIALOG_MARGINS[0] - DIALOG_MARGINS[2])
+        self.setMinimumWidth(need + DIALOG_MARGINS[0] + DIALOG_MARGINS[2])
+
+    def _refit(self, *, keep_width: bool = True,
+               grow_only: bool = False) -> bool:
+        grew = fit_scroll_dialog(self, self._scroll, self._body,
+                                 min_height=MIN_FIT_H, keep_width=keep_width,
+                                 grow_only=grow_only)
+        keep_on_screen(self)
+        return grew
+
+    def showEvent(self, event):               # noqa: N802 -- Qt
+        """Measure the window once it wears its final style, size it to its
+        contents (at most the screen's free height less the frame) and keep
+        it on the screen."""
+        super().showEvent(event)
+        if not self._fitted:
+            self._fitted = True
+            self._set_minimum_width()
+            self.resize(max(self.minimumWidth(), PREF_W), self.height())
+            self._refit(keep_width=True)
+            # once more after the first paint: a window that opens on a
+            # screen of another scale measures its words again there
+            QTimer.singleShot(0, self._refit_after_show)
+
+    def _refit_after_show(self) -> None:
+        try:
+            if self.isVisible():
+                self._refit(keep_width=True, grow_only=True)
+        except RuntimeError:      # closed (and deleted) before the timer
+            pass
+
+
+__all__ = [
+    "TrainingHistoryDialog", "format_round_summary",
+    "format_history_for_bucket", "round_rows", "round_tooltip",
+    "started_from_text", "duration_text",
+]

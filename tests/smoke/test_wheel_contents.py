@@ -31,7 +31,15 @@ def _clean_copy(dst: Path) -> Path:
         shutil.copytree(ROOT / name, dst / name, ignore=ignore)
     # a stray dev-tree copy must not stand in for the build hook's copy
     shutil.rmtree(dst / "napari_epicycle" / "guides", ignore_errors=True)
+    # a probe clip, so the media copy is proved before the first real clip
+    media = dst / "docs" / "guides" / "media"
+    media.mkdir(exist_ok=True)
+    (media / _PROBE).write_bytes(b"GIF89a probe")
     return dst
+
+
+#: a file only the build copy holds (never in the repo's media folder)
+_PROBE = "zz-wheel-test-probe.gif"
 
 
 @pytest.fixture(scope="module")
@@ -71,6 +79,61 @@ def test_wheel_contains_manifest_icons_and_guides(built_wheel, tmp_path):
         members = {m.split("/", 1)[1] for m in tar.getnames() if "/" in m}
     for md in guides:
         assert f"docs/guides/{md}" in members, md
+
+
+def _media_names():
+    media = ROOT / "docs" / "guides" / "media"
+    real = sorted(p.name for p in media.iterdir() if p.is_file()) if media.is_dir() else []
+    return real + [_PROBE]
+
+
+@pytest.mark.slow
+def test_wheel_and_sdist_contain_every_help_clip(built_wheel, tmp_path):
+    src, whl = built_wheel
+    names = set(zipfile.ZipFile(whl).namelist())
+    for name in _media_names():
+        assert f"napari_epicycle/guides/media/{name}" in names, name
+    sd = tmp_path / "sdist"
+    subprocess.run(
+        [sys.executable, "setup.py", "-q", "sdist", "-d", str(sd)],
+        check=True, capture_output=True, cwd=str(src),
+    )
+    with tarfile.open(next(sd.glob("napari_epicycle-*.tar.gz"))) as tar:
+        members = {m.split("/", 1)[1] for m in tar.getnames() if "/" in m}
+    for name in _media_names():
+        assert f"docs/guides/media/{name}" in members, name
+
+
+def _catalogue_names():
+    cat = ROOT / "docs" / "guides" / "catalogue"
+    return sorted(p.name for p in cat.iterdir() if p.is_file())         if cat.is_dir() else []
+
+
+def test_the_catalogue_folder_has_pictures_to_ship():
+    """Teeth for the next test: the catalogue's folder is not empty."""
+    names = _catalogue_names()
+    assert any(n.endswith(".png") for n in names), names[:5]
+    assert "index.json" in names
+
+
+@pytest.mark.slow
+def test_wheel_and_sdist_contain_every_catalogue_picture(built_wheel,
+                                                         tmp_path):
+    """The feature catalogue draws its equations from catalogue/: a wheel
+    without them shows empty image boxes."""
+    src, whl = built_wheel
+    names = set(zipfile.ZipFile(whl).namelist())
+    for name in _catalogue_names():
+        assert f"napari_epicycle/guides/catalogue/{name}" in names, name
+    sd = tmp_path / "sdist"
+    subprocess.run(
+        [sys.executable, "setup.py", "-q", "sdist", "-d", str(sd)],
+        check=True, capture_output=True, cwd=str(src),
+    )
+    with tarfile.open(next(sd.glob("napari_epicycle-*.tar.gz"))) as tar:
+        members = {m.split("/", 1)[1] for m in tar.getnames() if "/" in m}
+    for name in _catalogue_names():
+        assert f"docs/guides/catalogue/{name}" in members, name
 
 
 @pytest.mark.slow

@@ -116,33 +116,57 @@ def make(qapp, block=None, *, locked=False, saver=None, parent=None):
 
 
 def _all_text(dlg) -> str:
-    from qtpy.QtWidgets import QLabel
+    """Every word on screen: the labels and the group boxes' titles (each
+    section is a settings-dialog group box)."""
+    from qtpy.QtWidgets import QGroupBox, QLabel
     from napari_epicycle.ui_shell._recon_settings_widgets import ZWSP
-    return "\n".join(lb.text().replace(ZWSP, "")
-                     for lb in dlg.findChildren(QLabel))
+    # a one-line value elided to fit reads by its whole text
+    words = [getattr(lb, "full_text", lb.text)()
+             for lb in dlg.findChildren(QLabel)]
+    words += [g.title() for g in dlg.findChildren(QGroupBox)]
+    return "\n".join(w.replace(ZWSP, "") for w in words)
 
 
 def test_every_key_shows_generically(qapp):
+    """Every key of every view is reachable: in a row of its own (a key no
+    code has heard of named from its own words), inside a row made of
+    several (``_FOLDED``), or in the raw record at the foot; never as a
+    raw key on screen."""
     host, dlg, _ = make(qapp)
     try:
         shown = dlg.shown_items()
         keys = {(sec, k) for sec, k, _v in shown}
         for k, _v in P.flatten_items(sample_block()["views"]["lateral"]):
-            assert ("lateral", k) in keys, k
+            assert (("lateral", k) in keys or k in P._FOLDED
+                    or k.startswith("extra.environment.")
+                    and ("lateral", "software") in keys
+                    or k.startswith("extra.final_loss.")
+                    and ("lateral", "extra.final_loss") in keys
+                    or k == "extra.init.mode"), k
+        assert ("lateral", "made_in") in keys
         assert ("lateral", "extra.zz_foreign_extra.deep_key") in keys
         assert ("lateral", "omnipose_flow_mode") in keys
         assert ("volumetric", "name") in keys          # a foreign VIEW
         assert ("record", "from_the_future.x") in keys  # a foreign block key
-        assert ("record", "schema") in keys
         assert not any(k == "notes" for _s, k, _v in shown)
         text = _all_text(dlg)
         for needle in ("deep value", "foreign view key", "a 3D model",
-                       "extra.zz_foreign_extra.deep_key",
-                       "cells_lateral_round_02", "Windows-11-10.0.26200-SP0",
+                       "Zz foreign extra · Deep key", "Omnipose flow mode",
+                       "From the future · X",
+                       "Windows-11-10.0.26200-SP0",
                        PT.PROV_VIEW_LATERAL, PT.PROV_VIEW_AXIAL,
                        PT.KIND_WORDS["domain_specialized"],
                        "p01.tif"):
             assert needle in text, needle
+        for raw in ("extra.zz_foreign_extra.deep_key", "trained_channels",
+                    "run_id", "recorded_at", "omnipose_flow_mode"):
+            assert raw not in text, raw
+        assert any(pv.full_path().endswith("cells_lateral_round_02")
+                   for pv in dlg.path_values)
+        # the raw record keeps everything, folded away
+        raw = dlg.raw_edit.toPlainText()
+        assert "zz_foreign_extra" in raw and "mtime_ns" in raw
+        assert dlg.raw_edit.isHidden()
     finally:
         host.deleteLater()
 
@@ -151,8 +175,11 @@ def test_a_value_shows_with_the_window_s_empty_word(qapp):
     host, dlg, _ = make(qapp)
     try:
         shown = {(s, k): v for s, k, v in dlg.shown_items()}
-        assert shown[("lateral", "extra.final_loss.val")] == PT.PROV_EMPTY
-        assert shown[("lateral", "trained_channels")] == "2, 1"
+        assert shown[("lateral", "extra.final_loss")] == \
+            PT.PROV_LOSS.format(train="0.4213", val=PT.PROV_NOT_RECORDED)
+        assert shown[("lateral", "trained_channels")] == \
+            "channel to segment 2: green · helper 1: red"
+        assert PT.DIALOG_TEXTS["empty"] == PT.PROV_NOT_RECORDED
     finally:
         host.deleteLater()
 

@@ -4,51 +4,129 @@ Shows all feature groups that will be computed, lets the user choose a PCA
 preset (or customize per-feature), and carries forward the existing options
 (skip probability, remove border cells).  Progressive disclosure: groups are
 collapsed by default, expand on click to show individual features.
+
+The window wears the settings-dialog look in Step 4's green: the dialog
+ground, the root input style, the green ticks, a painted dropdown list.  Its
+title row and its button row stay fixed; everything between them scrolls as
+one form, so a short screen never squeezes the feature list to one row.  The
+window sizes itself to the whole form when the screen has the room, else to
+the screen's free height less the frame Windows draws around it.
 """
 
 from __future__ import annotations
 
 from typing import Optional
 
-from qtpy.QtCore import Qt, Signal
+from qtpy.QtCore import (
+    QCoreApplication, QEvent, QRect, QSize, Qt, QTimer, Signal,
+)
 from qtpy.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QDialogButtonBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QScrollArea,
-    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
+from napari_epicycle.fusion_reconstruction._step3_pr_text import (
+    QC_CATALOGUE_GUIDE,
+    QC_CATALOGUE_TIP,
+    QC_CATALOGUE_TITLE,
+    QC_CATALOGUE_TOP_SECTION,
+)
 from napari_epicycle.fusion_reconstruction.qc_pairing import (
     COLUMNS as _MATCH_COLUMNS,
 )
+from napari_epicycle.ui_shell._guides import guides_dir
+from napari_epicycle.ui_shell.theme import (
+    DIALOG_CAPTION_STYLE,
+    DIALOG_HAIRLINE_STYLE,
+    DIALOG_LABEL_STYLE,
+    DIALOG_MARGINS,
+    DIALOG_SPACING,
+    DIALOG_TITLE_STYLE,
+    PANEL_CARD_BG,
+    PANEL_CARD_BORDER,
+    PANEL_HELP_COLOR,
+    PANEL_HELP_STYLE,
+    PANEL_WARN_STYLE,
+    PANEL_ZERO_COLOR,
+    STEP4_ACCENT,
+    _DIALOG_BTN_CANCEL,
+    _qta_icon_or_none,
+    dialog_confirm_btn_style,
+    dialog_popup_style,
+    help_button,
+    make_dialog_group,
+    mark_dialog_wrap,
+    settings_dialog_style,
+)
+
+#: the help window's band before the title, when opened from Step 4
+CATALOGUE_CRUMB = "Step 4"
 
 # ---------------------------------------------------------------------------
-# Styling constants (match analysis_widget / existing dialog)
+# Look
 # ---------------------------------------------------------------------------
 
-_BG = "#2b2b2b"
-_BG_CONTENT = "#1e1e2e"
-_TEXT = "#e0e0e0"
-_TEXT_DIM = "#999999"
-_TEXT_DIMMER = "#777777"
-_ACCENT = "#6abf69"
-_ACCENT_BG = "rgba(106,191,105,0.25)"
-_ACCENT_BORDER = "rgba(106,191,105,0.40)"
-_CANCEL_BG = "rgba(255,255,255,0.05)"
-_CANCEL_BORDER = "rgba(255,255,255,0.10)"
-_HEADER_BG = "#333348"
-_GROUP_BG = "rgba(255,255,255,0.03)"
-_GROUP_HOVER = "rgba(255,255,255,0.06)"
-_SEPARATOR = "rgba(255,255,255,0.08)"
-_WARNING = "#ff9800"
-_INFO = "#80deea"
+#: the object names of the scrolling form and of a group's header row (each
+#: takes its own scoped rule, so no rule reaches anything else)
+_SCROLL_OBJECT = "extractFeaturesScroll"
+_GROUP_HEADER_OBJECT = "extractFeatureGroupHeader"
+
+#: a group's disclosure chevron and the dot before its "in PCA" count
+#: (qtawesome names; no glyph is drawn in any words)
+_ICON_COLLAPSED = "mdi6.chevron-right"
+_ICON_EXPANDED = "mdi6.chevron-down"
+_ICON_IN_PCA = "mdi6.circle"
+_ICON_NONE_IN_PCA = "mdi6.circle-outline"
+_CHEVRON_SIZE = 14
+_DOT_SIZE = 8
+
+#: a group's header: a faint card that brightens under the mouse
+_GROUP_HEADER_STYLE = (
+    f"QWidget#{_GROUP_HEADER_OBJECT} {{"
+    f"  background: {PANEL_CARD_BG};"
+    f"  border: 1px solid {PANEL_CARD_BORDER};"
+    "  border-radius: 3px;"
+    "}"
+    f"QWidget#{_GROUP_HEADER_OBJECT}:hover {{"
+    f"  background: {PANEL_CARD_BORDER};"
+    "}"
+)
+_GROUP_NAME_STYLE = DIALOG_LABEL_STYLE + " font-size: 12px; font-weight: bold;"
+_GROUP_NAME_DIM_STYLE = _GROUP_NAME_STYLE + f" color: {PANEL_ZERO_COLOR};"
+_COUNT_ON_STYLE = (
+    f"color: {STEP4_ACCENT}; font-size: 11px; background: transparent;")
+_COUNT_OFF_STYLE = (
+    f"color: {PANEL_ZERO_COLOR}; font-size: 11px; background: transparent;")
+#: a feature's tick: its words bright when it is in the PCA, grey when not
+_FEATURE_ON_STYLE = "QCheckBox { font-size: 11px; }"
+_FEATURE_OFF_STYLE = (
+    f"QCheckBox {{ color: {PANEL_HELP_COLOR}; font-size: 11px; }}")
+#: the "N features selected for PCA" line
+_SELECTION_STYLE = (
+    f"color: {STEP4_ACCENT}; font-size: 11px; font-weight: bold;"
+    " background: transparent;")
+
+# The room a window's frame takes outside the dialog on Windows (a 31 px
+# title bar, an 8 px bottom border): the dialog's own height plus this
+# must fit the screen's free height.
+_FRAME_ROOM = 40
+# Never shorter than this: the title, a few rows of the form and the buttons.
+_MIN_HEIGHT = 320
+_MIN_WIDTH = 480
+
+
+def _icon_pixmap(name: str, color: str, size: int):
+    """A qtawesome icon as a pixmap, or None when qtawesome is missing."""
+    icon = _qta_icon_or_none(name, color)
+    return None if icon is None else icon.pixmap(QSize(size, size))
 
 
 #: left out of the "Standard" PCA preset: position and raw orientation
@@ -85,6 +163,8 @@ class _FeatureGroupWidget(QWidget):
     """A single collapsible feature group with per-feature PCA checkboxes."""
 
     selection_changed = Signal()
+    #: the group opened or closed (the window may grow to show it)
+    toggled = Signal()
 
     def __init__(
         self,
@@ -95,6 +175,7 @@ class _FeatureGroupWidget(QWidget):
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
+        mark_dialog_wrap(self)
         self._category = category
         self._features = features
         self._expanded = False
@@ -106,32 +187,32 @@ class _FeatureGroupWidget(QWidget):
 
         # --- Header row (clickable) ---
         self._header = QWidget(self)
+        self._header.setObjectName(_GROUP_HEADER_OBJECT)
+        self._header.setAttribute(Qt.WA_StyledBackground, True)
         self._header.setCursor(Qt.PointingHandCursor)
-        self._header.setStyleSheet(
-            f"QWidget {{ background: {_GROUP_BG}; border-radius: 3px; }}"
-            f"QWidget:hover {{ background: {_GROUP_HOVER}; }}"
-        )
+        self._header.setStyleSheet(_GROUP_HEADER_STYLE)
         header_lay = QHBoxLayout(self._header)
-        header_lay.setContentsMargins(8, 5, 8, 5)
+        header_lay.setContentsMargins(6, 4, 8, 4)
         header_lay.setSpacing(6)
 
-        self._arrow = QLabel("\u25b8", self._header)  # ▸
-        self._arrow.setFixedWidth(12)
-        self._arrow.setStyleSheet(f"color: {_TEXT_DIM}; font-size: 11px;")
+        self._arrow = QLabel(self._header)
+        self._arrow.setFixedWidth(_CHEVRON_SIZE)
+        self._arrow.setStyleSheet("background: transparent;")
         header_lay.addWidget(self._arrow)
 
         self._name_label = QLabel(
             f"{category} ({len(features)})", self._header
         )
-        self._name_label.setStyleSheet(
-            f"color: {_TEXT}; font-size: 12px; font-weight: bold;"
-        )
+        self._name_label.setStyleSheet(_GROUP_NAME_STYLE)
         header_lay.addWidget(self._name_label)
 
         header_lay.addStretch()
 
+        self._pca_dot = QLabel(self._header)
+        self._pca_dot.setFixedWidth(_DOT_SIZE)
+        self._pca_dot.setStyleSheet("background: transparent;")
+        header_lay.addWidget(self._pca_dot)
         self._pca_label = QLabel(self._header)
-        self._pca_label.setStyleSheet(f"font-size: 11px;")
         header_lay.addWidget(self._pca_label)
 
         # Click handler on whole header
@@ -140,7 +221,7 @@ class _FeatureGroupWidget(QWidget):
         layout.addWidget(self._header)
 
         # --- Feature list (hidden by default) ---
-        self._feature_container = QWidget(self)
+        self._feature_container = mark_dialog_wrap(QWidget(self))
         self._feature_container.setVisible(False)
         feat_lay = QVBoxLayout(self._feature_container)
         feat_lay.setContentsMargins(28, 2, 8, 4)
@@ -158,6 +239,7 @@ class _FeatureGroupWidget(QWidget):
             self._checkboxes[feat] = cb
 
         layout.addWidget(self._feature_container)
+        self._show_arrow()
         self._update_pca_label()
 
     # --- Public API ---
@@ -175,6 +257,13 @@ class _FeatureGroupWidget(QWidget):
             cb.blockSignals(False)
         self._update_pca_label()
 
+    def set_dimmed(self, dimmed: bool):
+        """Grey the group out (and back): its ticks and its header."""
+        self.setEnabled(not dimmed)
+        self._name_label.setStyleSheet(
+            _GROUP_NAME_DIM_STYLE if dimmed else _GROUP_NAME_STYLE)
+        self._update_pca_label()
+
     @property
     def category(self) -> str:
         return self._category
@@ -184,29 +273,42 @@ class _FeatureGroupWidget(QWidget):
     def _toggle_expand(self, event=None):
         self._expanded = not self._expanded
         self._feature_container.setVisible(self._expanded)
-        self._arrow.setText("\u25be" if self._expanded else "\u25b8")  # ▾ / ▸
+        self._show_arrow()
+        self.toggled.emit()
+
+    def _show_arrow(self):
+        pixmap = _icon_pixmap(
+            _ICON_EXPANDED if self._expanded else _ICON_COLLAPSED,
+            PANEL_HELP_COLOR, _CHEVRON_SIZE)
+        if pixmap is None:
+            self._arrow.clear()
+        else:
+            self._arrow.setPixmap(pixmap)
 
     def _on_checkbox_changed(self):
         sender = self.sender()
         if sender:
-            feat = sender.text()
             sender.setStyleSheet(self._checkbox_style(sender.isChecked()))
         self._update_pca_label()
         self.selection_changed.emit()
 
     def _update_pca_label(self):
         n_checked = sum(1 for cb in self._checkboxes.values() if cb.isChecked())
-        if n_checked > 0:
-            self._pca_label.setText(f"\u25cf {n_checked} in PCA")
-            self._pca_label.setStyleSheet(f"color: {_ACCENT}; font-size: 11px;")
+        on = n_checked > 0 and self.isEnabled()
+        self._pca_label.setText(f"{n_checked} in PCA")
+        self._pca_label.setStyleSheet(
+            _COUNT_ON_STYLE if on else _COUNT_OFF_STYLE)
+        pixmap = _icon_pixmap(
+            _ICON_IN_PCA if n_checked > 0 else _ICON_NONE_IN_PCA,
+            STEP4_ACCENT if on else PANEL_ZERO_COLOR, _DOT_SIZE)
+        if pixmap is None:
+            self._pca_dot.clear()
         else:
-            self._pca_label.setText(f"\u25cb 0 in PCA")
-            self._pca_label.setStyleSheet(f"color: {_TEXT_DIMMER}; font-size: 11px;")
+            self._pca_dot.setPixmap(pixmap)
 
     @staticmethod
     def _checkbox_style(checked: bool) -> str:
-        color = _TEXT if checked else _TEXT_DIM
-        return f"QCheckBox {{ color: {color}; font-size: 11px; }}"
+        return _FEATURE_ON_STYLE if checked else _FEATURE_OFF_STYLE
 
 
 # ---------------------------------------------------------------------------
@@ -253,109 +355,114 @@ class ExtractFeaturesDialog(QDialog):
         self._base_preset_name: str | None = None
 
         self.setWindowTitle("Extract Features")
-        self.setMinimumWidth(480)
-        self.setMaximumHeight(int(self.screen().geometry().height() * 0.7))
-        self.setStyleSheet(
-            f"QDialog {{ background: {_BG}; "
-            f"border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; }}"
-            f"QLabel {{ color: {_TEXT}; font-size: 12px; }}"
+        # the settings-dialog family in Step 4's green: the ground, the
+        # labels, the group rule, the root input style and the green ticks,
+        # a painted dropdown list, and the form's own transparent scroll area
+        self._dialog_style = (
+            settings_dialog_style(STEP4_ACCENT)
+            + dialog_popup_style(STEP4_ACCENT)
+            + f"QScrollArea#{_SCROLL_OBJECT} {{ background: transparent; }}"
         )
+        self.setStyleSheet(self._dialog_style)
+        self.setMinimumWidth(_MIN_WIDTH)
+        self.setMinimumHeight(_MIN_HEIGHT)
+        self.setSizeGripEnabled(True)
 
-        main_lay = QVBoxLayout(self)
-        main_lay.setContentsMargins(20, 16, 20, 16)
-        main_lay.setSpacing(10)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(*DIALOG_MARGINS)
+        root.setSpacing(DIALOG_SPACING)
 
-        # --- Title ---
+        # --- Title (fixed above the form) ---
         total_features = sum(len(f) for f in feature_manifest.values())
         n_groups = len(feature_manifest)
 
-        title = QLabel("Extract Features")
-        title.setStyleSheet(
-            f"font-weight: bold; font-size: 14px; color: #eeeeee;"
-        )
-        main_lay.addWidget(title)
+        title = QLabel("Extract Features", self)
+        title.setStyleSheet(DIALOG_TITLE_STYLE)
+        self._title_label = title
+        # the title, and at its end the feature catalogue's `?` (the Step 3
+        # guide, opened in Step 4's colour on its top)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(8)
+        title_row.addWidget(title)
+        title_row.addStretch(1)
+        self.catalogue_help_btn = help_button(
+            self, str(guides_dir() / QC_CATALOGUE_GUIDE), QC_CATALOGUE_TITLE,
+            accent=STEP4_ACCENT, tooltip=QC_CATALOGUE_TIP,
+            section=QC_CATALOGUE_TOP_SECTION, crumb=CATALOGUE_CRUMB)
+        title_row.addWidget(self.catalogue_help_btn)
+        root.addLayout(title_row)
+
+        # --- The form: it scrolls as one between the title and the
+        # buttons, so a short screen never cuts the buttons off or squeezes
+        # the feature list ---
+        self._scroll = QScrollArea(self)
+        self._scroll.setObjectName(_SCROLL_OBJECT)
+        self._scroll.setFocusPolicy(Qt.NoFocus)   # Tab goes field to field
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._body = mark_dialog_wrap(QWidget(self._scroll))
+        body = QVBoxLayout(self._body)
+        body.setContentsMargins(0, 0, 4, 0)
+        body.setSpacing(DIALOG_SPACING)
+        self._scroll.setWidget(self._body)
+        root.addWidget(self._scroll, 1)
+        form = self._body
 
         desc = QLabel(
             f"Computing {total_features} features across {n_groups} groups "
             f"for {n_labels} labels.\n"
             f"All features will be extracted. Select which to include in "
-            f"the initial PCA."
+            f"the initial PCA.",
+            form,
         )
         desc.setWordWrap(True)
-        desc.setStyleSheet(f"color: #cccccc; font-size: 11px;")
-        main_lay.addWidget(desc)
+        body.addWidget(desc)
 
         # --- PCA Preset Dropdown ---
         preset_row = QHBoxLayout()
         preset_row.setSpacing(8)
-        preset_label = QLabel("PCA Preset:")
-        preset_label.setStyleSheet(
-            f"color: {_TEXT}; font-size: 12px; font-weight: bold;"
-        )
+        preset_label = QLabel("PCA Preset:", form)
+        preset_label.setStyleSheet(DIALOG_LABEL_STYLE + " font-weight: bold;")
         preset_row.addWidget(preset_label)
 
-        self._preset_combo = QComboBox(self)
+        self._preset_combo = QComboBox(form)
         for name, info in self._pca_presets.items():
             n_feat = (
                 len(info["features"]) if info["features"] else
                 ("all" if info["features"] is None else "0")
             )
             self._preset_combo.addItem(f"{name} ({n_feat} features)", name)
-        self._preset_combo.setStyleSheet(
-            f"QComboBox {{ background: {_BG_CONTENT}; color: {_TEXT}; "
-            f"border: 1px solid rgba(255,255,255,0.12); border-radius: 3px; "
-            f"padding: 4px 8px; font-size: 11px; }}"
-            f"QComboBox::drop-down {{ border: none; }}"
-            f"QComboBox QAbstractItemView {{ background: {_BG}; color: {_TEXT}; "
-            f"selection-background-color: {_HEADER_BG}; font-size: 11px; }}"
-        )
         self._preset_combo.currentIndexChanged.connect(self._on_preset_changed)
         preset_row.addWidget(self._preset_combo, 1)
-        main_lay.addLayout(preset_row)
+        body.addLayout(preset_row)
 
         # Preset description
-        self._preset_desc = QLabel()
+        self._preset_desc = QLabel(form)
         self._preset_desc.setWordWrap(True)
-        self._preset_desc.setStyleSheet(
-            f"color: {_TEXT_DIM}; font-size: 10px; font-style: italic;"
-        )
-        main_lay.addWidget(self._preset_desc)
+        self._preset_desc.setStyleSheet(PANEL_HELP_STYLE)
+        body.addWidget(self._preset_desc)
 
         # --- Selection counter ---
-        self._selection_label = QLabel()
-        self._selection_label.setStyleSheet(
-            f"color: {_ACCENT}; font-size: 11px; font-weight: bold;"
-        )
-        main_lay.addWidget(self._selection_label)
+        self._selection_label = QLabel(form)
+        self._selection_label.setStyleSheet(_SELECTION_STYLE)
+        body.addWidget(self._selection_label)
 
-        # --- Scrollable feature groups ---
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setStyleSheet(
-            f"QScrollArea {{ background: transparent; border: none; }}"
-            f"QScrollBar:vertical {{ background: {_BG}; width: 8px; "
-            f"border-radius: 4px; }}"
-            f"QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.12); "
-            f"min-height: 20px; border-radius: 4px; }}"
-            f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical "
-            f"{{ height: 0px; }}"
-        )
+        # --- The feature groups ---
+        groups_box = mark_dialog_wrap(QWidget(form))
+        groups_lay = QVBoxLayout(groups_box)
+        groups_lay.setContentsMargins(0, 0, 0, 0)
+        groups_lay.setSpacing(3)
+        self._groups_box = groups_box
 
-        scroll_content = QWidget()
-        scroll_lay = QVBoxLayout(scroll_content)
-        scroll_lay.setContentsMargins(0, 0, 0, 0)
-        scroll_lay.setSpacing(3)
-
-        # Build group widgets
         all_features_flat = set()
         channel_separator_added = False
 
         for cat, feats in feature_manifest.items():
             # Add separator before channel groups
             if cat.startswith("Channel:") and not channel_separator_added:
-                sep = self._make_separator("Intensity Channels")
-                scroll_lay.addWidget(sep)
+                sep = self._make_separator("Intensity Channels", groups_box)
+                groups_lay.addWidget(sep)
                 channel_separator_added = True
 
             all_features_flat.update(feats)
@@ -363,83 +470,89 @@ class ExtractFeaturesDialog(QDialog):
                 cat, feats,
                 pca_set=set(),  # will be set by preset
                 descriptions=self._descriptions,
-                parent=scroll_content,
+                parent=groups_box,
             )
             group_w.selection_changed.connect(self._on_selection_changed)
-            scroll_lay.addWidget(group_w)
+            group_w.toggled.connect(self._on_group_toggled)
+            groups_lay.addWidget(group_w)
             self._group_widgets[cat] = group_w
 
-        scroll_lay.addStretch()
-        scroll.setWidget(scroll_content)
-        main_lay.addWidget(scroll, 1)
+        body.addWidget(groups_box)
 
         self._all_features = all_features_flat
 
         # --- Options section ---
-        options_sep = self._make_separator("Options")
-        main_lay.addWidget(options_sep)
+        options = make_dialog_group("Options", form)
+        options_lay = QVBoxLayout(options)
+        options_lay.setContentsMargins(8, 6, 8, 6)
+        options_lay.setSpacing(6)
+        self._options_group = options
 
         self._skip_prob_cb = QCheckBox(
-            "Skip probability features (recommended after smoothing)"
+            "Skip probability features (recommended after smoothing)",
+            options,
         )
         self._skip_prob_cb.setChecked(was_smoothed)
-        self._skip_prob_cb.setStyleSheet(f"color: {_TEXT}; font-size: 11px;")
         self._skip_prob_cb.stateChanged.connect(self._on_skip_prob_changed)
-        main_lay.addWidget(self._skip_prob_cb)
+        options_lay.addWidget(self._skip_prob_cb)
 
         self._remove_border_cb = QCheckBox(
-            f"Remove border cells from final results"
+            "Remove border cells from final results", options,
         )
         self._remove_border_cb.setChecked(was_smoothed)
-        self._remove_border_cb.setStyleSheet(f"color: {_TEXT}; font-size: 11px;")
-        main_lay.addWidget(self._remove_border_cb)
+        options_lay.addWidget(self._remove_border_cb)
 
-        # Conditional notes
+        # Conditional notes: the smoothing one is a warning (amber block),
+        # the border-cells one a plain help line
+        self._smooth_note: Optional[QLabel] = None
+        self._border_note: Optional[QLabel] = None
         if was_smoothed:
             note = QLabel(
-                "Smooth detected \u2014 probability features are misaligned "
-                "with the smoothed volume and should be skipped."
+                "Smooth detected — probability features are misaligned "
+                "with the smoothed volume and should be skipped.",
+                options,
             )
             note.setWordWrap(True)
-            note.setStyleSheet(
-                f"color: {_WARNING}; font-size: 10px; font-style: italic;"
-            )
-            main_lay.addWidget(note)
+            note.setStyleSheet(PANEL_WARN_STYLE)
+            options_lay.addWidget(note)
+            self._smooth_note = note
 
         if has_saved_border_cells:
             border_note = QLabel(
                 "Border cells will be temporarily restored for neighbor "
-                "computation, then removed from the final DataFrame."
+                "computation, then removed from the final DataFrame.",
+                options,
             )
             border_note.setWordWrap(True)
-            border_note.setStyleSheet(
-                f"color: {_INFO}; font-size: 10px; font-style: italic;"
-            )
-            main_lay.addWidget(border_note)
+            border_note.setStyleSheet(PANEL_HELP_STYLE)
+            options_lay.addWidget(border_note)
+            self._border_note = border_note
 
-        # --- Buttons ---
-        btn_row = QDialogButtonBox()
-        cancel_btn = btn_row.addButton("Cancel", QDialogButtonBox.RejectRole)
-        cancel_btn.setStyleSheet(
-            f"QPushButton {{ background: {_CANCEL_BG}; "
-            f"border: 1px solid {_CANCEL_BORDER}; border-radius: 4px; "
-            f"color: #bbbbbb; padding: 6px 18px; min-width: 80px; }}"
-        )
-        extract_btn = btn_row.addButton(
-            "Extract Features", QDialogButtonBox.AcceptRole
-        )
-        extract_btn.setStyleSheet(
-            f"QPushButton {{ background: {_ACCENT_BG}; "
-            f"border: 1px solid {_ACCENT_BORDER}; border-radius: 4px; "
-            f"color: #eeeeee; font-weight: bold; padding: 6px 18px; "
-            f"min-width: 100px; }}"
-        )
-        btn_row.accepted.connect(self.accept)
-        btn_row.rejected.connect(self.reject)
-        main_lay.addWidget(btn_row)
+        body.addWidget(options)
+        body.addStretch(1)
+
+        # --- Buttons (fixed below the form): Cancel, then the green
+        # confirm, which Enter presses ---
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        self._cancel_btn = self._foot_button("Cancel", _DIALOG_BTN_CANCEL)
+        self._extract_btn = self._foot_button(
+            "Extract Features", dialog_confirm_btn_style(STEP4_ACCENT))
+        self._extract_btn.setDefault(True)
+        self._cancel_btn.clicked.connect(self.reject)
+        self._extract_btn.clicked.connect(self.accept)
+        btn_row.addWidget(self._cancel_btn)
+        btn_row.addWidget(self._extract_btn)
+        root.addLayout(btn_row)
 
         # --- Apply initial preset ---
         self._apply_preset_by_index(0)
+        # the tick starts ticked after a smoothing: grey its group at once
+        if self._skip_prob_cb.isChecked():
+            self._on_skip_prob_changed()
+
+        self._fitted = False
+        self._fit_to_screen()
 
     # -----------------------------------------------------------------
     # Public API
@@ -476,6 +589,17 @@ class ExtractFeaturesDialog(QDialog):
     # -----------------------------------------------------------------
     # Internals
     # -----------------------------------------------------------------
+
+    def _foot_button(self, text: str, style: str) -> QPushButton:
+        """A foot button held at its own size, so a narrow window never
+        squeezes it below its word (a style sheet ``min-width`` becomes the
+        button's explicit minimum, which a layout may otherwise honour over
+        the word's width)."""
+        btn = QPushButton(text, self)
+        btn.setStyleSheet(style)
+        btn.ensurePolished()
+        btn.setMinimumWidth(btn.sizeHint().width())
+        return btn
 
     def _on_preset_changed(self, index: int):
         self._apply_preset_by_index(index)
@@ -540,40 +664,130 @@ class ExtractFeaturesDialog(QDialog):
                 f"({n} features)"
             )
 
-    def _on_skip_prob_changed(self, state):
-        """Dim the Probability group when skip is checked."""
+    def _on_skip_prob_changed(self, _state=None):
+        """Dim the Probability group when skip is checked.  Reads the box,
+        not the signal's argument: PyQt6 emits ``stateChanged`` as a bare
+        int, which never equals the ``Qt.Checked`` enum."""
         prob_group = self._group_widgets.get("Probability")
         if prob_group:
-            prob_group.setEnabled(state != Qt.Checked)
-            prob_group.setStyleSheet(
-                f"color: {_TEXT_DIMMER};" if state == Qt.Checked else ""
-            )
+            prob_group.set_dimmed(self._skip_prob_cb.isChecked())
+
+    def _on_group_toggled(self):
+        """An opened group grows the window when the screen has the room."""
+        if self.isVisible():
+            self._body.layout().activate()
+            if self._fit_to_screen(keep_width=True, grow_only=True):
+                self._keep_on_screen()
 
     @staticmethod
-    def _make_separator(text: str) -> QWidget:
-        """Create a styled separator label with a line."""
-        container = QWidget()
+    def _make_separator(text: str, parent: QWidget = None) -> QWidget:
+        """A caption between two hairlines."""
+        container = mark_dialog_wrap(QWidget(parent))
         lay = QHBoxLayout(container)
         lay.setContentsMargins(0, 6, 0, 2)
         lay.setSpacing(8)
 
-        line_left = QFrame()
-        line_left.setFrameShape(QFrame.HLine)
-        line_left.setStyleSheet(f"color: {_SEPARATOR};")
-        line_left.setFixedHeight(1)
-        lay.addWidget(line_left, 1)
+        def _line():
+            line = QFrame(container)
+            line.setFrameShape(QFrame.NoFrame)
+            line.setStyleSheet(DIALOG_HAIRLINE_STYLE)
+            line.setFixedHeight(1)
+            return line
 
-        label = QLabel(text)
-        label.setStyleSheet(
-            f"color: {_TEXT_DIM}; font-size: 10px; font-weight: bold; "
-            f"letter-spacing: 1px;"
-        )
+        lay.addWidget(_line(), 1)
+        label = QLabel(text, container)
+        label.setStyleSheet(DIALOG_CAPTION_STYLE)
         lay.addWidget(label)
-
-        line_right = QFrame()
-        line_right.setFrameShape(QFrame.HLine)
-        line_right.setStyleSheet(f"color: {_SEPARATOR};")
-        line_right.setFixedHeight(1)
-        lay.addWidget(line_right, 1)
-
+        lay.addWidget(_line(), 1)
         return container
+
+    # -----------------------------------------------------------------
+    # The window's size: the whole form when it fits, else a scroll bar
+    # -----------------------------------------------------------------
+
+    def showEvent(self, event):
+        """Measure the form once it wears its final style (napari's sheet
+        and this one reach it at the first show), size the window to it and
+        keep the whole frame on the screen."""
+        super().showEvent(event)
+        if not self._fitted:
+            self._fitted = True
+            self._fit_to_screen()
+            self._keep_on_screen()
+            # once more after the first paint: a window that opens on a
+            # screen of another scale measures its words again there
+            QTimer.singleShot(0, self._refit_after_show)
+
+    def _refit_after_show(self):
+        try:
+            if self.isVisible() and self._fit_to_screen(
+                    keep_width=True, grow_only=True):
+                self._keep_on_screen()
+        except RuntimeError:     # closed before the timer fired
+            pass
+
+    def _available_rect(self) -> QRect:
+        """The free area of the screen the dialog opens on."""
+        try:
+            screen = self.screen()
+            if screen is None and self.parentWidget() is not None:
+                screen = self.parentWidget().screen()
+            if screen is not None:
+                return screen.availableGeometry()
+        except Exception:
+            pass
+        return QRect(0, 0, 1280, 800)
+
+    def _keep_on_screen(self):
+        """Move the window up (never above the screen's top) when its frame
+        would run off the bottom of the screen."""
+        avail = self._available_rect()
+        bottom = self.y() + self.height() + _FRAME_ROOM
+        if bottom > avail.y() + avail.height():
+            self.move(self.x(), max(
+                avail.y(), avail.y() + avail.height()
+                - self.height() - _FRAME_ROOM))
+
+    def _wanted_height(self, width: int) -> int:
+        """The height that shows the whole form with no scroll bar, for a
+        window *width* px wide (the wrapped lines need fewer rows on a
+        wider window, so the form is measured at the width it gets)."""
+        root = self.layout()
+        margins = root.contentsMargins()
+        body_lay = self._body.layout()
+        body_w = (width - margins.left() - margins.right()
+                  - self._scroll.verticalScrollBar().sizeHint().width())
+        if body_lay.hasHeightForWidth():
+            body_h = body_lay.totalHeightForWidth(body_w)
+        else:
+            body_h = self._body.sizeHint().height()
+        chrome = root.sizeHint().height() - self._scroll.sizeHint().height()
+        return chrome + body_h + 2
+
+    def _height_cap(self) -> int:
+        """The tallest the window may be: the screen's free height less the
+        frame Windows draws around it."""
+        return max(_MIN_HEIGHT, self._available_rect().height() - _FRAME_ROOM)
+
+    def _fit_to_screen(self, keep_width: bool = False,
+                       grow_only: bool = False) -> bool:
+        """Show the whole form if the screen has the room, else be as tall
+        as the screen allows with the form scrolling between the title and
+        the buttons.  *keep_width* keeps the width the user gave the window;
+        *grow_only* never makes it shorter.  Returns True when it grew."""
+        # measure the form as it will be drawn: every widget polished (its
+        # final font and padding) and every pending re-layout done
+        for widget in [self, *self.findChildren(QWidget)]:
+            widget.ensurePolished()
+        QCoreApplication.sendPostedEvents(self, QEvent.Type.LayoutRequest)
+        self.layout().activate()
+        if keep_width:
+            width = self.width()
+        else:
+            width = max(self.minimumWidth(), self.sizeHint().width())
+        want = min(self._wanted_height(width), self._height_cap())
+        grew = want > self.height()
+        if (grow_only and not grew) or (keep_width and want == self.height()):
+            return False
+        self.resize(width, want)
+        return grew

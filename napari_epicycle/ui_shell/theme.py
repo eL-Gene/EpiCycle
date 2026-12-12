@@ -3,6 +3,7 @@
 Provides a consistent visual language across all step widgets.
 """
 
+import re
 from pathlib import Path as _Path
 
 from qtpy.QtCore import QSize, Qt
@@ -21,8 +22,9 @@ MONO_LABEL_STYLE = f"color: #aaaaaa; font-size: 11px; {MONO_FONT}"
 # ── Accordion widget (replaces QToolBox — immune to napari's global theme) ──
 
 
-def _qta_icon_or_none(icon_name: str, color: str):
-    """Return a qtawesome QIcon, or None if unavailable.
+def _qta_icon_or_none(icon_name: str, color: str, color_disabled=None):
+    """Return a qtawesome QIcon, or None if unavailable.  *color_disabled*
+    (optional) is the icon's colour on a disabled control.
 
     None with no QApplication: qtawesome builds its icon-font set once, on
     the first icon asked for, and a set built with no application holds no
@@ -32,6 +34,9 @@ def _qta_icon_or_none(icon_name: str, color: str):
         return None
     try:
         import qtawesome as qta
+        if color_disabled is not None:
+            return qta.icon(icon_name, color=color,
+                            color_disabled=color_disabled)
         return qta.icon(icon_name, color=color)
     except Exception:
         return None
@@ -551,10 +556,13 @@ QDialog {
     border-radius: 6px;
 }
 /* For inert wrapper QWidgets (radio button containers, stacked
-   page widgets) that pick up Qt's default gray, call
-   ``wrapper.setStyleSheet("background: transparent;")`` directly
-   in the dialog code at construction time.  Per-widget direct
-   styling is more discoverable than a global property selector. */
+   page widgets) that pick up Qt's default gray, give the wrapper an
+   object name and scope the rule to it at construction time:
+   ``w.setObjectName("rowWrap")`` then
+   ``w.setStyleSheet("#rowWrap { background: transparent; }")``.
+   Never a bare ``background: transparent;``: a rule without a
+   selector reaches every child, a combo box's popup list included,
+   and makes the open list see-through. */
 QGroupBox {
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 4px;
@@ -1490,7 +1498,7 @@ def make_pair_card(
         ``(card_widget, checkbox)`` — caller connects ``checkbox.toggled``
         to its selection-tracking dict.
     """
-    from qtpy.QtWidgets import QCheckBox, QHBoxLayout, QVBoxLayout
+    from qtpy.QtWidgets import QCheckBox, QHBoxLayout, QSizePolicy, QVBoxLayout
     from qtpy.QtCore import Qt
     from qtpy.QtGui import QIcon, QPixmap
 
@@ -1579,12 +1587,17 @@ def make_pair_card(
         "color: #eeeeee; font-size: 11px; font-weight: bold;"
         " background: transparent; border: none;"
     )
+    # A long pair name must not widen the card past the list: the title and
+    # the meta line give up width (cut at the card's edge; the card's tooltip
+    # names the files) so the status badge stays in view.
+    title_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
     text_col.addWidget(title_label)
     meta_label = QLabel(meta, parent=card)
     meta_label.setStyleSheet(
         "color: #999999; font-size: 10px;"
         " background: transparent; border: none;"
     )
+    meta_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
     text_col.addWidget(meta_label)
     root.addLayout(text_col, 1)
 
@@ -1817,20 +1830,76 @@ QLabel {
 }
 """
 
-_DIALOG_BTN_CONFIRM = """
-QPushButton {
-    background-color: rgba(212, 168, 67, 0.25);
-    border: 1px solid rgba(212, 168, 67, 0.40);
+#: a confirm button of the dialog family while it is greyed: the
+#: ``_DIALOG_BTN_*`` shape, dimmed (Qt shows no tooltip on a disabled
+#: button, so its reason is written on screen beside it).  Part of both
+#: confirm styles below, so a disabled Create Run / OK never reads as live.
+DIALOG_BTN_DISABLED = (
+    "QPushButton:disabled { background-color: rgba(255, 255, 255, 0.03);"
+    " border: 1px solid rgba(255, 255, 255, 0.06); color: #777777; }"
+)
+
+#: the accents a family dialog takes by name (any ``#rrggbb`` works too):
+#: Step 1's blue, Steps 2 and 3's amber, Step 4's green, and the red of a
+#: destructive confirm
+DIALOG_ACCENT_NAMES = {
+    "amber": "#d4a843",
+    "green": "#6abf69",
+    "blue": "#5ba4cf",
+    "red": "#c62828",
+}
+
+
+def dialog_accent(accent: str) -> str:
+    """The ``#rrggbb`` of a family dialog's *accent*: a name of
+    ``DIALOG_ACCENT_NAMES`` or a hex colour.  Raises ``ValueError`` on
+    anything else, so a typo never turns a window silently amber."""
+    if not isinstance(accent, str):
+        raise ValueError(f"dialog accent must be a string, got {accent!r}")
+    key = accent.strip().lower()
+    if key in DIALOG_ACCENT_NAMES:
+        return DIALOG_ACCENT_NAMES[key]
+    if re.fullmatch(r"#[0-9a-f]{6}", key):
+        return key
+    raise ValueError(
+        f"unknown dialog accent {accent!r}: use one of "
+        f"{sorted(DIALOG_ACCENT_NAMES)} or a #rrggbb colour")
+
+
+def dialog_confirm_btn_style(accent: str = "amber") -> str:
+    """The confirm button of the dialog family in *accent* (a name of
+    ``DIALOG_ACCENT_NAMES`` or a ``#rrggbb``): a translucent fill and border
+    in the accent, bold light words, the family's 6 / 18 px padding and
+    80 px floor, and the dimmed disabled look.
+
+    The name ``"red"`` is the destructive confirm (``destructive_btn_style``
+    with the family's padding), the look ``themed_confirm(accent="red")``
+    has always had; a red given as a hex is drawn like any other accent.
+    The amber, green and red strings are byte-identical to the per-colour
+    constants they replaced (pinned by a test)."""
+    if isinstance(accent, str) and accent.strip().lower() == "red":
+        return destructive_btn_style("#c62828") + """
+QPushButton { padding: 6px 18px; min-width: 80px; }
+"""
+    hx = dialog_accent(accent)
+    r, g, b = int(hx[1:3], 16), int(hx[3:5], 16), int(hx[5:7], 16)
+    return f"""
+QPushButton {{
+    background-color: rgba({r}, {g}, {b}, 0.25);
+    border: 1px solid rgba({r}, {g}, {b}, 0.40);
     border-radius: 4px;
     color: #eeeeee;
     font-weight: bold;
     padding: 6px 18px;
     min-width: 80px;
-}
-QPushButton:hover {
-    background-color: rgba(212, 168, 67, 0.35);
-}
-"""
+}}
+QPushButton:hover {{
+    background-color: rgba({r}, {g}, {b}, 0.35);
+}}
+""" + DIALOG_BTN_DISABLED
+
+
+_DIALOG_BTN_CONFIRM = dialog_confirm_btn_style("amber")
 
 _DIALOG_BTN_CANCEL = """
 QPushButton {
@@ -1847,20 +1916,357 @@ QPushButton:hover {
 """
 
 
-_DIALOG_BTN_CONFIRM_GREEN = """
-QPushButton {
-    background-color: rgba(106, 191, 105, 0.25);
-    border: 1px solid rgba(106, 191, 105, 0.40);
-    border-radius: 4px;
-    color: #eeeeee;
-    font-weight: bold;
-    padding: 6px 18px;
-    min-width: 80px;
-}
-QPushButton:hover {
-    background-color: rgba(106, 191, 105, 0.35);
-}
-"""
+_DIALOG_BTN_CONFIRM_GREEN = dialog_confirm_btn_style("green")
+
+
+# ── The settings dialogs (Step 3's QC Extraction & Settings and Configure
+# per-orientation extraction) ──
+#
+# The Step 4 Export window is the reference: the ``_DIALOG_STYLE`` ground, a
+# 13 px title, 20 / 14 / 20 / 16 margins and 8 px between blocks, the root
+# ``INPUT_STYLE`` fields, the ``PANEL_*`` ticks and help lines, the
+# ``_DIALOG_BTN_*`` pair at the foot and ``SECONDARY_BTN_STYLE`` for the
+# small buttons in the body.
+#
+# Their group boxes share ONE rule.  napari paints every ``QGroupBox`` (and
+# its ``::title``) with its blue-grey panel colour, so a box on the dialog's
+# #2b2b2b ground reads as a different window and its title as a dark patch;
+# and a stylesheet ``font-weight`` on a group box reaches every child, so
+# every help line inside one turned bold.  The rule: the box takes the
+# dialog's ground (transparent) and a hairline border; the title is the
+# dialog family's amber caption on no patch of its own; everything inside
+# is back to normal weight (a child that sets its own weight keeps it).
+#
+# A ``::title`` ignores ``font-weight`` (measured: Qt draws the title in the
+# box's own font), so the box carries the bold and the children take it
+# off.  Scoped to an object name so no other group box in the plugin moves.
+
+DIALOG_TITLE_STYLE = "font-weight: bold; font-size: 13px; color: #eeeeee;"
+#: the ground every settings dialog is painted with (``_DIALOG_STYLE``); a
+#: group title is drawn on it to cut the box's hairline behind the words
+DIALOG_GROUND = "#2b2b2b"
+DIALOG_MARGINS = (20, 14, 20, 16)
+DIALOG_SPACING = 8
+
+DIALOG_GROUP_OBJECT = "epiDialogGroup"
+#: an inert wrapper inside a dialog (a row widget, a list page): napari's
+#: ``QWidget`` rule would paint it blue-grey on the dialog's ground
+DIALOG_WRAP_OBJECT = "epiDialogWrap"
+
+#: the dialog look's default accent: Step 3's amber.  Every step uses the
+#: same look in its own accent (Step 1 teal, Step 4 green).
+AMBER = PANEL_GOLD
+
+
+#: where a group's rows start: its 1 px border, its 6 px padding and the
+#: 8 px left margin its layout keeps
+DIALOG_GROUP_CONTENT_X = 1 + 6 + 8
+#: the title's side padding (the knock-out either side of the words)
+DIALOG_GROUP_TITLE_PAD = 6
+
+
+def dialog_group_style(accent: str = AMBER) -> str:
+    """The shared group-box rule, its title in *accent*.
+
+    The title sits across the top hairline, painted on the dialog's ground
+    so the line stops either side of the words; the box's top margin puts
+    the line at the middle of the 11 px words' capitals (measured: the
+    title box is 15 px tall, the capitals span 4-12 px of it, so 8 px; the
+    11 px a "half the line height + 4" rule gives lands on the baseline);
+    the words start where the box's rows start."""
+    return (
+        f"QGroupBox#{DIALOG_GROUP_OBJECT} {{"
+        "  background: transparent;"
+        "  border: 1px solid rgba(255, 255, 255, 0.10);"
+        "  border-radius: 4px;"
+        "  margin-top: 8px;"
+        "  padding: 10px 6px 6px 6px;"
+        "  font-size: 11px; font-weight: bold;"
+        "  color: #dddddd;"
+        "}"
+        f"QGroupBox#{DIALOG_GROUP_OBJECT}::title {{"
+        "  subcontrol-origin: margin; subcontrol-position: top left;"
+        f"  left: {DIALOG_GROUP_CONTENT_X - DIALOG_GROUP_TITLE_PAD}px;"
+        f"  padding: 0 {DIALOG_GROUP_TITLE_PAD}px;"
+        f"  background: {DIALOG_GROUND};"
+        f"  color: {accent};"
+        "}"
+        f"QGroupBox#{DIALOG_GROUP_OBJECT} * {{ font-weight: normal; }}"
+        f"QWidget#{DIALOG_WRAP_OBJECT} {{ background: transparent; }}"
+    )
+
+
+#: the rule in Step 3's amber
+DIALOG_GROUP_STYLE = dialog_group_style(AMBER)
+
+
+def dialog_checkbox_style(accent: str = AMBER) -> str:
+    """``PANEL_CHECKBOX_STYLE`` with the ticked box in *accent* (the same
+    11 px box and dark tick; a disabled ticked box in the dimmed accent)."""
+    return (
+        PANEL_CHECKBOX_STYLE
+        .replace(PANEL_GOLD, accent)
+        .replace("rgba(212, 168, 67, 0.55)", _rgba(accent, 0.55))
+    )
+
+
+def dialog_focus_style(accent: str = AMBER) -> str:
+    """The focus ring of a settings dialog's fields, in *accent*."""
+    return (
+        "QLineEdit:focus, QComboBox:focus, QSpinBox:focus,"
+        " QDoubleSpinBox:focus {"
+        f"  border: 1px solid {_rgba(accent, 0.55)};"
+        "}"
+    )
+
+
+#: a small UPPERCASE sub-heading inside a group (the house card caption;
+#: the case is drawn, the text keeps its own case)
+DIALOG_CAPTION_STYLE = (
+    PANEL_CARD_HEADER_STYLE + " text-transform: uppercase;"
+    " padding-top: 4px; padding-bottom: 2px;"
+)
+
+#: a hairline between two blocks inside a group, in the tone of the
+#: group's own border
+DIALOG_HAIRLINE_STYLE = (
+    "background-color: rgba(255, 255, 255, 0.10); border: none;"
+)
+
+#: one form-row label in a settings dialog
+DIALOG_LABEL_STYLE = "color: #dddddd; font-size: 11px; background: transparent;"
+
+#: a multi-line text field in a settings dialog: ``INPUT_STYLE``'s look
+#: (``INPUT_STYLE`` names the one-line fields only)
+DIALOG_TEXT_EDIT_STYLE = (
+    "QTextEdit {"
+    "  background-color: rgba(255, 255, 255, 0.04);"
+    "  border: 1px solid rgba(255, 255, 255, 0.10);"
+    "  border-radius: 3px;"
+    "  padding: 2px 4px;"
+    "  color: #dddddd;"
+    "  font-size: 11px;"
+    "}"
+    "QTextEdit:focus {"
+    "  border: 1px solid rgba(255, 255, 255, 0.25);"
+    "  background-color: rgba(255, 255, 255, 0.06);"
+    "}"
+)
+
+#: a file or folder path shown in a dialog (the New Run window's folder
+#: preview and picked model file, the Model details window's paths): the
+#: ice-blue monospace the owner chose to keep (2026-12-02), not the
+#: family's grey readout
+DIALOG_PATH_COLOR = "#aaccee"
+DIALOG_PATH_STYLE = (
+    f"color: {DIALOG_PATH_COLOR}; font-family: 'Courier New', monospace; "
+    "font-size: 11px;"
+)
+#: the same at 10 px (the picked file's name beside its Browse... button)
+DIALOG_PATH_SMALL_STYLE = (
+    f"color: {DIALOG_PATH_COLOR}; font-size: 10px; "
+    "font-family: 'Courier New', monospace;"
+)
+
+#: the icons inside a settings dialog (beside a choice's words, on a small
+#: button): the grey of a secondary button's words; dimmed when disabled
+DIALOG_ICON_COLOR = "#cccccc"
+DIALOG_ICON_DISABLED_COLOR = PANEL_ZERO_COLOR
+
+
+def dialog_popup_style(accent: str = AMBER) -> str:
+    """The open list of a settings dialog's dropdowns: painted on the
+    dialog's ground (never see-through), the hovered row in *accent*."""
+    return (
+        "QComboBox QAbstractItemView {"
+        f"  background-color: {DIALOG_GROUND};"
+        "  color: #dddddd;"
+        "  border: 1px solid rgba(255, 255, 255, 0.18);"
+        f"  selection-background-color: {_rgba(accent, 0.35)};"
+        "  selection-color: #eeeeee;"
+        "  outline: 0;"
+        "}"
+    )
+
+
+def settings_dialog_style(accent: str = AMBER) -> str:
+    """The whole sheet of a settings dialog in its step's *accent*: the
+    ground, the labels, the group rule (accent title), the root input style
+    with an accent focus ring, and the accent ticks."""
+    return (
+        _DIALOG_STYLE
+        + f"QLabel {{ {DIALOG_LABEL_STYLE} }}"
+        + dialog_group_style(accent)
+        + INPUT_STYLE
+        + dialog_focus_style(accent)
+        + dialog_checkbox_style(accent)
+    )
+
+
+def make_dialog_group(title: str, parent: QWidget = None):
+    """A ``QGroupBox`` under the shared settings-dialog rule."""
+    from qtpy.QtWidgets import QGroupBox
+
+    group = QGroupBox(title, parent)
+    group.setObjectName(DIALOG_GROUP_OBJECT)
+    return group
+
+
+def mark_dialog_wrap(widget: QWidget) -> QWidget:
+    """Name an inert wrapper so the dialog's ground shows through it."""
+    widget.setObjectName(DIALOG_WRAP_OBJECT)
+    return widget
+
+
+def dialog_text_area_style(accent: str = AMBER) -> str:
+    """A multi-line field (``QPlainTextEdit``) of a settings dialog in the
+    root ``INPUT_STYLE`` look -- its ground, hairline, radius and type --
+    with the focus ring in *accent*.  ``INPUT_STYLE`` names the one-line
+    fields only, so a notes box needs this rule."""
+    return (
+        "QPlainTextEdit {"
+        "  background-color: rgba(255, 255, 255, 0.04);"
+        "  border: 1px solid rgba(255, 255, 255, 0.10);"
+        "  border-radius: 3px;"
+        "  padding: 3px 4px;"
+        "  color: #dddddd;"
+        "  font-size: 11px;"
+        "}"
+        "QPlainTextEdit:focus {"
+        f"  border: 1px solid {_rgba(accent, 0.55)};"
+        "  background-color: rgba(255, 255, 255, 0.06);"
+        "}"
+        "QPlainTextEdit:read-only {"
+        "  background-color: rgba(255, 255, 255, 0.02);"
+        "  color: #bbbbbb;"
+        "}"
+    )
+
+
+
+# ── A launched window in the settings-dialog family (Step 2's run windows,
+# after Step 3's New run / Manage runs / Model details) ──
+#
+# The window holds a fixed title row at the top, a fixed button row at the
+# foot, and the form between them in a scroll area, so a short screen never
+# cuts the buttons off.  The scroll area and its body carry no colour of
+# their own: the dialog's ground shows through.
+
+#: the object name of the scroll area between a window's title and buttons
+DIALOG_SCROLL_OBJECT = "epiDialogScroll"
+
+
+def dialog_window_sheet(accent: str = AMBER) -> str:
+    """The whole sheet of a launched window in its step's *accent*: the
+    settings-dialog look (ground, labels, the group rule, the root input
+    style, the focus ring, the ticks), the house radios in the accent, the
+    multi-line fields, painted dropdown lists, the thin scroll bars and a
+    transparent scroll area between the title and the buttons."""
+    return (
+        settings_dialog_style(accent)
+        + PANEL_RADIO_STYLE.replace(PANEL_GOLD, accent)
+        + DIALOG_TEXT_EDIT_STYLE
+        + dialog_text_area_style(accent)
+        + dialog_popup_style(accent)
+        + SCROLLBAR_STYLE
+        + f"QScrollArea#{DIALOG_SCROLL_OBJECT} {{ background: transparent; }}"
+    )
+
+
+def dialog_table_style(accent: str = AMBER) -> str:
+    """``themed_table_style`` for a table inside a launched window, with the
+    alternate rows painted by the sheet: without an
+    ``alternate-background-color`` the view fills every other row with the
+    platform palette's light alternate base before the item rule draws
+    (seen offscreen: every second row of Step 2's New Run tables white)."""
+    return themed_table_style(accent) + (
+        "QTableWidget {"
+        "  alternate-background-color: rgba(255, 255, 255, 0.02);"
+        "}"
+    )
+
+
+#: a Delete button among a window's small secondary buttons: the house red
+#: at the secondary button's size
+DIALOG_SMALL_DELETE_BTN_STYLE = (
+    DESTRUCTIVE_BTN_STYLE
+    + "QPushButton { padding: 5px 12px; font-size: 10px; }"
+)
+
+#: a fact a record does not hold ("not recorded"), in a window that lists
+#: a record: the help grey, in italics
+DIALOG_NOT_RECORDED_STYLE = (
+    f"color: {PANEL_HELP_COLOR}; font-size: 11px; font-style: italic;"
+    " background: transparent;"
+)
+
+
+#: the room a spin box gives its two step buttons: napari draws a 20 px
+#: "-" on the left and a 20 px "+" on the right of every spin box
+SPIN_BUTTON_ROOM = 40
+#: the narrowest number field of a settings dialog
+SPIN_MIN_WIDTH = 84
+
+
+def fit_spin_box_width(spin, floor: int = SPIN_MIN_WIDTH) -> int:
+    """Fix *spin*'s width to show its longest value in full (the wider of
+    its minimum and maximum, with prefix and suffix), never under *floor*.
+
+    A size hint does not do it: napari puts a step button on EACH side, and
+    the hint leaves room for one, so "1.000" was drawn as "1.00".  Call it
+    once the box is in its dialog, so the dialog's font is the one measured.
+    """
+    try:
+        spin.ensurePolished()
+        texts = [spin.specialValueText() or ""]
+        for value in (spin.minimum(), spin.maximum()):
+            texts.append(spin.prefix() + spin.textFromValue(value)
+                         + spin.suffix())
+        metrics = spin.fontMetrics()
+        text_w = max(metrics.horizontalAdvance(t) for t in texts)
+        # the input style's 6 px padding each side, its 1 px border each
+        # side and a few pixels for the cursor
+        width = max(int(floor), text_w + SPIN_BUTTON_ROOM + 12 + 2 + 8)
+        spin.setFixedWidth(width)
+        return width
+    except Exception:
+        return spin.width()
+
+
+def _family_box(parent, title: str, message: str, min_width: int):
+    """The shell every family question / notice shares: the dialog ground,
+    the family margins, the 13 px title and the message, every widget
+    parented to the dialog.  Returns ``(dialog, layout)``."""
+    dlg = QDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setStyleSheet(_DIALOG_STYLE)
+    dlg.setMinimumWidth(min_width)
+
+    layout = QVBoxLayout(dlg)
+    layout.setContentsMargins(*DIALOG_MARGINS)
+    layout.setSpacing(12)
+
+    title_lbl = QLabel(title, parent=dlg)
+    title_lbl.setStyleSheet(DIALOG_TITLE_STYLE)
+    layout.addWidget(title_lbl)
+
+    msg_lbl = QLabel(message, parent=dlg)
+    msg_lbl.setWordWrap(True)
+    msg_lbl.setStyleSheet("color: #cccccc; font-size: 11px;")
+    layout.addWidget(msg_lbl)
+    return dlg, layout
+
+
+def _family_button(dlg, text: str, style: str) -> QPushButton:
+    """A foot button of a family box, held at its own size so a narrow
+    window never squeezes it below its word (a style sheet ``min-width``
+    becomes the button's explicit minimum, which a layout may otherwise
+    honour over the word's width)."""
+    btn = QPushButton(text, parent=dlg)
+    btn.setStyleSheet(style)
+    btn.ensurePolished()
+    btn.setMinimumWidth(btn.sizeHint().width())
+    return btn
 
 
 def themed_confirm(parent, title: str, message: str,
@@ -1871,50 +2277,25 @@ def themed_confirm(parent, title: str, message: str,
     """Show a dark-themed confirmation dialog. Returns True if confirmed.
 
     Args:
-        accent: ``"amber"`` (Build/Step 3), ``"green"`` (Apply/Step 4) or
-            ``"red"`` (a destructive confirm: Remove, Reset, Clear 2D
-            predictions).
+        accent: the confirm button's colour -- a name of
+            ``DIALOG_ACCENT_NAMES`` (``"blue"`` Step 1, ``"amber"`` Steps
+            2 / 3, ``"green"`` Step 4, ``"red"`` a destructive confirm:
+            Remove, Reset, Clear 2D predictions) or a ``#rrggbb``.
         default: which button Enter presses -- ``"confirm"`` (the default)
             or ``"cancel"`` (a destructive confirm that should be hard to
             accept by reflex; Escape cancels either way).
     """
-    dlg = QDialog(parent)
-    dlg.setWindowTitle(title)
-    dlg.setStyleSheet(_DIALOG_STYLE)
-    dlg.setMinimumWidth(380)
-
-    layout = QVBoxLayout(dlg)
-    layout.setContentsMargins(20, 16, 20, 16)
-    layout.setSpacing(12)
-
-    # Title
-    title_lbl = QLabel(title)
-    title_lbl.setStyleSheet("font-weight: bold; font-size: 13px; color: #eeeeee;")
-    layout.addWidget(title_lbl)
-
-    # Message
-    msg_lbl = QLabel(message)
-    msg_lbl.setWordWrap(True)
-    msg_lbl.setStyleSheet("color: #cccccc; font-size: 11px;")
-    layout.addWidget(msg_lbl)
-
+    confirm_style = dialog_confirm_btn_style(accent)
+    dlg, layout = _family_box(parent, title, message, 380)
     layout.addSpacing(4)
 
-    # Buttons
     btn_row = QHBoxLayout()
     btn_row.addStretch(1)
 
-    cancel_btn = QPushButton(cancel_text)
-    cancel_btn.setStyleSheet(_DIALOG_BTN_CANCEL)
+    cancel_btn = _family_button(dlg, cancel_text, _DIALOG_BTN_CANCEL)
     cancel_btn.clicked.connect(dlg.reject)
 
-    confirm_btn = QPushButton(confirm_text)
-    btn_style = (
-        _DIALOG_BTN_CONFIRM_RED if accent == "red"
-        else _DIALOG_BTN_CONFIRM_GREEN if accent == "green"
-        else _DIALOG_BTN_CONFIRM
-    )
-    confirm_btn.setStyleSheet(btn_style)
+    confirm_btn = _family_button(dlg, confirm_text, confirm_style)
     confirm_btn.clicked.connect(dlg.accept)
     if default == "cancel":
         cancel_btn.setDefault(True)
@@ -1927,35 +2308,43 @@ def themed_confirm(parent, title: str, message: str,
     btn_row.addWidget(confirm_btn)
     layout.addLayout(btn_row)
 
-    return dlg.exec_() == QDialog.Accepted
+    accepted = dlg.exec_() == QDialog.Accepted
+    # parented to the caller: without this every answered box stayed
+    # alive, hidden, until the caller died
+    dlg.deleteLater()
+    return accepted
+
+
+def themed_question(parent, title: str, message: str,
+                    yes_text: str = "Yes", no_text: str = "No",
+                    accent: str = "amber", default: str = "no") -> bool:
+    """A family Yes / No question in place of a native
+    ``QMessageBox.question``: ``themed_confirm`` with Yes / No words.
+    Returns True for Yes; No, Escape and the window's close all answer No.
+
+    Args:
+        accent: as ``themed_confirm`` (the step's accent by name or hex).
+        default: which button Enter presses -- ``"no"`` (the default, as
+            every native question it replaces had) or ``"yes"``.
+    """
+    if default not in ("yes", "no"):
+        raise ValueError(f"default must be 'yes' or 'no', got {default!r}")
+    return themed_confirm(
+        parent, title, message, confirm_text=yes_text, cancel_text=no_text,
+        accent=accent, default="confirm" if default == "yes" else "cancel")
 
 
 def themed_notice(parent, title: str, message: str,
-                  ok_text: str = "OK") -> None:
+                  ok_text: str = "OK", accent: str = "amber") -> None:
     """A dark-themed, one-button notice -- ``themed_confirm``'s sibling for
-    a sentence that needs no decision (e.g. why Batch Refine cannot open)."""
-    dlg = QDialog(parent)
-    dlg.setWindowTitle(title)
-    dlg.setStyleSheet(_DIALOG_STYLE)
-    dlg.setMinimumWidth(380)
-
-    layout = QVBoxLayout(dlg)
-    layout.setContentsMargins(20, 16, 20, 16)
-    layout.setSpacing(12)
-
-    title_lbl = QLabel(title, parent=dlg)
-    title_lbl.setStyleSheet("font-weight: bold; font-size: 13px; color: #eeeeee;")
-    layout.addWidget(title_lbl)
-
-    msg_lbl = QLabel(message, parent=dlg)
-    msg_lbl.setWordWrap(True)
-    msg_lbl.setStyleSheet("color: #cccccc; font-size: 11px;")
-    layout.addWidget(msg_lbl)
+    a sentence that needs no decision (e.g. why Batch Refine cannot open).
+    *accent* colours the OK button, as ``themed_confirm``'s."""
+    ok_style = dialog_confirm_btn_style(accent)
+    dlg, layout = _family_box(parent, title, message, 380)
 
     btn_row = QHBoxLayout()
     btn_row.addStretch(1)
-    ok_btn = QPushButton(ok_text, parent=dlg)
-    ok_btn.setStyleSheet(_DIALOG_BTN_CONFIRM)
+    ok_btn = _family_button(dlg, ok_text, ok_style)
     ok_btn.clicked.connect(dlg.accept)
     ok_btn.setDefault(True)
     btn_row.addWidget(ok_btn)
@@ -1983,32 +2372,16 @@ def themed_three_choice(parent, title: str, message: str,
     Returns one of: ``"primary"``, ``"secondary"``, ``"cancel"``.
 
     The primary button is rendered in the accent color (amber for Step 3,
-    green for Step 4); secondary is rendered as a neutral filled button
-    (still highlighted vs. cancel); cancel uses the muted cancel style.
+    green for Step 4, blue for Step 1); secondary is rendered as a neutral
+    filled button (still highlighted vs. cancel); cancel uses the muted
+    cancel style.
 
     Args:
-        accent: ``"amber"`` (Build/Step 3) or ``"green"`` (Apply/Step 4).
+        accent: as ``themed_confirm`` (a name of ``DIALOG_ACCENT_NAMES``
+            or a ``#rrggbb``).
     """
-    dlg = QDialog(parent)
-    dlg.setWindowTitle(title)
-    dlg.setStyleSheet(_DIALOG_STYLE)
-    dlg.setMinimumWidth(460)  # wider — three buttons need more room.
-
-    layout = QVBoxLayout(dlg)
-    layout.setContentsMargins(20, 16, 20, 16)
-    layout.setSpacing(12)
-
-    # Title
-    title_lbl = QLabel(title)
-    title_lbl.setStyleSheet("font-weight: bold; font-size: 13px; color: #eeeeee;")
-    layout.addWidget(title_lbl)
-
-    # Message
-    msg_lbl = QLabel(message)
-    msg_lbl.setWordWrap(True)
-    msg_lbl.setStyleSheet("color: #cccccc; font-size: 11px;")
-    layout.addWidget(msg_lbl)
-
+    primary_style = dialog_confirm_btn_style(accent)
+    dlg, layout = _family_box(parent, title, message, 460)  # 3 buttons
     layout.addSpacing(4)
 
     # Result holder — we use a list-of-one as a mutable closure cell
@@ -2028,28 +2401,19 @@ def themed_three_choice(parent, title: str, message: str,
         result_holder[0] = "cancel"
         dlg.reject()
 
-    # Buttons
     btn_row = QHBoxLayout()
     btn_row.addStretch(1)
 
-    cancel_btn = QPushButton(cancel_text)
-    cancel_btn.setStyleSheet(_DIALOG_BTN_CANCEL)
+    cancel_btn = _family_button(dlg, cancel_text, _DIALOG_BTN_CANCEL)
     cancel_btn.clicked.connect(_click_cancel)
 
     # "Secondary" — neutral filled, between cancel and primary in
-    # visual weight.  Reuses the cancel style as a base then could
-    # be styled further; for now we accept the cancel-style read so
-    # the eye still goes to the primary action.
-    secondary_btn = QPushButton(secondary_text)
-    secondary_btn.setStyleSheet(_DIALOG_BTN_CANCEL)
+    # visual weight: the cancel style, so the eye still goes to the
+    # primary action.
+    secondary_btn = _family_button(dlg, secondary_text, _DIALOG_BTN_CANCEL)
     secondary_btn.clicked.connect(_click_secondary)
 
-    primary_btn = QPushButton(primary_text)
-    btn_style = (
-        _DIALOG_BTN_CONFIRM_GREEN if accent == "green"
-        else _DIALOG_BTN_CONFIRM
-    )
-    primary_btn.setStyleSheet(btn_style)
+    primary_btn = _family_button(dlg, primary_text, primary_style)
     primary_btn.clicked.connect(_click_primary)
     primary_btn.setDefault(True)
 
@@ -2059,6 +2423,7 @@ def themed_three_choice(parent, title: str, message: str,
     layout.addLayout(btn_row)
 
     dlg.exec_()
+    dlg.deleteLater()
     return result_holder[0]
 
 
@@ -2086,6 +2451,10 @@ def themed_three_choice(parent, title: str, message: str,
 _OPEN_HELP_DIALOGS: dict[str, QDialog] = {}
 
 
+# NOTE: Qt applies a default style sheet only to HTML; ``setMarkdown`` builds
+# its own formats, so this sheet does not reach a markdown guide.  The help
+# windows typeset markdown with ``_help_card.style_full_doc`` instead; the
+# sheet stays set for any HTML a browser is given.
 # Embedded CSS for the QTextBrowser markdown render.  Tuned for dark
 # theme readability — biologists will spend real time in here, so
 # generous spacing, clear hierarchy, biological-doc tone.
@@ -2214,7 +2583,8 @@ def _help_dialog_css(accent: str) -> str:
 
 
 def themed_help_dialog(parent, title: str, markdown_path,
-                       accent: str = "#d4a843") -> QDialog:
+                       accent: str = None, card=None, section=None,
+                       crumb=None) -> QDialog:
     """Open a non-modal floating help dialog rendering a markdown guide.
 
     Args:
@@ -2225,9 +2595,17 @@ def themed_help_dialog(parent, title: str, markdown_path,
         markdown_path: filesystem path to the `.md` file to render.
             Uses Qt's native ``setMarkdown`` (Qt 5.14+) so no Python
             markdown library dependency is required.
-        accent: hex color for header band + accent borders.  Pass
-            ``"#d4a843"`` for Step 3 (amber), ``"#6abf69"`` for Step 4
-            (green), etc.  Defaults to amber.
+        accent: hex color for header band + accent borders.  Left out,
+            the guide's file-name prefix names its step's colour
+            (``_help_card.guide_accent``: ``step4_`` green, ``step1_``
+            teal, ...), amber when the name names no step.
+        card: open folded on the quick card with this exact title or slug.
+        section: open the full guide scrolled to this heading slug.
+        crumb: the band's breadcrumb before the title (``Step 3 › ...``).
+
+    A guide with at least one valid quick card (or any ``section=``) opens
+    in the card dialog (``_help_card``); every other guide opens in the
+    plain window below, as before.
 
     Returns:
         the ``QDialog`` reference.  Caller can ignore it — the helper
@@ -2237,6 +2615,7 @@ def themed_help_dialog(parent, title: str, markdown_path,
     """
     from pathlib import Path as _Path
 
+    accent = _help_accent(markdown_path, accent)
     key = str(markdown_path)
 
     # If a dialog for this guide is already open, raise it instead of
@@ -2245,6 +2624,19 @@ def themed_help_dialog(parent, title: str, markdown_path,
     existing = _OPEN_HELP_DIALOGS.get(key)
     if existing is not None:
         try:
+            # A card window goes home only after a hop, or when this `?`
+            # names a card or a section; otherwise it is raised AS IT IS.
+            # A plain window asked for a card or a section is replaced.
+            away = getattr(existing, "is_away_from_home", None)
+            home = getattr(existing, "go_home", None)
+            if home is None and (card is not None or section is not None):
+                existing.close()
+                _OPEN_HELP_DIALOGS.pop(key, None)
+                raise LookupError("replaced by the card window")
+            if card is not None or section is not None or (
+                    away is not None and away()):
+                if home is not None:
+                    home(card=card, section=section)
             existing.raise_()
             existing.activateWindow()
             return existing
@@ -2252,6 +2644,11 @@ def themed_help_dialog(parent, title: str, markdown_path,
             # Existing dialog was destroyed without our finished signal —
             # drop the stale ref and fall through to create a fresh one.
             _OPEN_HELP_DIALOGS.pop(key, None)
+
+    card_dlg = _open_card_dialog_if_carded(parent, title, markdown_path,
+                                           accent, card, section, crumb, key)
+    if card_dlg is not None:
+        return card_dlg
 
     dlg = QDialog(parent)
     dlg.setWindowTitle(title)
@@ -2310,8 +2707,14 @@ def themed_help_dialog(parent, title: str, markdown_path,
         pass
     layout.addWidget(header)
 
-    # Body — QTextBrowser renders markdown via Qt's native setMarkdown.
-    browser = QTextBrowser()
+    # Body — QTextBrowser renders markdown via Qt's native setMarkdown; the
+    # card window's browser base paints the guide's look under the text
+    # (rules, callout boxes, control names, key caps) in this accent
+    try:
+        from . import _help_card as _hc
+        browser = _hc.GuideBrowser(accent=accent)
+    except Exception:
+        browser = QTextBrowser()
     browser.setOpenExternalLinks(True)
     # Apply the typography CSS via document stylesheet so it cascades
     # through the rendered markdown HTML.
@@ -2321,6 +2724,9 @@ def themed_help_dialog(parent, title: str, markdown_path,
     )
 
     md_path = _Path(str(markdown_path))
+    # a relative image resolves against the guide's folder, not the
+    # process's working directory
+    browser.setSearchPaths([str(md_path.parent)])
     if md_path.exists():
         try:
             md_text = md_path.read_text(encoding="utf-8")
@@ -2338,6 +2744,16 @@ def themed_help_dialog(parent, title: str, markdown_path,
             f"section in the guides folder."
         )
     browser.setMarkdown(md_text)
+    # the CSS above reaches HTML only: the markdown is typeset by the card
+    # window's own pass, so both windows read alike
+    try:
+        from . import _help_card as _hc
+        _hc.style_full_doc(browser.document(), link=accent)
+        browser.setStyleSheet(_hc.browser_sheet())
+    except Exception:
+        import traceback as _tb
+        print("[HELP] the plain window's type pass failed: "
+              + _tb.format_exc(limit=2), flush=True)
 
     layout.addWidget(browser, 1)
 
@@ -2369,9 +2785,57 @@ def themed_help_dialog(parent, title: str, markdown_path,
     return dlg
 
 
+def _open_card_dialog_if_carded(parent, title, markdown_path, accent, card,
+                                section, crumb, key):
+    """The card dialog when the guide has a valid quick card (or a
+    ``section=`` is asked for); None for the plain window."""
+    from pathlib import Path as _Path
+
+    try:
+        from . import _help_quick
+    except Exception:
+        return None
+    md_path = _Path(str(markdown_path))
+    text = None
+    try:
+        if md_path.is_file():
+            text = md_path.read_text(encoding="utf-8")
+    except Exception:
+        text = None
+    parsed = None
+    if text is not None and "<!-- quick" in text:
+        parsed = _help_quick.parse_quick_blocks(text)
+    if not (parsed is not None and parsed.cards) and section is None:
+        if parsed is not None:
+            for r in parsed.refusals:
+                print(r.line(md_path.name), flush=True)
+        return None
+    try:
+        from . import _help_card
+        return _help_card.open_card_dialog(
+            parent, title, md_path, accent, crumb,
+            registry=_OPEN_HELP_DIALOGS, key=key, card=card,
+            section=section, text=text, parsed=parsed)
+    except Exception:
+        import traceback as _tb
+        print("[HELP] the card window failed; opening the plain one: "
+              + _tb.format_exc(limit=3), flush=True)
+        return None
+
+
+def _help_accent(path, accent=None) -> str:
+    """*accent*, else the guide's step colour by its file name, else gold."""
+    try:
+        from . import _help_card
+        return _help_card.guide_accent(path, accent)
+    except Exception:
+        return accent or PANEL_GOLD
+
+
 def help_button(parent, guide_path, title: str,
-                accent: str = "#d4a843",
-                tooltip: str = "Open the guide for this section") -> QPushButton:
+                accent: str = None,
+                tooltip: str = "Open the guide for this section",
+                card=None, section=None, crumb=None) -> QPushButton:
     """Create a small `?` icon button that opens a guide dialog on click.
 
     Drop one into any accordion section header.  The button is sized to
@@ -2384,9 +2848,16 @@ def help_button(parent, guide_path, title: str,
             owner).  Used as the help dialog's parent.
         guide_path: filesystem path to the markdown guide to open.
         title: window title for the dialog.
-        accent: hex color matching the host section's accent.
+        accent: hex color matching the host section's accent; left out,
+            the guide's step colour by its file name (see
+            ``themed_help_dialog``).
         tooltip: hover text.
+        card, section, crumb: passed on to ``themed_help_dialog`` when set
+            (left out of the call when not, so the call keeps its old
+            shape).
     """
+    _warm_help_fonts_once()
+    accent = _help_accent(guide_path, accent)
     btn = QPushButton(parent)
     btn.setFixedSize(22, 22)
     btn.setToolTip(tooltip)
@@ -2419,10 +2890,25 @@ def help_button(parent, guide_path, title: str,
     except Exception:
         btn.setText("?")
 
+    extra = {k: v for k, v in (("card", card), ("section", section),
+                               ("crumb", crumb)) if v is not None}
+    # ``themed_help_dialog`` is looked up in the module globals at CLICK
+    # time, so a test (or a caller) that replaces it after the button is
+    # built is still the one called.
     btn.clicked.connect(
-        lambda: themed_help_dialog(parent, title, guide_path, accent=accent)
+        lambda: themed_help_dialog(parent, title, guide_path, accent=accent,
+                                   **extra)
     )
     return btn
+
+
+def _warm_help_fonts_once():
+    """Start the help windows' one-time font warm-up (off the main thread)."""
+    try:
+        from . import _help_card
+        _help_card.warm_text_fallback()
+    except Exception:
+        pass
 
 
 # ---- Step 4 revamp (B1a) ----
@@ -2431,13 +2917,17 @@ def help_button(parent, guide_path, title: str,
 
 #: Step 4's accent (Apply green), as a name.
 STEP4_ACCENT = "#6abf69"
+#: Step 1's accent (the Data Prep teal-blue), as a name: the value the
+#: Step 1 panel draws its accordion and toggles in.
+STEP1_ACCENT = "#5ba4cf"
+#: Step 2's accent, as a name: the Build section's gold, which Step 2 shares
+#: with Step 3 (the same hue as ``PANEL_GOLD``).
+STEP2_ACCENT = PANEL_GOLD
 #: ``list_style`` in Step 4's accent (Appendix A ``.lst``).
 LIST_STYLE_GREEN = list_style(STEP4_ACCENT)
 
 #: The red confirm of ``themed_confirm(accent="red")``.
-_DIALOG_BTN_CONFIRM_RED = destructive_btn_style("#c62828") + """
-QPushButton { padding: 6px 18px; min-width: 80px; }
-"""
+_DIALOG_BTN_CONFIRM_RED = dialog_confirm_btn_style("red")
 
 # ── Pipeline sentences (Steps 3 and 4) ──
 # ONE table for the words both steps show while Predict / Reconstruct run.
@@ -2518,3 +3008,156 @@ def plot_palette(accent: str, *, ok_text: str = None) -> dict:
 #: (the accent appears only as a tint, an edge or a
 #: grip, never as the colour of a sentence).
 STEP3_PLOT_PALETTE = plot_palette(PANEL_GOLD, ok_text=PANEL_ROW_LABEL_COLOR)
+
+
+# ---- The help card dialog (the ? window's first screen) ----
+# Appended only.  Every colour the card dialog draws comes from here.
+
+#: ``SCROLLBAR_STYLE``'s horizontal twin: a wide code block in a guide would
+#: otherwise bring up Qt's hatched default horizontal bar.
+H_SCROLLBAR_STYLE = (
+    "QScrollBar:horizontal { background: transparent; height: 6px; }"
+    "QScrollBar::handle:horizontal { background: rgba(255, 255, 255, 0.15);"
+    " border-radius: 3px; min-width: 20px; }"
+    "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal"
+    " { width: 0px; }"
+    "QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }"
+)
+
+#: a card's lead sentence (13 pt, one step brighter than the body)
+HELP_LEAD_STYLE = "color: #d0d0d0; font-size: 13pt; background: transparent;"
+#: a card's step text (12 pt, the guide body's size)
+HELP_BODY_STYLE = "color: #c2c2c2; font-size: 12pt; background: transparent;"
+#: a clip's caption and a card's tip (10 pt grey)
+HELP_CAPTION_STYLE = "color: #9a9a9a; font-size: 10pt; background: transparent;"
+#: the bright colour of a **bold** run inside card text
+HELP_STRONG_COLOR = "#ececec"
+
+
+def HELP_CRUMB_STYLE(accent: str = PANEL_GOLD) -> str:
+    """The band's breadcrumb (``Step 3 › Advanced Features ›``)."""
+    return (f"color: {_rgba(accent, 0.85)}; font-size: 11px;"
+            " background: transparent;")
+
+
+def HELP_STEP_BADGE_STYLE(accent: str = PANEL_GOLD) -> str:
+    """The round 20 px number of a card's step."""
+    return (f"QLabel {{ color: {accent}; background: {_rgba(accent, 0.10)};"
+            f" border: 1px solid {_rgba(accent, 0.50)}; border-radius: 10px;"
+            " font-size: 11px; font-weight: bold; }")
+
+
+def focus_ring_rule(selector: str, accent: str = PANEL_GOLD, *,
+                    color: str = None, width: int = 1) -> str:
+    """A visible keyboard focus for *selector*, to append to the widget's
+    OWN sheet (a widget's sheet beats its dialog's for the same property;
+    no theme button style has a ``:focus`` rule of its own).  *color*
+    replaces the accent ring (a chip's checked state is already an accent
+    edge, so its ring is a light grey)."""
+    ring = color if color is not None else _rgba(accent, 0.95)
+    return f" {selector}:focus {{ border: {int(width)}px solid {ring}; }}"
+
+
+# ---- The help card's clip player: its controls inside the clip frame ----
+#: the strip under the clip's picture, inside its frame
+HELP_CLIP_CONTROLS_STYLE = (
+    "QWidget#clipControls { background-color: #161616;"
+    " border-top: 1px solid rgba(255, 255, 255, 0.06); }")
+#: an icon-only button of that strip (Pause / Resume, Replay)
+HELP_CLIP_ICON_BTN_STYLE = (
+    "QPushButton { background: transparent; border: 1px solid transparent;"
+    " border-radius: 3px; padding: 0px; }"
+    "QPushButton:hover { background: rgba(255, 255, 255, 0.10); }"
+    "QPushButton:pressed { background: rgba(255, 255, 255, 0.16); }")
+#: the seek bar's track and its tick marks (one per recorded click), as RGBA
+HELP_CLIP_TRACK_RGBA = (255, 255, 255, 36)
+HELP_CLIP_TICK_RGBA = (255, 255, 255, 178)
+#: the dim veil over an ended clip, the round badge of a paused one
+HELP_CLIP_SCRIM_RGBA = (0, 0, 0, 140)
+HELP_CLIP_BADGE_RGBA = (0, 0, 0, 153)
+HELP_CLIP_BADGE_EDGE_RGBA = (255, 255, 255, 90)
+HELP_CLIP_BADGE_FG = "#f0f0f0"
+
+
+#: a help window's card chip: its height, its side padding, and the gaps of
+#: the strip that holds the chips (one row under the other, left-aligned)
+HELP_CHIP_H = 26
+HELP_CHIP_PAD_X = 10
+HELP_CHIP_GAP_X = 8
+HELP_CHIP_GAP_Y = 6
+#: a chip's title is cut at this many characters (the full title is its
+#: tooltip), so no chip is wider than the strip
+HELP_CHIP_MAX_CHARS = 28
+
+
+def help_chip_style(accent: str = PANEL_GOLD) -> str:
+    """A help window's card chip: the others on a faint ground with a
+    hairline, a lighter ground on hover; the selected one filled with the
+    step's colour at a low alpha, its text and its 1 px edge in that colour
+    (teal for Step 1, amber for Steps 2 and 3, green for Step 4)."""
+    return (
+        "QPushButton {"
+        "  background-color: rgba(255, 255, 255, 0.04);"
+        "  border: 1px solid rgba(255, 255, 255, 0.10);"
+        "  border-radius: 4px;"
+        f"  padding: 0px {HELP_CHIP_PAD_X}px;"
+        "  font-size: 11px;"
+        "  color: #c4c4c4;"
+        "}"
+        "QPushButton:hover {"
+        "  background-color: rgba(255, 255, 255, 0.09);"
+        "  color: #e4e4e4;"
+        "}"
+        "QPushButton:checked {"
+        f"  background-color: {_rgba(accent, 0.16)};"
+        f"  border: 1px solid {_rgba(accent, 0.80)};"
+        f"  color: {accent};"
+        "}"
+        "QPushButton:checked:hover {"
+        f"  background-color: {_rgba(accent, 0.24)};"
+        "}"
+    )
+
+
+# ---- The help window's full guide ("Read the full guide") ----
+# Appended only.  The colours of the full guide's headings, callouts,
+# tables, control names and key caps (``_help_card.style_full_doc`` /
+# ``paint_under``); the body, bold and code type keep their values beside
+# the type pass in ``_help_card``.  Everything tinted takes the window's
+# accent, so a step's help window is reskinned by its accent alone.
+
+#: the 1 px rule above an open ``##`` section
+HELP_DOC_RULE = "#333333"
+#: the ``#`` title
+HELP_DOC_H1 = "#dcdcdc"
+#: a ``##`` heading while its section is folded (open, it takes the accent)
+HELP_DOC_HEAD_FOLDED = "#e2e2e2"
+#: ``###`` and ``####`` headings
+HELP_DOC_H3 = "#e6e6e6"
+HELP_DOC_H4 = "#9a9a9a"
+#: a control name's rounded ground and a Tip box's ground: the accent at
+#: these alphas
+HELP_DOC_CONTROL_ALPHA = 0.11
+HELP_DOC_TIP_ALPHA = 0.08
+#: a Note box (``Note:`` / ``Important:`` / a quote): its bar and ground
+HELP_DOC_NOTE_BAR = PANEL_HELP_COLOR
+HELP_DOC_NOTE_RGBA = (255, 255, 255, 9)
+#: a Warning box (``Warning:`` / a quote opening with the warning sign)
+HELP_DOC_WARN_BAR = PANEL_ERROR_TEXT_COLOR
+HELP_DOC_WARN_RGBA = (224, 87, 79, 23)
+#: a key cap (**Esc**, **Ctrl+click**): its text, ground and 1 px edge
+HELP_DOC_KEY_FG = "#e8e8e8"
+HELP_DOC_KEY_FILL_RGBA = (255, 255, 255, 18)
+HELP_DOC_KEY_EDGE_RGBA = (255, 255, 255, 61)
+#: tables: the header row's ground, every second body row's ground, the
+#: hairline under each body row and under the header
+HELP_DOC_TABLE_HEAD_RGBA = (255, 255, 255, 14)
+HELP_DOC_TABLE_HEAD_FG = "#dcdcdc"
+HELP_DOC_TABLE_ZEBRA_RGBA = (255, 255, 255, 8)
+HELP_DOC_TABLE_LINE = "#2c2c2c"
+HELP_DOC_TABLE_HEAD_LINE = "#3a3a3a"
+#: an image alone in its paragraph (a drawn equation) is centred, with this
+#: many px of air above and below it added to the paragraph gap (Qt keeps
+#: the larger of two touching block margins, so a margin below the gap
+#: would add nothing)
+HELP_DOC_EQUATION_MARGIN = 8

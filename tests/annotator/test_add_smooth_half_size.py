@@ -197,17 +197,18 @@ def test_the_guide_says_it_where_half_size_is_discussed():
     guide = (pathlib.Path(__file__).resolve().parents[2] / "docs" / "guides"
              / "annotator_3d_add.md").read_text(encoding="utf-8")
     flat = " ".join(guide.split())
-    assert ("Smoothing counts voxels of the full-size image, so a new object "
-            "is smoothed about as much at half size as at full size: a "
-            "little less, so objects come out slightly larger. At half size "
-            "a Smoothing of about 1.2 or below does nothing.") in flat
-    assert ("Smallest object, Edge zone and Anywhere's Spacing still count "
-            "voxels of the half-size image") in flat
-    assert ("Smoothing is in voxels of the full-size image: 1.5 is gentle. "
-            "In a half-size session it smooths each object about as much as "
-            "at full size, a little less, so objects come out slightly "
-            "larger; there a Smoothing of about 1.2 or below does "
-            "nothing.") in flat
+    assert ("In a half-size session, objects come out slightly larger") in flat
+    assert ("Smoothing counts voxels of the full-size image. A new object is "
+            "smoothed a little less than at full size. At half size a "
+            "Smoothing of about 1.2 or below does nothing.") in flat
+    assert ("Smallest object, Edge zone and Anywhere's Spacing count voxels "
+            "of the half-size image") in flat
+    # Advanced's Smoothing row says the unit and sends the half-size case
+    # to the paragraph above (the guide's own words, reworded 2026-12-10)
+    assert ("Smoothing is in voxels of the full-size image: 1.5 is gentle."
+            ) in flat
+    assert ("A half-size session (the patch opened at half size, under "
+            "Curate) smooths a little less: see *Under the hood*.") in flat
     # never the overstatement
     assert "as much at half size as at full size." not in flat
     assert "still smooths each object as much" not in flat

@@ -1,10 +1,10 @@
 """The Add page redesign (owner-approved 2026-11-14).
 
 * R1 -- Whole patch is a box size: one row ``[Place box] [Whole patch]`` with
-  no box, ``S · M · L · Whole · Numbers… · ⌖`` with one; never grey; the
-  Numbers… window has no Whole patch button.  Pressing it always makes the
+  no box, ``S · M · L · Whole · Size & position… · ⌖`` with one; never grey; the
+  Size & position… window has no Whole patch button.  Pressing it always makes the
   box the patch; a choice that cannot fill a whole patch greys Preview and
-  S1 says why.  Only S, M, L or a Numbers… slider make it a box again -- a
+  S1 says why.  Only S, M, L or a Size & position… slider make it a box again -- a
   marker source, Look for nuclei or a preset change keep it whole.
 * R3 -- REVIEW's footer: **Done** (keeps the objects) + **Undo all** (red);
   the card's three buttons share one row.
@@ -399,11 +399,11 @@ def test_the_box_row_is_s_m_l_whole_numbers_and_the_glyph(widget, qapp):
         row = widget._add_box_container
         texts = [b.text() for b in row.findChildren(QPushButton)
                  if not b.isHidden()]
-        assert texts == ["S", "M", "L", "Whole", "Numbers…", "⌖"]
+        assert texts == ["S", "M", "L", "Whole", "Size && position…", "⌖"]
         assert widget.add_recenter_btn.text() == "⌖"
         assert "Recenter" in widget.add_recenter_btn.toolTip()
-        # never wider than the row was (offscreen 269 px with "⌖ Recenter")
-        assert row.minimumSizeHint().width() <= 269
+        # never wider than its card: measured with real fonts at the
+        # design width in test_the_box_row_fits_its_card_with_real_fonts
     finally:
         _done(widget)
 
@@ -768,3 +768,68 @@ def test_the_secondarys_tooltip_follows_its_state(widget):
         assert widget.add_reject_btn.toolTip() == AP.ADD_UNDO_ALL_TIP
     finally:
         _done(widget)
+
+
+_ROW_CHILD = r"""
+import json, os
+from qtpy.QtGui import QFontDatabase
+from qtpy.QtWidgets import QApplication
+app = QApplication([])
+if not QFontDatabase.families():
+    print("ROW" + json.dumps({"no_fonts": True}), flush=True)
+    os._exit(0)
+from napari_epicycle.annotator.advanced_features_widget import AdvancedFeaturesWidget
+w = AdvancedFeaturesWidget()
+w.refresh_add_image_combo(["nuc", "mem"])
+tabs = w._tool_tabs
+tabs.setCurrentIndex(next(i for i in range(tabs.count())
+                          if tabs.tabText(i).strip().lower().startswith("add")))
+w.set_add_preset("nuclei", silent=True)
+w.update_add_ui_state(box_active=True)
+card = w._add_s2_container
+row = w._add_box_container
+out = {}
+# the page at the dock's design width: the card 286 px wide
+for width in range(280, 420, 2):
+    w.resize(width, 900)
+    w.show()
+    for _ in range(6):
+        app.processEvents()
+    if card.width() >= 286:
+        break
+lay = card.layout()
+room = lay.contentsRect().width() if lay is not None else card.width()
+out = {"card": card.width(), "room": room, "row": row.minimumSizeHint().width()}
+print("ROW" + json.dumps(out), flush=True)
+os._exit(0)
+"""
+
+
+def test_the_box_row_fits_its_card_with_real_fonts():
+    """The box row (S M L Whole Size & position… ⌖) is never wider than the
+    card it sits in at the dock's design width (a 286 px card), with the
+    real fonts (a child process: the offscreen platform has none unless it
+    is told where they are).  A longer word turns this red."""
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from tests.fusion_reconstruction._platform import windows_font_metrics  # noqa: F401
+
+    if not os.path.isdir("C:/Windows/Fonts"):
+        pytest.skip("the Windows fonts are not here")
+    root = Path(__file__).resolve().parents[2]
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen",
+               QT_QPA_FONTDIR="C:/Windows/Fonts", PYTHONUTF8="1",
+               PYTHONPATH=str(root) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    proc = subprocess.run([sys.executable, "-c", _ROW_CHILD], cwd=str(root), env=env,
+                          capture_output=True, text=True, encoding="utf-8", timeout=600)
+    lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("ROW")]
+    assert lines, (proc.returncode, proc.stdout[-1500:], proc.stderr[-3000:])
+    data = json.loads(lines[-1][3:])
+    if data.get("no_fonts"):
+        pytest.skip("no fonts loaded on this Qt platform")
+    assert data["card"] >= 286, data
+    assert data["row"] <= data["room"], data

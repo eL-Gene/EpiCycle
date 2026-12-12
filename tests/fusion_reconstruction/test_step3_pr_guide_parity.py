@@ -192,25 +192,38 @@ def test_the_patches_guide_quotes_the_chip_and_the_details():
 
 def test_the_patches_guide_quotes_the_eye_and_the_prediction_window():
     """The row's eye (its three tooltips), the menu's two items and the
-    prediction window's words: the dropdowns' items, the panes, the
-    captions, the reading lines, the refusals."""
+    prediction window's words: the four tabs, the three cards' captions,
+    keys and sentences, the meta line, the readout, the refusals."""
     from napari_epicycle.fusion_reconstruction import _step3_pr_text as P
     qs = set(quotes(PATCHES_GUIDE))
     for const in (P.S3_PR_EYE_PREDICTION_TIP, P.S3_PR_EYE_VIEW_TIP,
                   P.S3_PR_EYE_NOTHING, P.S3_SHOW_PREDICTION_MENU,
                   P.S3_MODEL_DETAILS, P.PRED_PASS_XY, P.PRED_PASS_XZ,
-                  P.PRED_PASS_YZ, P.PRED_MAP_PROB, P.PRED_MAP_FLOWS,
-                  P.PRED_LEFT, P.PRED_LEFT_GRAY_AVG, P.PRED_LEFT_ONE_CHANNEL,
-                  P.PRED_LEFT_CONTRAST, P.PRED_READING, P.PRED_READING_FLOWS,
+                  P.PRED_PASS_YZ, P.PRED_VIEW_ALL, P.PRED_CAP_INPUT,
+                  P.PRED_CAP_PROB, P.PRED_CAP_FLOWS, P.PRED_META_NO_VOXEL,
+                  P.PRED_CHIP_AVERAGED, P.PRED_CHIP_ONLY_CHANNEL,
+                  P.PRED_CHIP_ALL_CHANNELS, P.PRED_FAILED,
+                  P.PRED_BAR_LOW, P.PRED_BAR_HIGH,
+                  P.PRED_BAR_MARK, P.PRED_BAR_TITLE, P.PRED_FLOW_LINE,
+                  P.PRED_FLOW_SWATCH_TIP, P.PRED_SENT_INPUT,
+                  P.PRED_SENT_PROB, P.PRED_SENT_FLOWS,
                   P.PRED_LINE2_ONE_CHANNEL, P.S3_PRED_SHAPE_CHANGED):
         assert _norm(const) in qs, const
     for tmpl in (P.PRED_TITLE, P.PRED_LINE1, P.PRED_LINE2,
                  P.PRED_LINE_NO_RECORD, P.PRED_LEFT_CAPTION_PAIR,
-                 P.PRED_LEFT_NO_RECORD,
+                 P.PRED_META_VOXEL, P.PRED_READOUT, P.PRED_SCALE_BAR,
+                 P.PRED_CHIP_GUESSED,
                  P.S3_PRED_REFUSED_RUNNING, P.S3_PRED_GONE,
-                 P.S3_PRED_TOO_LARGE):
+                 P.S3_PRED_TOO_LARGE, P.S3_PRED_TOO_LARGE_ALL):
         t = template(_norm(tmpl))
         assert any(t.match(q) for q in qs), tmpl
+    # the retired window (two dropdowns, two panes) is not described
+    text = PATCHES_GUIDE.read_text(encoding="utf-8")
+    for gone in ("Two dropdowns", "**Pass**", "**Map**", "left pane",
+                 "right pane", "−6 … 6",
+                 # only All three -> one of its views reuses what it holds
+                 "going back to a tab whose pictures"):
+        assert gone not in text, gone
 
 
 def test_the_session_guide_says_the_patches_rows_have_the_eye():
@@ -239,14 +252,17 @@ def test_the_session_guide_quotes_the_list_and_its_pictures():
                   P.S3_SESSION_TIERS_TIP, P.S3_SET_SPACING_BTN,
                   P.S3_SET_SPACING_LOCKED, P.S3_PIPELINE_TITLE,
                   P.S3_PIPELINE_DESC,
-                  # A2 fold L5: the third empty line, the folder sentence,
-                  # the count line's pattern, the click's sentence
-                  P.S3_SESSION_EMPTY_LINES[2], P.S3_SESSION_USING_FOLDER,
-                  P.S3_STATUS_PREDICTIONS_CACHED):
+                  # A2 fold L5: the third empty line (the folder sentence
+                  # and the click's sentence are below, as examples)
+                  P.S3_SESSION_EMPTY_LINES[2]):
         assert _norm(const) in qs, const
-    # the count line is quoted as an example of its pattern
-    counts = template(_norm(P.S3_SESSION_HEADER_COUNTS))
-    assert any(counts.match(q) for q in qs), P.S3_SESSION_HEADER_COUNTS
+    # the count line, the folder sentence and the click's sentence are
+    # quoted as examples of their patterns ("Using my_patches.",
+    # "Predictions cached for P1.tif"), not with their placeholders
+    for tmpl in (P.S3_SESSION_HEADER_COUNTS, P.S3_SESSION_USING_FOLDER,
+                 P.S3_STATUS_PREDICTIONS_CACHED):
+        t = template(_norm(tmpl))
+        assert any(t.match(q) for q in qs), tmpl
     failed = [q for q in qs if q.startswith(
         P.S3_THUMB_FAILED.split("{")[0])]
     assert failed, "the guide shows a failure tooltip"
@@ -320,3 +336,48 @@ def test_a_made_up_sentence_matches_nothing(templates):
     assert not matches("Slices at once", templates)          # the old word
     assert not matches("u-Segment3D defaults", templates)    # the old word
     assert matches("Custom", templates)
+
+
+def test_a_control_is_named_by_its_kind_not_as_a_box():
+    """A drop-down is a drop-down and a typed value a field; "box" is kept
+    for the 3D region (an Add box)."""
+    from napari_epicycle.fusion_reconstruction import _step3_pr_text as P
+    chan2 = P.S3_HELP_LINES["chan2_combo"]
+    assert chan2.endswith(
+        "With Channel to segment on 0: gray, this drop-down is not used.")
+    assert "box" not in chan2
+    tip = P.S3_ROW_SPACING_Z_ASSUMED_TIP
+    assert "press Enter in Step 1's Z field to confirm it." in tip
+    assert "box" not in tip
+    assert "An Add box is open" in P.S3_LOCK_ADD
+
+
+def test_predict_and_reconstruct_say_what_they_make():
+    """Predict saves each view's cell probability and flows (no masks);
+    Reconstruct joins those, never 2D outlines."""
+    from napari_epicycle.fusion_reconstruction import _step3_pr_text as P
+    pred = P.S3_LAYOUT_HELP_LINES["predict_selected_btn"]
+    rec = P.S3_LAYOUT_HELP_LINES["reconstruct_selected_btn"]
+    assert pred.startswith(
+        "Runs the 2D model on every slice of the ticked patches in all three "
+        "views and saves the cell probability and flows.")
+    assert rec.startswith(
+        "Joins the slices' probability maps and flows into 3D objects "
+        "(u-Segment3D).")
+    qs = set(quotes(PATCHES_GUIDE))
+    assert _norm(pred) in qs and _norm(rec) in qs
+
+
+def test_the_bar_thumb_and_run_tips_say_what_the_code_does():
+    from napari_epicycle.fusion_reconstruction import _step3_pr_text as P
+    # Cellpose's 0 is its own 2D cut; Reconstruct thresholds the joined map
+    assert "Reconstruct sets its own" in P.PRED_BAR_TIP
+    assert "can join an object" not in P.PRED_BAR_TIP
+    # a one-channel Step 3 thumbnail is drawn in inferno
+    from napari_epicycle.fusion_reconstruction import _step3_thumbs as TH
+    assert TH.THUMB_SINGLE == "inferno"
+    assert "inferno" in P.S3_THUMB_TIP and "grey" not in P.S3_THUMB_TIP
+    run = P.S3_LAYOUT_HELP_LINES["run_picker_combo"]
+    assert "one pair of models at a time (Change… swaps them)" in run
+    assert _norm(P.S3_THUMB_TIP) in set(quotes(SESSION_GUIDE))
+    assert _norm(run) in set(quotes(MODEL_GUIDE))

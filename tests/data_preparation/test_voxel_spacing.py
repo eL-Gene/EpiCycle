@@ -351,3 +351,54 @@ def test_the_module_own_imports_are_not_flagged_by_the_name_rule():
     ok = ("from . import _state\n"
           "from ._state import voxel_size_for_patch_path\n")
     assert not _violations(_imported(ast.parse(ok)))
+
+
+
+# ---------------------------------------------------------- the capture view
+
+
+def _write_state(ws, state):
+    import json
+    (Path(ws) / "step1_state.json").write_text(json.dumps(state),
+                                              encoding="utf-8")
+
+
+def test_a_patch_from_a_resampled_store_draws_at_the_store_spacing(
+        tmp_path, reads):
+    """The raw source is (2, 0.5, 0.5); its processed store was resampled
+    to (0.5, 0.5, 0.5).  A patch cut from the store is drawn at the store's
+    spacing, never the raw source's (that would stretch Z a second time)."""
+    table, _calls = reads
+    table[str(Path(tmp_path) / "artifacts/step1/s.zarr")] = (0.5, 0.5, 0.5)
+    _write_state(tmp_path, _state(kind="processed",
+                                  store="artifacts/step1/s.zarr"))
+    assert VS.spacing_for_patch_file(str(tmp_path), _p(tmp_path)) ==         (0.5, 0.5, 0.5)
+
+
+def test_a_raw_patch_draws_at_its_source_spacing(tmp_path, reads):
+    _write_state(tmp_path, _state())
+    assert VS.spacing_for_patch_file(str(tmp_path), _p(tmp_path)) ==         (2.0, 0.5, 0.5)
+
+
+def test_an_over_ceiling_legacy_value_draws_square(tmp_path, reads):
+    """An older version typed a print resolution (352 um) "detected"; the
+    registry refuses it and the patch's own tags carry the same value: the
+    capture view gets no spacing (square voxels), not a 0.03 px panel."""
+    table, _calls = reads
+    state = _state(voxel=(352.0, 352.0, 352.0))
+    state["sources"][0]["voxel_size_source"] = "detected"
+    _write_state(tmp_path, state)
+    table[_p(tmp_path)] = (352.0, 352.0, 352.0)
+    assert VS.spacing_for_patch_file(str(tmp_path), _p(tmp_path)) is None
+
+
+def test_a_user_patch_spacing_entry_wins(tmp_path, reads):
+    _write_state(tmp_path, _state())
+    key = VS.patch_spacing_key(_p(tmp_path), str(tmp_path))
+    VS.write_patch_spacing_entry(str(tmp_path), key, [3.0, 0.7, 0.7], "user")
+    assert VS.spacing_for_patch_file(str(tmp_path), _p(tmp_path)) ==         (3.0, 0.7, 0.7)
+
+
+def test_no_workspace_or_no_file_gives_no_spacing(tmp_path, reads):
+    assert VS.spacing_for_patch_file("", _p(tmp_path)) is None
+    assert VS.spacing_for_patch_file(str(tmp_path), "") is None

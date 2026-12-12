@@ -126,7 +126,7 @@ def voxel_limit_words(n) -> str:
 
 
 #: On Cells, S, M and L and a new box reach at most this many voxels: their
-#: SIZE, not a limit (a box made larger with Numbers... is kept, and filled
+#: SIZE, not a limit (a box made larger with Size & position... is kept, and filled
 #: up to ``ADD_BOX_BUDGET``).  It keeps the presets the size they were
 #: when it was the Cells limit.
 ADD_CELLS_PRESET_MAX_VOXELS = 4_000_000
@@ -160,10 +160,14 @@ ADD_S1_PATCH_CLICKS_ONE = (
 ADD_S1_MEASURING = "Measuring the box…"
 #: the same on a whole patch
 ADD_S1_MEASURING_PATCH = "Measuring the patch…"
+#: the box row's button that opens the box's size and position (its six
+#: sliders), and that window's title
+ADD_NUMBERS_BTN = "Size & position…"
+ADD_NUMBERS_TITLE = "Size & position"
 #: ``{k}`` as in ``ADD_S1_BOX`` (see :func:`over_limit_line`)
 ADD_S1_OVER_LIMIT = (
     "This box is {m} million voxels; the limit for cells is {k}. "
-    "Shrink it with Numbers… or pick S, M or L."
+    "Shrink it with Size & position… or pick S, M or L."
 )
 #: Step 3's physical units are the patch's own voxel size (Set spacing… on
 #: the Session list, Step 1's registry or the file), with QC Settings'
@@ -252,9 +256,9 @@ ADD_S1_NOT_CONNECTED = (
 #: same words on Nuclei and on Cells; two lines at the dock's width).  The
 #: current object is the bold row; Esc is in Place markers' tooltip
 ADD_HELP_CLICK_KEYS = (
-    "Click: a new object · Shift+click: add to the bold one · "
-    "Alt+click it or its row: make it bold · Ctrl+click: remove · "
-    "Ctrl+Z: undo last"
+    "Click: new object · Shift+click: add to the current one · "
+    "Alt+click it or its row: make it current · Ctrl+click: remove · "
+    "Ctrl+Z: undo"
 )
 #: a row's seed count, for an object grown from several markers
 ADD_ROW_SEEDS = "{n} seeds"
@@ -715,19 +719,19 @@ ADD_HELP_DARK = (
     "before it stops."
 )
 ADD_HELP_DARK_BELOW = (
-    "Signal below this share of the patch's usual brightness counts as dark "
-    "space. It also sets the shrink-wrap outline. Lower it if dim cells "
-    "come out empty."
+    "Signal below this multiple of the patch's Otsu threshold counts as "
+    "dark space (0.50 = half of it). It also sets the shrink-wrap outline. "
+    "Lower it if dim cells come out empty."
 )
 #: Dark below's tooltip on Nuclei (the shrink-wrap is all it sets there)
 ADD_HELP_DARK_BELOW_NUCLEI = (
-    "Signal below this share of the patch's usual brightness counts as dark "
-    "space; it sets the shrink-wrap outline. Lower it if dim tissue falls "
-    "outside the outline."
+    "Signal below this multiple of the patch's Otsu threshold counts as "
+    "dark space (0.50 = half of it); it sets the shrink-wrap outline. Lower "
+    "it if dim tissue falls outside the outline."
 )
 ADD_HELP_DARK_OUTSIDE = (
-    "Dark space (no signal in any channel) stops the fill, like the box "
-    "edges. Untick it if dim cells come out empty."
+    "Dark space (dim in every channel, below Dark below) stops the fill, "
+    "like the box edges. Untick it if dim cells come out empty."
 )
 ADD_DARK_OFF = (
     "Dark space is not used here: the box edges alone stop the fill, so "
@@ -1576,7 +1580,7 @@ ADD_S1_WARMING = (
     "Preparing the cell-growth engine for its first run on this computer "
     "— about 10 s, once."
 )
-#: S1 (a transient) when a Numbers... slider or S / M / L makes a Cells
+#: S1 (a transient) when a Size & position... slider or S / M / L makes a Cells
 #: whole patch a box again and the box had to shrink to the Cells limit
 #: (``ADD_BOX_BUDGET``).  Formatted once, at import, from the constant: a
 #: test that patches ``ADD_BOX_BUDGET`` does not change this sentence
@@ -1584,7 +1588,7 @@ ADD_S1_LEFT_WHOLE_CLAMPED = (
     "The box is no longer the whole patch; for cells it was shrunk to the "
     "{} voxel limit.".format(voxel_limit_words(ADD_BOX_BUDGET))
 )
-#: the confirm a Numbers... slider or S / M / L asks before it makes a
+#: the confirm a Size & position... slider or S / M / L asks before it makes a
 #: whole patch holding markers a box again (red, as Clear objects')
 ADD_LEAVE_WHOLE_TITLE = "Leaving the whole patch"
 ADD_LEAVE_WHOLE_CONFIRM = "Leaving the whole patch removes its {n} markers."
@@ -1653,8 +1657,9 @@ ADD_S1_OUTLINE_CLEARED_GONE = (
 )
 ADD_BRIDGE_LABEL = "Bridge gaps up to"
 ADD_HELP_BRIDGE = (
-    "The tissue outline closes over gaps narrower than this. Keep it below "
-    "the narrowest fold, lumen or wound you want left open."
+    "The tissue outline closes over gaps up to about this wide, a little "
+    "wider after its blur. Keep it below the narrowest fold, lumen or wound "
+    "you want left open."
 )
 ADD_DARK_BY_OUTLINE = (
     "The tissue outline decides what is outside, so Treat dark space as "

@@ -17,8 +17,9 @@ Qt-free and napari-free.  What it gives the R6 wiring:
                           refined bundle (``init.mode == "step3_refined"``,
                           ``inherited_from_step3_bundle``, or an init path
                           inside a refined bundle) or ANOTHER run
-                          (``init.mode == "inherited"``,
-                          ``inherited_from_run``) as its init
+                          (``inherited_from_run``) as its init; a bare
+                          ``init.mode == "inherited"`` is a run's own
+                          next round, still ``bootstrap``
   ``refined``             a Step 3 refined bundle: its schema-2.0
                           ``manifest.json`` (``name`` + a ``lateral`` /
                           ``axial`` entry), else its path
@@ -207,8 +208,10 @@ def _init_names_a_refined_bundle(path_text) -> bool:
 
 def _step2_is_specialized(m: Dict[str, Any]) -> bool:
     init = m.get("init") if isinstance(m.get("init"), dict) else {}
-    mode = init.get("mode")
-    if mode in ("step3_refined", "inherited"):
+    # a bare "inherited" is NOT enough: Step 2 writes it for every round
+    # after 0 of one run (the run going on from its own earlier round);
+    # another run is named by ``inherited_from_run``
+    if init.get("mode") == "step3_refined":
         return True
     if m.get("inherited_from_step3_bundle") or m.get("inherited_from_run"):
         return True
@@ -688,14 +691,323 @@ def flatten_items(mapping, prefix: str = "") -> List[Tuple[str, Any]]:
     return out
 
 
-def display_value(value, *, empty: str) -> str:
-    """One value as the window shows it."""
-    if value is None or value == "" or value == [] or value == {}:
+# ---------------------------------------------------------------------------
+# For the details window, in plain words (labels, local times, sizes)
+# ---------------------------------------------------------------------------
+
+#: a row shows a sentence, or a file's path (elided, with a copy button)
+ROW_TEXT = "text"
+ROW_PATH = "path"
+#: the keys whose value is a file's path
+_PATH_KEYS = frozenset({
+    "path", "extra.init.path", "extra.model_manifest",
+    "extra.inherited_from.external_path",
+})
+#: keys shown inside another row ("Made in", "Final loss", "Software"), or
+#: with no meaning for a reader (a format's version); the raw record at the
+#: window's foot keeps them all
+_FOLDED = frozenset({
+    "run_id", "round", "extra.run_id", "extra.bucket", "extra.round_number",
+    "extra.bundle", "extra.schema_version", "extra.final_loss.train",
+    "extra.final_loss.val", "extra.environment.cellpose_version",
+    "extra.environment.torch_version", "extra.environment.python_version",
+})
+#: the rows a view shows first, in this order (then anything else the
+#: record holds, in its own order)
+_ROW_ORDER = (
+    "name", "kind", "path", "made_in", "trained_channels",
+    "extra.training.channels_used", "extra.training.n_train_pairs",
+    "extra.training.n_val_pairs", "extra.training.n_epochs",
+    "extra.init.init_combo_text", "extra.init.mode", "extra.init.path",
+    "extra.inherited_from.run", "extra.inherited_from.run_bucket",
+    "extra.inherited_from.run_round_id", "extra.inherited_from.bucket",
+    "extra.inherited_from.step3_bundle", "extra.inherited_from.step3_bucket",
+    "extra.inherited_from.external_label",
+    "extra.inherited_from.external_path",
+    "extra.created_at", "extra.last_updated", "extra.final_loss",
+    "software", "extra.environment.device", "extra.environment.platform",
+    "backend", "fingerprint.size", "fingerprint.mtime_ns",
+    "extra.model_manifest", "extra.error",
+)
+#: the block's own keys the window shows elsewhere (the line under the
+#: title, the notes box) or not at all (the block's format version)
+_BLOCK_SHOWN_ELSEWHERE = frozenset({
+    "schema", "recorded_at", "views", "notes", BACKFILLED_KEY,
+})
+_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
+
+
+def local_time(stamp) -> Optional[str]:
+    """An ISO time (a string or a ``datetime``) in the computer's local
+    time, ``YYYY-MM-DD HH:MM`` -- no seconds, no zone -- or None when it is
+    not a time (a number, None, other text).  A time with a zone (the
+    records write UTC) is converted; a time with none is taken as local
+    already."""
+    if isinstance(stamp, datetime):
+        t = stamp
+    elif not isinstance(stamp, str):
+        return None
+    else:
+        try:
+            t = datetime.fromisoformat(str(stamp).strip())
+        except (TypeError, ValueError):
+            return None
+    try:
+        t = t.astimezone()
+    except (OSError, ValueError, OverflowError):
+        pass
+    return t.strftime("%Y-%m-%d %H:%M")
+
+
+def _time_from_ns(ns) -> Optional[str]:
+    """A file time in nanoseconds in local time; 0 or less is no time."""
+    try:
+        if isinstance(ns, bool) or int(ns) <= 0:
+            return None
+        return local_time(datetime.fromtimestamp(int(ns) / 1e9,
+                                                 tz=timezone.utc))
+    except (TypeError, ValueError, OSError, OverflowError):
+        return None
+
+
+def humanise_key(dotted: str) -> str:
+    """A record key in words: ``snake_case`` -> "Snake case"; a nested key
+    keeps its parts, "Init · Path"; the record's ``extra.`` holder is
+    dropped (it is a filing word, not a fact)."""
+    parts = [p for p in str(dotted).split(".") if p]
+    if len(parts) > 1 and parts[0] == "extra":
+        parts = parts[1:]
+    words = []
+    for part in parts:
+        w = " ".join(part.replace("_", " ").split())
+        words.append(w[:1].upper() + w[1:] if w else w)
+    return " · ".join(words)
+
+
+def _is_empty(value) -> bool:
+    return value is None or value == "" or value == [] or value == {}
+
+
+def plain_value(value, *, empty: str) -> str:
+    """One recorded value in words: *empty* for nothing, "yes" / "no", a
+    number as written (a fraction to four figures), an ISO time in local
+    time, a list joined with " · "."""
+    if _is_empty(value):
         return empty
     if isinstance(value, bool):
-        return "true" if value else "false"
+        return PT.PROV_YES if value else PT.PROV_NO
+    if isinstance(value, float):
+        return f"{value:.4g}"
+    if isinstance(value, int):
+        return str(value)
     if isinstance(value, (list, tuple)):
-        return ", ".join(display_value(v, empty=empty) for v in value)
+        return " · ".join(plain_value(v, empty=empty) for v in value)
     if isinstance(value, dict):
         return json.dumps(value, ensure_ascii=False)
-    return str(value)
+    text = str(value)
+    if _ISO_RE.match(text):
+        when = local_time(text)
+        if when:
+            return when
+    return text
+
+
+def _channel_item(items, code) -> str:
+    try:
+        return str(items[int(code)])
+    except (TypeError, IndexError, ValueError):
+        return str(code)
+
+
+def channels_text(codes, *, empty: str) -> str:
+    """The two channel codes a model was trained with, in the channel
+    boxes' words: "channel to segment 2: green · helper 1: red"."""
+    if not isinstance(codes, (list, tuple)) or len(codes) != 2:
+        return plain_value(codes, empty=empty)
+    try:
+        c1, c2 = int(codes[0]), int(codes[1])
+    except (TypeError, ValueError):
+        return plain_value(list(codes), empty=empty)
+    seg = _channel_item(PT.S3_CHAN1_ITEMS, c1)
+    helper = _channel_item(PT.S3_CHAN2_ITEMS, c2)
+    if c1 == 0 and c2 > 0:
+        helper += PT.PRED_HELPER_UNUSED
+    return PT.PRED_LINE2.format(seg=seg, helper=helper)
+
+
+def _made_in(view: Dict[str, Any], *, empty: str) -> str:
+    kind = view.get("kind")
+    extra = view.get("extra") if isinstance(view.get("extra"), dict) else {}
+    run = view.get("run_id") or extra.get("run_id")
+    parts: List[str] = []
+    if kind == "refined":
+        if run:
+            parts.append(PT.PROV_MADE_IN_STEP3.format(run=run))
+        if extra.get("bundle"):
+            parts.append(PT.PROV_MADE_IN_BUNDLE.format(bundle=extra["bundle"]))
+    else:
+        if run:
+            parts.append(PT.PROV_MADE_IN_STEP2.format(run=run))
+        rnd = view.get("round")
+        if rnd is None:
+            rnd = extra.get("round_number")
+    if extra.get("bucket"):
+        parts.append(PT.PROV_MADE_IN_VIEW.format(view=extra["bucket"]))
+    if kind != "refined" and rnd is not None:
+        parts.append(PT.PROV_MADE_IN_ROUND.format(round=rnd))
+    return ", ".join(parts) if parts else empty
+
+
+def _size_text(size, *, empty: str) -> str:
+    """A size in MB (one decimal), in KB under one MB ("0.0 MB" says
+    nothing)."""
+    try:
+        n = int(size)
+    except (TypeError, ValueError):
+        return plain_value(size, empty=empty)
+    if n < 1_000_000:
+        return PT.PROV_SIZE_KB.format(kb=f"{max(n, 0) / 1e3:.0f}")
+    return PT.PROV_SIZE_MB.format(mb=f"{n / 1e6:.1f}")
+
+
+def _word(value, table, *, empty: str) -> str:
+    """A recorded code in words from *table*; a code the table does not
+    know as it is written; anything that is not a word (a list, a number,
+    nothing) *empty*."""
+    if not isinstance(value, str) or not value.strip():
+        return empty
+    return table.get(value) or value
+
+
+def _device_text(device, *, empty: str) -> str:
+    """The training device: a code ("cuda:0", "cpu") with its kind in
+    words, a name ("NVIDIA GeForce RTX 4060") as it is."""
+    if not isinstance(device, str) or not device.strip():
+        return plain_value(device, empty=empty)
+    low = device.strip().lower()
+    if low.startswith("cuda"):
+        return PT.PROV_DEVICE_GPU.format(device=device)
+    if low == "cpu":
+        return PT.PROV_DEVICE_CPU.format(device=device)
+    return device
+
+
+def _is_path_text(value) -> bool:
+    """A path has a separator; a bare name ("cyto3") is a name."""
+    return isinstance(value, str) and ("/" in value or BACKSLASH in value)
+
+
+BACKSLASH = chr(92)
+
+
+def view_rows(view, *, empty: str = PT.PROV_NOT_RECORDED
+              ) -> List[Tuple[str, str, str, str]]:
+    """One view's rows for the details window: ``[(key, label, value,
+    row kind)]`` -- *key* the record's dotted key (or ``made_in`` /
+    ``software`` for a row made of several), *label* and *value* in plain
+    words (a time in local time, a size in MB, a missing fact *empty*),
+    *row kind* ``ROW_TEXT`` or ``ROW_PATH`` (the value is then the path as
+    recorded).  Every key of the view is in a row, inside another row, or
+    in ``_FOLDED``; a key no code has heard of gets a row named from its
+    own name.  Never raises on a strange record."""
+    if not isinstance(view, dict):
+        return []
+    labels = PT.PROV_ROW_LABELS
+    flat: Dict[str, Any] = dict(flatten_items(view))
+    kind = view.get("kind")
+    builtin = kind == "pretrained"
+    rows: Dict[str, Tuple[str, str, str, str]] = {}
+
+    def put(key, value, row_kind=ROW_TEXT, label=None):
+        rows[key] = (key, label or labels.get(key) or humanise_key(key),
+                     value, row_kind)
+
+    # the rows every view shows, recorded or not
+    put("name", plain_value(view.get("name"), empty=empty))
+    put("kind", _word(kind, PT.KIND_WORDS, empty=empty))
+    path = view.get("path")
+    if builtin:
+        put("path", PT.PROV_BUILTIN_FILE)
+    elif _is_empty(path):
+        put("path", empty)
+    elif _is_path_text(path):
+        put("path", str(path), ROW_PATH)
+    else:
+        put("path", plain_value(path, empty=empty))
+    if not builtin:
+        put("made_in", _made_in(view, empty=empty))
+    put("trained_channels",
+        channels_text(view.get("trained_channels"), empty=empty))
+    consumed = {"name", "kind", "path", "trained_channels"}
+
+    extra = view.get("extra") if isinstance(view.get("extra"), dict) else {}
+    # "Started from": the record's own sentence, else its mode in words
+    init = extra.get("init") if isinstance(extra.get("init"), dict) else {}
+    if not _is_empty(init.get("init_combo_text")):
+        consumed.add("extra.init.mode")
+    elif "mode" in init or "init_combo_text" in init:
+        # ONE "Started from" row: the mode in words; a blank sentence
+        # beside it is the same fact, not a second row
+        put("extra.init.mode", _word(init.get("mode"), PT.PROV_INIT_MODES,
+                                     empty=empty))
+        consumed.update({"extra.init.mode", "extra.init.init_combo_text"})
+    # "Final loss": its two numbers in one row
+    loss = extra.get("final_loss")
+    if isinstance(loss, dict) and ("train" in loss or "val" in loss):
+        put("extra.final_loss", PT.PROV_LOSS.format(
+            train=plain_value(loss.get("train"), empty=empty),
+            val=plain_value(loss.get("val"), empty=empty)))
+    # "Software": the versions recorded, in one row
+    env = extra.get("environment")
+    if isinstance(env, dict):
+        parts = [tmpl.format(v=env[k])
+                 for k, tmpl in PT.PROV_SOFTWARE_PARTS.items()
+                 if not _is_empty(env.get(k))]
+        if parts or any(k in env for k in PT.PROV_SOFTWARE_PARTS):
+            put("software", " · ".join(parts) if parts else empty)
+    if "backend" in view:
+        put("backend", _word(view.get("backend"), PT.PROV_BACKENDS,
+                             empty=empty))
+        consumed.add("backend")
+    if "extra.environment.device" in flat:
+        put("extra.environment.device",
+            _device_text(flat["extra.environment.device"], empty=empty))
+    if "fingerprint.size" in flat:
+        put("fingerprint.size", _size_text(flat["fingerprint.size"],
+                                           empty=empty))
+    if "fingerprint.mtime_ns" in flat:
+        put("fingerprint.mtime_ns",
+            _time_from_ns(flat["fingerprint.mtime_ns"]) or empty)
+
+    # every other key: its own row, in words
+    for key, value in flat.items():
+        if key in consumed or key in _FOLDED or key in rows:
+            continue
+        if isinstance(value, dict) and not value:
+            continue                   # an empty holder records nothing
+        if key == "fingerprint" and (builtin or value is None):
+            continue                   # no file, nothing to measure
+        if key in _PATH_KEYS and _is_path_text(value):
+            put(key, str(value), ROW_PATH)
+        else:
+            put(key, plain_value(value, empty=empty))
+
+    ordered = [rows.pop(k) for k in _ROW_ORDER if k in rows]
+    return ordered + list(rows.values())
+
+
+def record_rows(block, *, empty: str = PT.PROV_NOT_RECORDED
+                ) -> List[Tuple[str, str, str, str]]:
+    """The rows of what a block holds beyond its views and notes (a key a
+    later version writes), named from their own names."""
+    if not isinstance(block, dict):
+        return []
+    rest = {k: v for k, v in block.items()
+            if k not in _BLOCK_SHOWN_ELSEWHERE}
+    out = []
+    for key, value in flatten_items(rest):
+        if isinstance(value, dict) and not value:
+            continue
+        out.append((key, humanise_key(key), plain_value(value, empty=empty),
+                    ROW_TEXT))
+    return out

@@ -301,7 +301,8 @@ class TestPreviewFidelityNotes:
         assert notes
         note = notes[0]
         # Plain language, with both numbers so the user can judge the gap.
-        assert "Depth-brightness is measured across the slices it can see" in note
+        assert ("Even out depth brightness is measured across the slices it "
+                "can see") in note
         assert "16 here" in note and "200 in the whole stack" in note
         assert _TAIL in note
 

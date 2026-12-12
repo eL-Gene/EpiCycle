@@ -292,6 +292,25 @@ def test_a_refused_inline_button_says_why_inside_session(full, monkeypatch):
     assert not w.session_status_label.isHidden()
 
 
+def test_the_row_menu_says_why_set_spacing_is_grey(full, monkeypatch):
+    """Set spacing… is greyed in the row menu while Predict or Reconstruct
+    runs; a greyed item cannot say why, so the line under the list does
+    (the Session guide quotes that sentence)."""
+    w, c, _s = full
+    P = _P()
+    monkeypatch.setattr(c, "_exec_menu", lambda menu, gpos: None)
+    monkeypatch.setattr(c, "_session_highlighted", lambda: [])
+    monkeypatch.setattr(c, "_spacing_locked", lambda: True)
+    c._session_row_menu("a.tif", None)
+    lab = w.session_status_label
+    assert lab.toolTip() == P.S3_SET_SPACING_LOCKED
+    assert not lab.isHidden()
+    # unlocked, the menu clears it
+    monkeypatch.setattr(c, "_spacing_locked", lambda: False)
+    c._session_row_menu("a.tif", None)
+    assert lab.isHidden() and lab.toolTip() == ""
+
+
 @pytest.mark.parametrize("status,eye", [
     ("unprocessed", False), ("predicted", False), ("reconstructed", True),
     ("curating", True), ("accepted", True), ("finalized", True)])

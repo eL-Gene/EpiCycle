@@ -33,12 +33,13 @@ from ._step2_lists import (
     build_session_list, LOCK_PROPERTY as _LIST_LOCK_PROPERTY,
 )
 from .loss_plot_widget import LossPlotWidget
+from .. import _step2_help as _H
 from ..controller.training_annotation_controller import TrainingAnnotationController
 from ...ui_shell.theme import (
     Accordion, COLLAPSIBLE_DURATION, STEP3_PLOT_PALETTE, COLLAPSIBLE_STYLE, ComingSoonOverlay,
     DIM_LABEL_STYLE, FLOW_HINT_STYLE, FLOW_TITLE_STYLE, FLOW_SUBTITLE_STYLE,
     INPUT_STYLE, LIST_STYLE, LOG_OUTPUT_STYLE, MONO_FONT, MONO_LABEL_STYLE,
-    PANEL_CHECKBOX_STYLE, PANEL_COMBO_POPUP_STYLE, PANEL_GOLD,
+    PANEL_CHECKBOX_STYLE, PANEL_COMBO_POPUP_STYLE, PANEL_GOLD, STEP2_ACCENT,
     PANEL_HELP_STYLE, PANEL_LEFT_INNER_MARGIN, PANEL_OK_COLOR,
     PANEL_RADIO_STYLE, PANEL_ROW_LABEL_STYLE, PANEL_WARN_COLOR,
     PANEL_ZERO_COLOR,
@@ -62,7 +63,7 @@ from ...ui_shell._stack_row_delegate import MODE_NARROW, list_cap_px, thumb_px
 from pathlib import Path as _Path
 from napari_epicycle.ui_shell._guides import guides_dir as _guides_dir
 _STEP2_GUIDES_DIR = _guides_dir()
-_STEP2_ACCENT = PANEL_GOLD
+_STEP2_ACCENT = STEP2_ACCENT
 
 #: the left column's width from which the filter chips carry their words
 #: ("Predicted 62"); narrower, a chip is its icon and count (the word is the
@@ -73,11 +74,13 @@ _COMBO_POPUP_STYLE = PANEL_COMBO_POPUP_STYLE
 
 
 def _section_header_with_help(title: str, guide_filename: str = "",
-                               parent=None) -> QHBoxLayout:
+                               parent=None, help_key: str = "") -> QHBoxLayout:
     """Build a section header row with optional `?` help button.
 
     Returns a QHBoxLayout to addLayout(...) into the parent column.
-    Empty ``guide_filename`` skips the help button (header only).
+    *help_key* names the ``?`` in ``_step2_help.HELP`` (its guide and the
+    how-to it opens on); a bare *guide_filename* opens that guide at its
+    top.  With neither, the row is the header only.
     """
     row = QHBoxLayout()
     row.setContentsMargins(0, 0, 0, 0)
@@ -86,7 +89,10 @@ def _section_header_with_help(title: str, guide_filename: str = "",
     label.setStyleSheet(SECTION_HEADER_STYLE)
     row.addWidget(label)
     row.addStretch(1)
-    if guide_filename:
+    if help_key:
+        row.addWidget(_H.help_button_for(parent, help_key, title,
+                                         guides_dir=_STEP2_GUIDES_DIR))
+    elif guide_filename:
         row.addWidget(help_button(
             parent,
             guide_path=str(_STEP2_GUIDES_DIR / guide_filename),
@@ -174,7 +180,7 @@ class TrainingAnnotationHITL2D(QWidget):
         title = QLabel(_T.FLOW_HINT)
         title.setWordWrap(True)
         title.setStyleSheet(FLOW_TITLE_STYLE)
-        routing = QLabel("Routing: XY \u2192 lateral, XZ/YZ \u2192 pooled axial.")
+        routing = QLabel(_T.FLOW_ROUTING)
         routing.setWordWrap(True)
         routing.setStyleSheet(FLOW_SUBTITLE_STYLE)
 
@@ -183,7 +189,7 @@ class TrainingAnnotationHITL2D(QWidget):
         return hint
 
     def _create_control_rail(self):
-        accordion = Accordion()
+        accordion = Accordion(accent=STEP2_ACCENT)
         accordion.addItem(self._create_session_panel(), "Session",
                           icon_name="mdi6.folder-cog-outline")
         accordion.addItem(self._create_curation_panel(), "Curation",
@@ -250,12 +256,14 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # --- Workspace ---
         layout.addLayout(_section_header_with_help(
-            _T.SESSION_WORKSPACE_HEADER, _T.GUIDE_SESSION, parent=panel))
+            _T.SESSION_WORKSPACE_HEADER, parent=panel,
+            help_key="session_workspace"))
         layout.addWidget(self._dim_desc(_T.SESSION_WORKSPACE_DESC, panel))
         self.set_workdir_path = QLineEdit(panel)
         self.set_workdir_path.setPlaceholderText(
             _T.SESSION_WORKSPACE_PLACEHOLDER)
-        self.set_workdir_browse_button = QPushButton("Browse", panel)
+        self.set_workdir_browse_button = QPushButton(_T.SESSION_BROWSE_BTN,
+                                                     panel)
         workdir_row = QHBoxLayout()
         workdir_row.setSpacing(6)
         workdir_row.addWidget(self.set_workdir_path, 1)
@@ -269,20 +277,19 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # --- Patch folder ---
         layout.addLayout(_section_header_with_help(
-            _T.SESSION_PATCH_FOLDER_HEADER, _T.GUIDE_SESSION, parent=panel))
+            _T.SESSION_PATCH_FOLDER_HEADER, parent=panel,
+            help_key="session_patch_folder"))
         layout.addWidget(self._dim_desc(_T.SESSION_PATCH_FOLDER_DESC, panel))
         self.load_training_path_patch = QLineEdit(panel)
         self.load_training_path_patch.setPlaceholderText(
             _T.SESSION_PATCH_FOLDER_PLACEHOLDER)
-        self.train_patch_browse_button = QPushButton("Browse", panel)
+        self.train_patch_browse_button = QPushButton(_T.SESSION_BROWSE_BTN,
+                                                     panel)
         # 2026-05-26 audit-J MEDIUM fix: Refresh next to Browse -- re-scan
         # after a Step 1 re-extraction without re-Browsing.  Idempotent.
-        self.train_patch_refresh_button = QPushButton("Refresh", panel)
-        self.train_patch_refresh_button.setToolTip(
-            "Re-scan the patch directory.  Use this after running Step 1 "
-            "re-extraction to pick up newly-extracted patches without "
-            "re-Browsing.  Idempotent — safe to click any time."
-        )
+        self.train_patch_refresh_button = QPushButton(_T.SESSION_REFRESH_BTN,
+                                                      panel)
+        self.train_patch_refresh_button.setToolTip(_T.SESSION_REFRESH_TIP)
         patch_row = QHBoxLayout()
         patch_row.setSpacing(6)
         patch_row.addWidget(self.load_training_path_patch, 1)
@@ -305,7 +312,8 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # --- Patches (Step 3's wide rows, read-only) ---
         layout.addLayout(_section_header_with_help(
-            _T.SESSION_PATCHES_HEADER, _T.GUIDE_SESSION, parent=panel))
+            _T.SESSION_PATCHES_HEADER, parent=panel,
+            help_key="session_patches"))
         layout.addWidget(self._dim_desc(_T.SESSION_PATCHES_DESC, panel))
         self.session_patches_summary = QLabel("", panel)
         self.session_patches_summary.setWordWrap(True)
@@ -316,7 +324,8 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # --- Run summary (the last block) ---
         layout.addLayout(_section_header_with_help(
-            _T.RUN_SUMMARY_HEADER, _T.GUIDE_SESSION, parent=panel))
+            _T.RUN_SUMMARY_HEADER, parent=panel,
+            help_key="session_run_summary"))
         layout.addWidget(self._dim_desc(_T.RUN_SUMMARY_DESC, panel))
         # The controller's own labels (it writes them in
         # ``_refresh_round_status``): kept; four sit inside the card.
@@ -331,11 +340,7 @@ class TrainingAnnotationHITL2D(QWidget):
             axial_pairs=self.status_pairs_axial_value)
         self.round_status_group = self.run_summary_card
         layout.addWidget(self.run_summary_card)
-        self.status_run_value.setToolTip(
-            "Active training run.  Step 2 supports multiple runs per "
-            "workspace (e.g. one for nuclei, one for membrane).  Switch "
-            "between them with the run picker at the top of Curation."
-        )
+        self.status_run_value.setToolTip(_T.RUN_SUMMARY_RUN_TIP)
 
         # The labels the controller writes that no longer show (hidden, but
         # present and parented): CTRL _refresh_round_status.
@@ -838,50 +843,25 @@ class TrainingAnnotationHITL2D(QWidget):
         # attributes the menu actions click, so the connections stand.
         self.run_picker_combo = QComboBox(parent=panel)
         self.run_picker_combo.setMinimumWidth(80)
-        self.run_picker_combo.setToolTip(
-            "Active training run.  Switch to load a different campaign's "
-            "state (data, models, channels)."
-        )
-        self.new_run_button = QPushButton("New Run", parent=panel)
+        self.run_picker_combo.setToolTip(_T.RUN_PICKER_TIP)
+        self.new_run_button = QPushButton(_T.CUR_NEW_RUN_BTN, parent=panel)
         apply_button_icon(self.new_run_button, "mdi6.plus-circle-outline",
                           color=PANEL_GOLD, size=14)
-        self.new_run_button.setToolTip(
-            "Create a new training run (campaign) in this workspace.  "
-            "Useful for bootstrapping a separate model for nuclei, membrane, "
-            "or experimenting with different segmentation styles."
-        )
+        self.new_run_button.setToolTip(_T.NEW_RUN_TIP)
         self.import_pairs_button = QPushButton("Import Pairs", parent=panel)
-        self.import_pairs_button.setToolTip(
-            "Copy accepted training pairs FROM ANOTHER RUN in this workspace "
-            "into the active run.  Useful for seeding a new run with curated "
-            "samples from an existing one (e.g. take round_3 lateral pairs "
-            "from 'default' and start training a focused model on them in "
-            "'nuclei_v1').  This is intra-workspace; for files from outside "
-            "EpiCycle use 'Import External' instead."
-        )
+        self.import_pairs_button.setToolTip(_T.IMPORT_PAIRS_TIP)
         self.import_external_button = QPushButton("Import External",
                                                   parent=panel)
-        self.import_external_button.setToolTip(
-            "Import 2D image+mask pairs FROM OUTSIDE EpiCycle into this run.  "
-            "Useful when you have curated training data from another tool "
-            "and want to reuse it here.  You specify the pair filename "
-            "convention (e.g. *_img.tif + *_mask.tif).  This is for files "
-            "in arbitrary folders; for pairs from another EpiCycle run use "
-            "'Import Pairs' instead."
-        )
+        self.import_external_button.setToolTip(_T.IMPORT_EXTERNAL_TIP)
         self.manage_runs_button = QPushButton("Manage", parent=panel)
-        self.manage_runs_button.setToolTip(
-            "Manage runs: edit metadata, archive, unarchive, delete.  "
-            "Delete is blocked if other runs depend on this one as their "
-            "init source."
-        )
-        run_help = help_button(
-            panel,
-            guide_path=str(_STEP2_GUIDES_DIR / _C.GUIDE_RUN),
-            title="Run",
-            accent=_STEP2_ACCENT,
+        self.manage_runs_button.setToolTip(_T.MANAGE_RUNS_TIP)
+        # the run row's ``?`` opens the Runs guide (it opened the Train
+        # guide by mistake), on its "Start a run" how-to
+        run_help = _H.help_button_for(
+            panel, "run_row", "Run",
             tooltip="Help: Run (multi-run, switching, importing pairs)",
-        )
+            guides_dir=_STEP2_GUIDES_DIR)
+        self.run_help_button = run_help
         self.curation_run_row = _C.build_run_row(
             self.run_picker_combo, self.new_run_button,
             self.manage_runs_button, self.import_pairs_button,
@@ -937,7 +917,8 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # --- Patches ---
         _ph = _section_header_with_help(
-            "Patches", guide_filename="step2_patches.md", parent=patch_pane,
+            _T.CURATION_PATCHES_HEADER, parent=patch_pane,
+            help_key="curation_patches",
         )
         layout.addLayout(_ph)
 
@@ -965,7 +946,7 @@ class TrainingAnnotationHITL2D(QWidget):
         layout.setSpacing(4)
         self._slice_pane_layout = layout
         _sh = _section_header_with_help(
-            "Slices", guide_filename="step2_slices.md", parent=slice_pane,
+            _T.SLICES_HEADER, parent=slice_pane, help_key="slices",
         )
         # the loaded patch + view, right-aligned before the `?` (mockup)
         self.slices_header_patch = QLabel("", slice_pane)
@@ -1082,32 +1063,13 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # --- Model ---
         self.model_source_combo = QComboBox(parent=column)
-        self.model_source_combo.addItems(
-            [
-                "Auto (Recommended)",
-                "Round model",
-                "External model file",
-                "Cellpose pretrained",
-            ]
-        )
-        self.model_source_combo.setToolTip(
-            "Which model the PREDICT button uses (this is for PREDICTION only "
-            "— it does NOT change what TRAINING starts from; that's the Base "
-            "Model in Training Setup).\n\n"
-            " • Auto (Recommended): a trained round checkpoint for this view if "
-            "one exists, else the External model file if set, else the Cellpose "
-            "Pretrained below.\n"
-            " • Round model: ONLY a checkpoint trained in a prior round of this "
-            "run — can't predict if none exists yet.\n"
-            " • External model file: a .model checkpoint file on disk that "
-            "you point to (remembered for this run).\n"
-            " • Cellpose pretrained: a stock Cellpose builtin (the Pretrained "
-            "dropdown below — cyto3/nuclei/...)."
-        )
+        self.model_source_combo.addItems(list(_T.MODEL_SOURCE_ITEMS))
+        self.model_source_combo.setToolTip(_T.MODEL_SOURCE_TIP)
 
         self.imported_model_path = QLineEdit(parent=column)
-        self.imported_model_path.setPlaceholderText("Path to a model file on disk...")
-        self.imported_model_browse_button = QPushButton("Browse", parent=column)
+        self.imported_model_path.setPlaceholderText(_T.MODEL_FILE_PLACEHOLDER)
+        self.imported_model_browse_button = QPushButton(
+            _T.MODEL_FILE_BROWSE_BTN, parent=column)
 
         self.curation_pretrained_combo = QComboBox(parent=column)
         self.curation_pretrained_combo.addItems(
@@ -1123,11 +1085,7 @@ class TrainingAnnotationHITL2D(QWidget):
         self.auto_update_model_cb = QCheckBox(_T.CUR_MODEL_AUTO_UPDATE,
                                               parent=column)
         self.auto_update_model_cb.setChecked(True)
-        self.auto_update_model_cb.setToolTip(
-            "When checked, model source automatically switches to 'Auto' after\n"
-            "training completes so the new checkpoint is used for predictions.\n"
-            "Uncheck to keep your current model source setting after training."
-        )
+        self.auto_update_model_cb.setToolTip(_T.AUTO_UPDATE_TIP)
 
         # Hidden stub — model source is auto-applied on combo change.
         self.apply_model_source_button = QPushButton("Apply Model Source")
@@ -1165,18 +1123,12 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # ----- Preset (full-width row) -----
         self.inference_preset_combo = QComboBox()
-        self.inference_preset_combo.addItems(["Balanced", "Conservative", "Aggressive", "Custom"])
-        self.inference_preset_combo.setToolTip(
-            "Tune the threshold defaults for different prediction styles:\n"
-            "  • Balanced — default thresholds (flow=0.4, cellprob=0.0).\n"
-            "  • Conservative — stricter; fewer false positives, may miss dim cells.\n"
-            "  • Aggressive — lower thresholds; catches more cells, may add noise.\n"
-            "  • Custom — manual values below."
-        )
+        self.inference_preset_combo.addItems(list(_T.PRESET_ITEMS))
+        self.inference_preset_combo.setToolTip(_T.PRESET_TIP)
         preset_grid = QGridLayout()
         preset_grid.setHorizontalSpacing(6)
         preset_grid.setVerticalSpacing(4)
-        preset_grid.addWidget(QLabel("Preset:"), 0, 0)
+        preset_grid.addWidget(QLabel(_T.PRESET_LABEL), 0, 0)
         preset_grid.addWidget(self.inference_preset_combo, 0, 1)
         infer_v.addLayout(preset_grid)
 
@@ -1187,10 +1139,10 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # ----- Channels -----
         self.inference_channel1_combo = QComboBox()
-        self.inference_channel1_combo.addItems(["0: gray", "1: red", "2: green", "3: blue"])
+        self.inference_channel1_combo.addItems(list(_T.CHANNEL1_ITEMS))
         self.inference_channel1_combo.setCurrentIndex(2)  # default: green (membrane)
         self.inference_channel2_combo = QComboBox()
-        self.inference_channel2_combo.addItems(["0: none", "1: red", "2: green", "3: blue"])
+        self.inference_channel2_combo.addItems(list(_T.CHANNEL2_ITEMS))
         self.inference_channel2_combo.setCurrentIndex(1)  # default: red (nuclei)
         # 2026-05-26 horizontal-resize fix (mirrors Advanced Parameters):
         # AdjustToMinimumContentsLengthWithIcon + Expanding policy means
@@ -1203,23 +1155,11 @@ class TrainingAnnotationHITL2D(QWidget):
             _cb.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         _inf_chan1_label = QLabel(_T.CUR_MODEL_CHANNEL1_LABEL, self.curation_inference_group)
         _inf_chan1_label.setVisible(False)
-        _inf_chan1_label.setToolTip(
-            "The channel containing the objects you want segmented.\n"
-            "  • For cells: typically the membrane / cytoplasm stain.\n"
-            "  • For nuclei: the nuclear stain (DAPI, Hoechst, etc.).\n"
-            "  • Use '0: gray' to collapse all channels into grayscale.\n\n"
-            "When a patch is loaded, items show your viewer's channel "
-            "names (e.g. '1: DAPI'); otherwise Cellpose's RGB defaults."
-        )
+        _inf_chan1_label.setToolTip(_T.INFER_CHANNEL1_TIP)
         self.inference_channel1_combo.setToolTip(_inf_chan1_label.toolTip())
         _inf_chan2_label = QLabel(_T.CUR_MODEL_CHANNEL2_LABEL, self.curation_inference_group)
         _inf_chan2_label.setVisible(False)
-        _inf_chan2_label.setToolTip(
-            "Optional auxiliary channel that helps Cellpose separate "
-            "touching objects.\n"
-            "  • Typically the nuclear channel when segmenting cells.\n"
-            "  • Leave on '0: none' if not using."
-        )
+        _inf_chan2_label.setToolTip(_T.INFER_CHANNEL2_TIP)
         self.inference_channel2_combo.setToolTip(_inf_chan2_label.toolTip())
         # (the two channel combos live in the Model block, lifted out of
         # this disclosure)
@@ -1230,27 +1170,18 @@ class TrainingAnnotationHITL2D(QWidget):
         self.inference_flow_thresh.setDecimals(3)
         self.inference_flow_thresh.setSingleStep(0.05)
         self.inference_flow_thresh.setValue(0.4)
-        self.inference_flow_thresh.setToolTip(
-            "Cellpose flow error threshold.  Higher = more permissive "
-            "(keeps more masks).  Default 0.4."
-        )
+        self.inference_flow_thresh.setToolTip(_T.FLOW_THRESHOLD_TIP)
         self.inference_cellprob_thresh = QDoubleSpinBox()
         self.inference_cellprob_thresh.setRange(-10.0, 10.0)
         self.inference_cellprob_thresh.setDecimals(3)
         self.inference_cellprob_thresh.setSingleStep(0.1)
         self.inference_cellprob_thresh.setValue(0.0)
-        self.inference_cellprob_thresh.setToolTip(
-            "Cell probability threshold.  Lower = more masks (catches "
-            "dim cells but may add false positives).  Default 0."
-        )
+        self.inference_cellprob_thresh.setToolTip(_T.CELLPROB_THRESHOLD_TIP)
         self.inference_diameter_sb = QSpinBox()
         self.inference_diameter_sb.setRange(0, 512)
         self.inference_diameter_sb.setValue(0)
-        self.inference_diameter_sb.setSpecialValueText("Auto")
-        self.inference_diameter_sb.setToolTip(
-            "Expected object diameter in pixels.  0 = Auto (Cellpose "
-            "estimates from the model + data)."
-        )
+        self.inference_diameter_sb.setSpecialValueText(_T.AUTO_WORD)
+        self.inference_diameter_sb.setToolTip(_T.DIAMETER_TIP)
         # 2026-05-27: moved from Advanced Parameters where it was an
         # orphan widget never reaching any Cellpose call.  Now wired to
         # the inference SegmentationConfig.niter argument via
@@ -1258,26 +1189,16 @@ class TrainingAnnotationHITL2D(QWidget):
         self.inference_niter_dynamics = QSpinBox()
         self.inference_niter_dynamics.setRange(0, 10000)
         self.inference_niter_dynamics.setValue(0)
-        self.inference_niter_dynamics.setSpecialValueText("Auto")
-        self.inference_niter_dynamics.setToolTip(
-            "Number of dynamics simulation iterations during mask "
-            "recovery.  After the network predicts flow vectors, "
-            "Cellpose simulates particles following those vectors back "
-            "to cell centers — this is the iteration count for that "
-            "simulation.\n\n"
-            " • Auto (0): Cellpose picks ~2× diameter (good default).\n"
-            " • Higher: needed for unusually elongated or large cells "
-            "where the default doesn't iterate enough to reach centers.\n"
-            " • Lower: faster, fine for round/small cells."
-        )
+        self.inference_niter_dynamics.setSpecialValueText(_T.AUTO_WORD)
+        self.inference_niter_dynamics.setToolTip(_T.NITER_TIP)
         thresh_grid = QGridLayout()
         thresh_grid.setHorizontalSpacing(6)
         thresh_grid.setVerticalSpacing(4)
         for i, (label, widget) in enumerate([
-            ("Flow threshold:", self.inference_flow_thresh),
-            ("Cellprob threshold:", self.inference_cellprob_thresh),
-            ("Diameter (px):", self.inference_diameter_sb),
-            ("Dynamics iterations:", self.inference_niter_dynamics),
+            (_T.FLOW_THRESHOLD_LABEL, self.inference_flow_thresh),
+            (_T.CELLPROB_THRESHOLD_LABEL, self.inference_cellprob_thresh),
+            (_T.DIAMETER_LABEL, self.inference_diameter_sb),
+            (_T.NITER_LABEL, self.inference_niter_dynamics),
         ]):
             thresh_grid.addWidget(QLabel(label), i, 0)
             thresh_grid.addWidget(widget, i, 1)
@@ -1289,21 +1210,14 @@ class TrainingAnnotationHITL2D(QWidget):
         infer_v.addWidget(_inf_sep_c)
 
         # ----- Toggles + Apply (2-col checkbox grid) -----
-        self.inference_normalize_cb = QCheckBox("Normalize")
+        self.inference_normalize_cb = QCheckBox(_T.INFER_NORMALIZE)
         self.inference_normalize_cb.setChecked(True)
-        self.inference_normalize_cb.setToolTip(
-            "Per-channel intensity normalization (Cellpose default: ON)."
-        )
-        self.inference_rescale_cb = QCheckBox("Resample dynamics")
+        self.inference_normalize_cb.setToolTip(_T.INFER_NORMALIZE_TIP)
+        self.inference_rescale_cb = QCheckBox(_T.INFER_RESAMPLE)
         self.inference_rescale_cb.setChecked(True)
-        self.inference_rescale_cb.setToolTip(
-            "Resample flow dynamics at the model's expected diameter (default: ON)."
-        )
-        self.inference_invert_cb = QCheckBox("Invert image")
-        self.inference_invert_cb.setToolTip(
-            "Invert image intensity before prediction.  Use for dark-cells-"
-            "on-bright-background data (e.g. some phase contrast)."
-        )
+        self.inference_rescale_cb.setToolTip(_T.INFER_RESAMPLE_TIP)
+        self.inference_invert_cb = QCheckBox(_T.INFER_INVERT)
+        self.inference_invert_cb.setToolTip(_T.INFER_INVERT_TIP)
         toggle_grid = QGridLayout()
         toggle_grid.setHorizontalSpacing(12)
         toggle_grid.setVerticalSpacing(2)
@@ -1312,11 +1226,8 @@ class TrainingAnnotationHITL2D(QWidget):
         toggle_grid.addWidget(self.inference_invert_cb, 1, 0)
         infer_v.addLayout(toggle_grid)
 
-        self.apply_inference_params_button = QPushButton("Apply Inference Params")
-        self.apply_inference_params_button.setToolTip(
-            "Push the parameters above into the active inference config.  "
-            "Affects the next 'Predict' run."
-        )
+        self.apply_inference_params_button = QPushButton(_T.APPLY_INFERENCE_BTN)
+        self.apply_inference_params_button.setToolTip(_T.APPLY_INFERENCE_TIP)
         infer_v.addWidget(self.apply_inference_params_button)
 
         self._inference_collapsible.addWidget(self.curation_inference_group)
@@ -1347,36 +1258,12 @@ class TrainingAnnotationHITL2D(QWidget):
         # committed)" — so accepted pairs were filtered out + appeared
         # missing.  Tooltip spells out that "Finalize Accepted" is the
         # second step that promotes accepted -> staged ("finalized").
-        self.accept_annotation_button.setToolTip(
-            "Mark the selected slice(s) as ACCEPTED — their masks are "
-            "written to disk for this round.\n\n"
-            "Next step: click 'Finalize Accepted' to promote accepted "
-            "slices to FINALIZED, which makes them eligible for training "
-            "in the next round AND for cherry-pick import from another run."
-        )
+        self.accept_annotation_button.setToolTip(_T.ACCEPT_TIP)
         self.reject_annotation_button = QPushButton("Discard", parent=column)
         self.stage_current_view_button = QPushButton("Finalize Accepted", parent=column)
-        self.stage_current_view_button.setToolTip(
-            "Promote ALL accepted slices in the current view from "
-            "ACCEPTED to FINALIZED ('staged' internally).  This is the "
-            "step that:\n"
-            " • makes pairs visible to cherry-pick imports from other "
-            "runs (default filter is 'Finalized only')\n"
-            " • includes them in the next training round\n\n"
-            "Idempotent — clicking again with no new accepted slices is "
-            "a no-op."
-        )
+        self.stage_current_view_button.setToolTip(_T.FINALIZE_TIP)
         self.unstage_selected_button = QPushButton("Revert", parent=column)
-        self.unstage_selected_button.setToolTip(
-            "Reopen the selected slice(s) for editing — sends them back to "
-            "the editable 'curating' state regardless of current status "
-            "(accepted / finalized / committed).\n\n"
-            "This is the deliberate way to edit a finalized slice: the "
-            "annotator soft-blocks edits on accepted/finalized slices, so "
-            "you revert here first, edit, then re-Accept.\n\n"
-            "Committed slices (already used to train a round) prompt for "
-            "confirmation before reverting."
-        )
+        self.unstage_selected_button.setToolTip(_T.REVERT_TIP)
 
         self.launch_multiview_button = QPushButton("Open 2D annotator",
                                                    parent=column)
@@ -1477,8 +1364,8 @@ class TrainingAnnotationHITL2D(QWidget):
         self.data_to_add_list = L.build_staged_list(None)
         # (its floor, 60 px = Step 3's PR_LIST_MIN_H, is set once, by
         # ``build_staged_column``)
-        self.update_and_train_button = QPushButton("Train")
-        self.train_cancel_btn = QPushButton("Cancel")
+        self.update_and_train_button = QPushButton(_T.TRAIN_BTN_TEXT)
+        self.train_cancel_btn = QPushButton(_T.CANCEL_BTN_TEXT)
         self.training_progress_bar = QProgressBar()
         self.training_progress_bar.setTextVisible(False)
         self.training_stage_label = _TR.ElidedLabel("")
@@ -1486,17 +1373,15 @@ class TrainingAnnotationHITL2D(QWidget):
         self.loss_plot.setMinimumHeight(_TR.LOSS_MIN_H)
         # Keep legacy attribute for backward compatibility
         self.running_training_loss_plot = self.loss_plot
-        def _help(title, guide):
-            return lambda parent: help_button(
-                parent, guide_path=str(_STEP2_GUIDES_DIR / guide),
-                title=title, accent=_STEP2_ACCENT,
-                tooltip=f"Help: {title}")
+        def _help(title, key):
+            return lambda parent: _H.help_button_for(
+                parent, key, title, guides_dir=_STEP2_GUIDES_DIR)
 
         panel = QWidget()
         setup_col = _TR.build_setup_column(
             parent=panel, **setup,
             history_button=self.training_history_button,
-            help_factory=_help("Training setup", "step2_training_setup.md"))
+            help_factory=_help(_T.TRAIN_SETUP_TITLE, "training_setup"))
         # widgets the training lock greys that the controller's lock list does
         # not own, each restored to its OWN prior state on unlock
         setup_col.lock_extra = [
@@ -1509,11 +1394,12 @@ class TrainingAnnotationHITL2D(QWidget):
             self.model_selector]
         staged_col = _TR.build_staged_column(
             self.data_to_add_list, self.dataset_staging, parent=panel,
-            help_factory=_help("Staged for training", "step2_round_run.md"))
+            help_factory=_help(_T.TRAIN_STAGED_TITLE, "staged"))
         foot = _TR.build_training_foot(
             self.update_and_train_button, self.train_cancel_btn,
             self.training_progress_bar, self.training_stage_label,
-            self.loss_plot, self.loss_plot.mode_combo, parent=panel)
+            self.loss_plot, self.loss_plot.mode_combo, parent=panel,
+            loss_help_factory=_help(_T.LOSS_TITLE, "loss_curves"))
         # the plot takes Step 3's amber palette: lateral in the accent, axial
         # the second hue (D5); ``set_grade_by_round`` (the builder) keeps it
         self.loss_plot.set_palette(STEP3_PLOT_PALETTE)
@@ -1566,8 +1452,8 @@ class TrainingAnnotationHITL2D(QWidget):
         self.batch_sb.setValue(8)
         self.batch_sb.setSingleStep(4)
 
-        self.device_cpu = QRadioButton("CPU")
-        self.device_gpu = QRadioButton("GPU")
+        self.device_cpu = QRadioButton(_T.DEVICE_CPU)
+        self.device_gpu = QRadioButton(_T.DEVICE_GPU)
         self.device_gpu.setChecked(True)
 
         self.model_selector = QComboBox()
@@ -1589,33 +1475,15 @@ class TrainingAnnotationHITL2D(QWidget):
                 "transformer_cp3",
             ]
         )
-        self.model_selector.setToolTip(
-            "Starting model — the Cellpose weights TRAINING starts from when "
-            "no file is set below.  (This drives TRAINING; it is separate "
-            "from the 'Model source' dropdown in Curation, which only "
-            "chooses what the Predict button uses.)\n\n"
-            " • scratch = random initialization — true from-zero training.\n"
-            " • cyto3 / nuclei / cyto2_cp3 / ... = fine-tune from that stock "
-            "Cellpose model.\n\n"
-            "To start training from an OUTSIDE model file or a prior "
-            "checkpoint, put it in the file field below — it OVERRIDES "
-            "this starting model (that is NOT 'scratch').  In the continue "
-            "mode, round_01 onwards automatically inherits the previous "
-            "round's model and this starting model is ignored."
-        )
+        self.model_selector.setToolTip(_T.STARTING_MODEL_TIP)
 
         # Starting file — for fine-tuning from a prior model or imported one.
         self.starting_checkpoint_path = QLineEdit()
-        self.starting_checkpoint_path.setToolTip(
-            "Optional .model file to fine-tune training FROM — an OUTSIDE model "
-            "or a prior round's checkpoint.  When set it OVERRIDES the "
-            "starting model (training fine-tunes from this file, not from "
-            "scratch).  Leave empty to use the starting model.  Ignored in "
-            "the continue mode from round_01 on (the prior round's model is "
-            "used automatically)."
-        )
-        self.starting_checkpoint_path.setPlaceholderText("(optional) path to .model file...")
-        self.starting_checkpoint_browse = QPushButton("Browse")
+        self.starting_checkpoint_path.setToolTip(_T.STARTING_FILE_TIP)
+        self.starting_checkpoint_path.setPlaceholderText(
+            _T.STARTING_FILE_PLACEHOLDER)
+        self.starting_checkpoint_browse = QPushButton(
+            _T.STARTING_FILE_BROWSE_BTN)
 
         # The controller still writes this label; the ONE hint under the Mode
         # combo mirrors its warning, so it stays present but hidden.
@@ -1674,17 +1542,16 @@ class TrainingAnnotationHITL2D(QWidget):
         self.lr_db.setRange(1e-6, 1.0)
         self.lr_db.setSingleStep(0.0001)
         self.lr_db.setValue(0.01)
-        self.lr_db.setToolTip("Learning rate (Cellpose default: 0.01).")
+        self.lr_db.setToolTip(_T.ADV_LEARNING_RATE_TIP)
         self.wd_db = QDoubleSpinBox()
         self.wd_db.setDecimals(6)
         self.wd_db.setRange(0.0, 1.0)
         self.wd_db.setValue(0.0001)
-        self.wd_db.setToolTip("L2 weight decay (Cellpose default: 0.0001).")
+        self.wd_db.setToolTip(_T.ADV_WEIGHT_DECAY_TIP)
         self.minmask_sb = QSpinBox()
         self.minmask_sb.setRange(0, 100)
         self.minmask_sb.setValue(5)
-        self.minmask_sb.setToolTip(_T.ADV_MIN_OBJECTS_NOTE
-                                   + "  Cellpose default: 5.")
+        self.minmask_sb.setToolTip(_T.ADV_MIN_OBJECTS_TIP)
         adv_layout.addLayout(_field_row(
             _T.ADV_LEARNING_RATE, _T.ADV_ENGINE_NAMES["learning_rate"],
             self.lr_db))
@@ -1703,10 +1570,10 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # ----- Channels (mirrors Step 3 chan1/chan2 wording + tooltips) -----
         self.chan1_combo = QComboBox()
-        self.chan1_combo.addItems(["0: gray", "1: red", "2: green", "3: blue"])
+        self.chan1_combo.addItems(list(_T.CHANNEL1_ITEMS))
         self.chan1_combo.setCurrentIndex(2)  # default: green (membrane channel)
         self.chan2_combo = QComboBox()
-        self.chan2_combo.addItems(["0: none", "1: red", "2: green", "3: blue"])
+        self.chan2_combo.addItems(list(_T.CHANNEL2_ITEMS))
         self.chan2_combo.setCurrentIndex(1)  # default: red (nuclear channel)
         # 2026-05-26 horizontal-resize fix: keep a combo from growing the
         # column to its longest item.
@@ -1714,20 +1581,8 @@ class TrainingAnnotationHITL2D(QWidget):
             _cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             _cb.setMinimumContentsLength(8)
             _cb.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        _chan_tip1 = (
-            "The channel containing the objects you want segmented.\n"
-            "  • For cells: typically the membrane / cytoplasm stain.\n"
-            "  • For nuclei segmentation: the nuclear stain (DAPI, Hoechst, etc.).\n"
-            "  • Use '0: gray' to collapse all channels into grayscale.\n\n"
-            "When a patch is loaded, items show your viewer's channel "
-            "names (e.g. '1: DAPI'); otherwise Cellpose's RGB defaults."
-        )
-        _chan_tip2 = (
-            "Optional helper channel that helps Cellpose separate "
-            "touching objects.\n"
-            "  • Typically the nuclear channel when segmenting cells.\n"
-            "  • Leave on '0: none' if not using."
-        )
+        _chan_tip1 = _T.ADV_CHANNEL1_TIP
+        _chan_tip2 = _T.ADV_CHANNEL2_TIP
         self.chan1_combo.setToolTip(_chan_tip1)
         self.chan2_combo.setToolTip(_chan_tip2)
         chan_grid = QGridLayout()
@@ -1756,20 +1611,13 @@ class TrainingAnnotationHITL2D(QWidget):
         # inference thresholds, niter_dynamics and the mode stub were dead).
         self.norm_cb = QCheckBox(_T.ADV_NORMALIZE)
         self.norm_cb.setChecked(True)
-        self.norm_cb.setToolTip(
-            "Per-channel intensity normalization using 1st/99th percentile "
-            "rescale to [0,1].  Cellpose default: ON.  Disable only if "
-            "your inputs are already normalized."
-        )
+        self.norm_cb.setToolTip(_T.ADV_NORMALIZE_TIP)
         self.rescale_cb = QCheckBox(_T.ADV_RESCALE)
         self.rescale_cb.setChecked(True)
-        self.rescale_cb.setToolTip(
-            "Auto-resample each image to match Cellpose's expected cell "
-            "diameter.  Default: ON — almost always correct."
-        )
+        self.rescale_cb.setToolTip(_T.ADV_RESCALE_TIP)
         self.flow_cb = QCheckBox(_T.ADV_FLOWS)
         self.flow_cb.setChecked(True)
-        self.flow_cb.setToolTip(_T.ADV_FLOWS_NOTE)
+        self.flow_cb.setToolTip(_T.ADV_FLOWS_TIP)
         toggle_grid = QGridLayout()
         toggle_grid.setHorizontalSpacing(12)
         toggle_grid.setVerticalSpacing(2)
@@ -1780,8 +1628,8 @@ class TrainingAnnotationHITL2D(QWidget):
         adv_layout.addWidget(_note(_T.ADV_FLOWS_NOTE))
 
         # Save/Load config -- power feature, inside the Advanced section.
-        self.save_and_set_config_button = QPushButton("Save Config")
-        self.load_config_button = QPushButton("Load Config")
+        self.save_and_set_config_button = QPushButton(_T.SAVE_CONFIG_BTN)
+        self.load_config_button = QPushButton(_T.LOAD_CONFIG_BTN)
         cfg_actions = QHBoxLayout()
         cfg_actions.setSpacing(6)
         cfg_actions.addWidget(self.save_and_set_config_button)
@@ -1790,12 +1638,8 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # Training history button -- themed icon, no emoji; the builder
         # places it in the setup header.
-        self.training_history_button = QPushButton("History")
-        self.training_history_button.setToolTip(
-            "Open the Training History dialog (non-modal).  Shows every "
-            "round's init source, channels, pair count, and model "
-            "lineage across both buckets."
-        )
+        self.training_history_button = QPushButton(_T.HISTORY_BTN)
+        self.training_history_button.setToolTip(_T.HISTORY_TIP)
         self.training_history_button.setStyleSheet(SECONDARY_BTN_STYLE)
         apply_button_icon(self.training_history_button, "mdi6.history",
                           color=PANEL_GOLD)
@@ -1812,25 +1656,7 @@ class TrainingAnnotationHITL2D(QWidget):
         # "cumulative" / "scratch", so both stay in the new words (D15).
         self.training_mode_combo = QComboBox()
         self.training_mode_combo.addItems([_T.MODE_CONTINUE, _T.MODE_SCRATCH])
-        self.training_mode_combo.setToolTip(
-            "Both modes train on the SAME data — every accepted + staged pair "
-            "from prior rounds plus this round's staged pairs.  The only "
-            "difference is which weights each round STARTS from:\n\n"
-            " • Continue from the last round (cumulative): fine-tune from "
-            "the PREVIOUS round's model (round_01 onwards chains — the "
-            "starting model is ignored).  Faster convergence; the model "
-            "keeps what it learned.\n"
-            " • Start again from the starting model (from scratch): every "
-            "round restarts from the starting model / file instead of the "
-            "prior round.  What that means depends on the starting model:\n"
-            "      – 'scratch' = random init every round (true from-zero).\n"
-            "      – 'cyto3' / 'nuclei' / ...  = fine-tune that stock "
-            "Cellpose model fresh every round.\n"
-            "      – a file set  = fine-tune from that outside/prior file "
-            "every round.\n\n"
-            "Per bucket — choosing 'from scratch' for one view doesn't affect "
-            "the other bucket's model."
-        )
+        self.training_mode_combo.setToolTip(_T.MODE_TIP)
         return dict(
             model_name_lateral_label=self.model_name_lateral_label,
             model_name_axial_label=self.model_name_axial_label,
@@ -1890,14 +1716,13 @@ class TrainingAnnotationHITL2D(QWidget):
         # GPU status
         # both headers carry a ``?`` for step2_diagnostics.md
         self.diag_system_header = _section_header_with_help(
-            _T.DIAG_SYSTEM_HEADER, guide_filename="step2_diagnostics.md",
-            parent=panel)
+            _T.DIAG_SYSTEM_HEADER, parent=panel, help_key="diag_system")
         layout.addLayout(self.diag_system_header)
         _sdesc = QLabel(_T.DIAG_SYSTEM_DESC)
         _sdesc.setWordWrap(True)
         _sdesc.setStyleSheet(FLOW_SUBTITLE_STYLE)
         layout.addWidget(_sdesc)
-        self.gpu_status_label = QLabel("GPU: checking...")
+        self.gpu_status_label = QLabel(_T.DIAG_GPU_CHECKING)
         self.gpu_status_label.setStyleSheet(MONO_LABEL_STYLE)
         layout.addWidget(self.gpu_status_label)
         self._detect_gpu_for_diagnostics()
@@ -1909,8 +1734,7 @@ class TrainingAnnotationHITL2D(QWidget):
 
         # Log output
         self.diag_log_header = _section_header_with_help(
-            _T.DIAG_LOG_HEADER, guide_filename="step2_diagnostics.md",
-            parent=panel)
+            _T.DIAG_LOG_HEADER, parent=panel, help_key="diag_log")
         layout.addLayout(self.diag_log_header)
         _desc = QLabel(_T.DIAG_LOG_DESC)
         _desc.setWordWrap(True)
@@ -1930,22 +1754,23 @@ class TrainingAnnotationHITL2D(QWidget):
             import torch
             if torch.cuda.is_available():
                 name = torch.cuda.get_device_name(0)
-                self.gpu_status_label.setText(f"GPU: {name}")
+                self.gpu_status_label.setText(
+                    _T.DIAG_GPU_NAME.format(name=name))
                 self.gpu_status_label.setStyleSheet(
                     MONO_LABEL_STYLE.rstrip(";") + f"; color: {PANEL_OK_COLOR};"
                 )
             else:
-                self.gpu_status_label.setText("GPU: not available (CPU only)")
+                self.gpu_status_label.setText(_T.DIAG_GPU_NONE)
                 self.gpu_status_label.setStyleSheet(
                     MONO_LABEL_STYLE.rstrip(";") + f"; color: {PANEL_WARN_COLOR};"
                 )
         except ImportError:
-            self.gpu_status_label.setText("GPU: torch not installed")
+            self.gpu_status_label.setText(_T.DIAG_GPU_NO_TORCH)
             self.gpu_status_label.setStyleSheet(
                 MONO_LABEL_STYLE.rstrip(";") + f"; color: {PANEL_WARN_COLOR};"
             )
         except Exception:
-            self.gpu_status_label.setText("GPU: unknown")
+            self.gpu_status_label.setText(_T.DIAG_GPU_UNKNOWN)
             self.gpu_status_label.setStyleSheet(MONO_LABEL_STYLE)
 
     def _toggle_advanced_params(self, checked):

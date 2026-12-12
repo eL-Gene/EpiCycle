@@ -43,6 +43,8 @@ from packages.epicycle_preprocessing.recipe import (
 )
 from packages.epicycle_preprocessing.registry import REGISTRY
 
+from napari_epicycle.data_preparation import _step1_text as S1
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _STEP1_DIR = _REPO_ROOT / "napari_epicycle" / "data_preparation"
 _UI_PY = _STEP1_DIR / "ui.py"
@@ -146,8 +148,10 @@ class TestUiImportsStayStep1Local:
     # comment above says is fine — the rule is about CROSS-STEP imports.
     # `ui_shell._guides` (2026-10-13): the shared help-guide resolver, the same
     # shared layer as `ui_shell.theme` -- not a step.
+    # `_step1_text` (S1-1): Step 1's own words, imported as a module
+    # (`from . import _step1_text as S1`, read as its name here).
     ALLOWED_RELATIVE = {(2, "ui_shell.theme"), (2, "ui_shell._guides"), (1, "controller"),
-                        (1, "logic"), (1, "_paths")}
+                        (1, "logic"), (1, "_paths"), (1, "_step1_text")}
 
     def test_no_unexpected_relative_imports(self):
         tree = ast.parse(_read(_UI_PY))
@@ -155,7 +159,8 @@ class TestUiImportsStayStep1Local:
             (n.level, n.module or "", n.lineno)
             for n in ast.walk(tree)
             if isinstance(n, ast.ImportFrom) and n.level
-            and (n.level, n.module or "") not in self.ALLOWED_RELATIVE
+            and (n.level, n.module or ".".join(a.name for a in n.names))
+            not in self.ALLOWED_RELATIVE
         ]
         assert not unexpected, f"cross-step relative import: {unexpected}"
 
@@ -317,8 +322,8 @@ class TestShellReachesStep1ByName:
     REGISTRATIONS = (
         '("project_setup", "output_file_path")',
         '("project_setup", "extracted_roi_list")',
-        '("project_setup", "extract_roi", "ROI extraction triggered")',
-        '("project_setup", "save_reviewed_roi", "ROI export triggered")',
+        '("project_setup", "extract_roi", "Pressed Extract checked")',
+        '("project_setup", "save_reviewed_roi", "Pressed Export checked → Library")',
         'getattr(widget, "extracted_roi_list", None)',
     )
 
@@ -673,9 +678,9 @@ class TestSubsectionHelp:
     """`?` buttons and their guides."""
 
     def test_guides_are_registered(self, widget):
-        """v1 only builds a `?` whose guide is really on disk, so this is the
-        number of guides that have been WRITTEN, not the number planned."""
-        assert len(widget._help_guides) >= 2
+        """Every section header builds its `?` (a guide not written yet opens
+        the "Guide not yet written" page), so all twelve are registered."""
+        assert len(widget._help_guides) == 12
 
     def test_every_guide_is_a_step1_markdown(self, widget):
         bad = [g for g in widget._help_guides
@@ -683,8 +688,7 @@ class TestSubsectionHelp:
         assert not bad, f"guide names must be step1_*.md: {bad}"
 
     def test_session_guide_is_written(self):
-        """Phase 1 names this as the one guide to author first; the `?`
-        buttons whose guide is not written yet are not built at all (v1)."""
+        """Phase 1 names this as the one guide to author first."""
         assert (_GUIDES_DIR / "step1_session.md").is_file()
 
     def test_help_buttons_are_connected(self, widget):
@@ -1875,7 +1879,8 @@ class TestRecipeBuilder:
         assert by_text["CLAHE"].isEnabled()
         for op in REGISTRY:
             if op.implemented:
-                assert any(op.label in t for t in by_text), op.label
+                assert any(S1.op_label(op.key, op.label) in t
+                           for t in by_text), op.label
 
     def test_menu_geometry_group_is_all_channels(self, widget):
         widget.update_image_layer_list(["cad"])
@@ -2516,7 +2521,7 @@ class TestReviewLibrary:
 
     def test_bulk_commit_name_retained_but_hidden(self, widget):
         """F1 retires ④'s export button but KEEPS the `save_reviewed_roi` name:
-        `workflow_shell.py:1418` logs "ROI export triggered" on it and
+        `workflow_shell.py` logs "Pressed Export checked → Library" on it and
         `_set_step1_busy`'s literal list references it, so the widget must stay
         alive — just hidden (③ Extract now performs the write)."""
         assert widget.save_reviewed_roi.text() == "Export checked → Library"
@@ -5771,7 +5776,8 @@ class TestV1HideList:
             assert by_text[label].isEnabled()
         for op in REGISTRY:
             if op.implemented:
-                assert any(op.label in t for t in texts), op.label
+                assert any(S1.op_label(op.key, op.label) in t
+                           for t in texts), op.label
 
     def test_dead_controls_are_hidden(self, widget):
         # Present (the controller binds these by name) but not shown.
@@ -5796,12 +5802,14 @@ class TestV1HideList:
                 assert btn.isHidden(), f"{btn.text()} placeholder still shown"
             assert "spec " not in btn.toolTip(), btn.toolTip()
 
-    def test_every_visible_help_button_has_a_guide_on_disk(self, widget):
-        """A `?` that opens a 'not written yet' page is worse than no `?`."""
+    def test_every_help_button_names_a_planned_step1_guide(self, widget):
+        """Every `?` is built, written or not (Step 3's way: a guide not
+        written yet opens the "Guide not yet written" page); each names one
+        of the six Step 1 guides."""
+        from napari_epicycle.data_preparation.ui import STEP1_HELP
         assert widget._help_guides, "no help buttons wired at all"
-        missing = [g for g in widget._help_guides
-                   if not (_GUIDES_DIR / g).is_file()]
-        assert not missing, f"`?` buttons with no guide file: {missing}"
+        planned = {g for g, _c, _s in STEP1_HELP.values()}
+        assert set(widget._help_guides) == planned
 
     def test_the_help_buttons_that_do_resolve_are_still_wired(self, widget):
         from qtpy.QtWidgets import QPushButton
@@ -5965,3 +5973,153 @@ def test_the_add_step_menu_routes_through_the_bound_slot(widget):
     assert seen == [tuple(acts[0].data())]
     assert seen[0][0] == 1
 
+
+
+# ---------------------------------------------------------------------------
+# Launched-window fixes (2026-12): the recipe header band, the voxel reset
+# button's glyph, the workspace status line.
+# ---------------------------------------------------------------------------
+
+class TestRecipeHeaderBand:
+    """Each ② card's header carries the channel's colour band.  Its style sheet
+    must parse: a sheet Qt cannot parse is dropped whole (and logged as "Could
+    not parse stylesheet"), so the band is never drawn."""
+
+    def _heads(self, widget):
+        from qtpy.QtWidgets import QWidget as _QW
+        return [w for w in widget.recipe_columns_container.findChildren(_QW)
+                if w.objectName() == "recipeHd"]
+
+    def test_the_header_sheet_has_balanced_braces(self, widget):
+        widget.update_image_layer_list(["cad", "nuc"])
+        heads = self._heads(widget)
+        assert len(heads) == 2
+        for head in heads:
+            sheet = head.styleSheet()
+            assert "}}" not in sheet and "{{" not in sheet, sheet
+            assert sheet.count("{") == sheet.count("}") == 1, sheet
+
+    def test_qt_parses_the_header_sheet(self, widget):
+        from qtpy.QtCore import qInstallMessageHandler
+        seen = []
+        old = qInstallMessageHandler(lambda _t, _c, msg: seen.append(msg))
+        try:
+            widget.update_image_layer_list(["cad"])
+            for head in self._heads(widget):
+                head.ensurePolished()
+                head.grab()
+        finally:
+            qInstallMessageHandler(old)
+        assert not [m for m in seen if "Could not parse stylesheet" in m], seen
+
+
+class TestVoxelResetGlyph:
+    """The reset button beside the voxel size boxes is 24 px square.  It
+    carries the house's qtawesome icon at 16 px (a text glyph drew blank
+    under the secondary style's padding, then as a ~6 px ring)."""
+
+    def test_the_button_carries_the_restore_icon(self, widget):
+        btn = widget.voxel_reset_button
+        assert not btn.icon().isNull(), "no icon on the reset button"
+        assert btn.iconSize().width() == 16
+        assert btn.text() == ""
+
+    def test_the_icon_fits_inside_the_button(self, widget):
+        from qtpy.QtWidgets import QStyle, QStyleOptionButton
+        btn = widget.voxel_reset_button
+        btn.ensurePolished()
+        opt = QStyleOptionButton()
+        btn.initStyleOption(opt)
+        rect = btn.style().subElementRect(QStyle.SE_PushButtonContents, opt, btn)
+        assert btn.iconSize().width() <= rect.width(), rect.width()
+        assert btn.iconSize().height() <= rect.height(), rect.height()
+
+
+    def test_the_line_below_names_the_icon_the_same_way(self, widget):
+        """The status line under the boxes says "↺ to restore detected"; the
+        button now shows an icon, so its tooltip and the guide name it ↺."""
+        assert "↺" in widget.voxel_reset_button.toolTip()
+        guide = (_GUIDES_DIR / "step1_load_voxel.md").read_text(encoding="utf-8")
+        assert "**↺** (the round-arrow button right of the X box)" in guide
+
+
+class TestWorkspaceStatusLine:
+    """The Session box's status line reads a workspace's patches where they
+    live (``artifacts/step1/patches/``), not only the folder root."""
+
+    def test_a_workspace_with_patches_but_no_root_files_is_not_empty(
+            self, widget, tmp_path):
+        patches = tmp_path / "artifacts" / "step1" / "patches"
+        patches.mkdir(parents=True)
+        for i in range(3):
+            (patches / f"p_{i}.tiff").write_bytes(b"")
+        (tmp_path / "step1_state.json").write_text("{}", encoding="utf-8")
+        widget._update_workspace_status(str(tmp_path))
+        text = widget.workspace_status_label.text()
+        assert "empty" not in text, text
+        assert "3 patch(es)" in text, text
+
+    def test_a_state_file_alone_reads_as_no_patches_yet(
+            self, widget, tmp_path):
+        (tmp_path / "step1_state.json").write_text("{}", encoding="utf-8")
+        (tmp_path / "artifacts" / "step1" / "patches").mkdir(parents=True)
+        widget._update_workspace_status(str(tmp_path))
+        label = widget.workspace_status_label
+        assert "no patches yet" in label.text(), label.text()
+        assert "0 patch" not in label.text()
+        assert "#6abf69" not in label.styleSheet()     # not the green "ready"
+
+    def test_a_name_in_both_folders_counts_once_and_tif_case_is_ignored(
+            self, widget, tmp_path):
+        patches = tmp_path / "artifacts" / "step1" / "patches"
+        patches.mkdir(parents=True)
+        (patches / "a.tif").write_bytes(b"")
+        (patches / "B.TIF").write_bytes(b"")
+        (patches / "C.TIFF").write_bytes(b"")
+        (tmp_path / "a.tif").write_bytes(b"")        # the same patch, legacy
+        widget._update_workspace_status(str(tmp_path))
+        assert "3 patch(es)" in widget.workspace_status_label.text()
+
+    def test_a_bare_folder_still_reads_empty(self, widget, tmp_path):
+        widget._update_workspace_status(str(tmp_path))
+        assert "empty" in widget.workspace_status_label.text()
+
+    def test_legacy_root_patches_still_count(self, widget, tmp_path):
+        (tmp_path / "a.tif").write_bytes(b"")
+        widget._update_workspace_status(str(tmp_path))
+        assert "1 patch(es)" in widget.workspace_status_label.text()
+
+
+class TestSourceCardAndBoxStylePopup:
+    """A source whose shape has not been read shows a dash, not a bare "?";
+    the ④ box-style popup's frame rule boxes the popup only, not each child."""
+
+    def test_an_unread_shape_is_not_a_question_mark(self, widget):
+        item = QListWidgetItem()
+        item.setData(Qt.UserRole, "C:/data/wound_d3.tif")
+        item.setData(Qt.UserRole + 1, "wound_d3")
+        widget.source_file_list.addItem(item)
+        widget.output_file_path.setText("")
+        widget.controller._scanned_files = [{"stem": "wound_d3", "shape": None}]
+        widget.controller._refresh_source_file_list()
+        detail = item.text().split("\n", 1)[1]
+        assert "?" not in detail, item.text()
+        assert "—" in detail, item.text()
+
+    def test_the_popup_frame_rule_is_scoped_to_the_popup(self):
+        from napari_epicycle.data_preparation.controller import (
+            _BOX_STYLE_POPUP_STYLE,
+        )
+        rules = re.findall(r"([^{}]+)\{([^}]*)\}", _BOX_STYLE_POPUP_STYLE)
+        bordered = [sel.strip() for sel, body in rules
+                    if "border:" in body and "border: 0" not in body]
+        assert bordered == ["#boxStylePopup"], bordered
+
+    def test_the_popup_carries_the_scoped_name(self, widget):
+        pop = widget.controller._build_box_style_popup("p1")
+        try:
+            assert pop.objectName() == "boxStylePopup"
+            assert pop.styleSheet().lstrip().startswith("#boxStylePopup")
+        finally:
+            pop.close()
+            pop.deleteLater()

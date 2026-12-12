@@ -1,237 +1,272 @@
-# Project Workspace
+# Session — the workspace and your sources
 
-The workspace is the folder EpiCycle keeps this project in. Everything Step 1
-produces — the image patches you extract and the metadata recording where each
-one came from — is written inside it, and every later step reads back out of it.
+<!-- quick card | the-workspace -->
+**Open or start a workspace**
 
-Pick one workspace per project and stay in it. Steps 2 through 5 all look in the
-same place, so pointing Step 1 somewhere new means the later steps will not find
-your patches.
+> The workspace is the project folder every step reads and writes. Your patches and their records go in it.
 
-## Choosing a folder
+1. Press **Browse** under Workspace and pick a folder. An empty folder starts a new project.
+2. The line under the field says what Step 1 found in the folder.
+3. Steps 2 to 5 take the same folder the first time you open them.
+4. When napari opens again, Step 1 opens this folder by itself.
 
-Click **Browse** and pick a folder; that folder is the workspace (you can make a
-new, empty one in the folder picker). An empty folder is a perfectly good starting point — the
-structure inside is created for you at your first export.
+Tip: Keep the workspace apart from your raw images. Step 1 writes only into the workspace, never into your image files.
 
-The status line underneath tells you what EpiCycle found:
+Related: [The workspace](#the-workspace) · [What the folder holds](#under-the-hood) · [Add your image stacks](#sources)
+<!-- /quick -->
+
+<!-- quick card | sources -->
+**Add your image stacks**
+
+> A source is one of your image stacks, listed in this project. Adding one copies nothing and cuts nothing.
+
+1. Press **+ Add** beside Sources and pick a folder of TIFF files.
+2. Each TIFF in the folder gets a row: its name, its file, its dimensions and its patch count.
+3. A row with 0 patches is normal: you cut patches later, in Draw & Extract.
+4. Click a row to pick that source, then load it in Load & Adjust.
+
+Tip: Only sources you work with come back next session: named, given a voxel size, order or recipe, prepared or extracted.
+
+Related: [Sources](#sources) · [Load a source](step1_load_source.md)
+<!-- /quick -->
+
+<!-- quick card | naming-a-source -->
+**Name a source**
+
+> The name you give a source starts the name of every patch cut from it.
+
+1. Click the source's row under Sources.
+2. Type a short name in **Name**, then press **Enter** or click elsewhere.
+3. The line under the field shows the next patch names, numbered on from the patches already on disk.
+4. The file keeps its own name. Only the label in Step 1 changes.
+
+Tip: Patches already extracted keep their names. Pick a name you will still recognise in a figure months from now.
+
+Related: [Naming a source](#naming-a-source) · [Sources](#sources)
+<!-- /quick -->
+
+<!-- quick card | find-the-original-file -->
+**Reattach a moved image file**
+
+> Point a source back at its image file after the file was moved, renamed or left behind in a copy.
+
+1. A source whose file is gone says source moved, in amber, in its row.
+2. Press **Find the original file…** under **Load**, or right-click the row.
+3. Pick the file. With the same dimensions it is reattached at once.
+4. Other dimensions but the same file size: Step 1 asks first. Neither: it is refused.
+
+Tip: A prepared source still opens from its copy, but **Prepare for large-data viewing** and **Process whole volume** stay grey.
+
+Related: [Find the original file](#find-the-original-file) · [Moving a project](#moving-a-project-to-another-computer)
+<!-- /quick -->
+
+<!-- quick card | session-summary -->
+**Read the box counters**
+
+> Three counters under Session Summary. They update after an extract, a snap, a trim or a delete.
+
+1. **staged**: the patches your last Extract wrote. They are on disk.
+2. **captured**: the other patches in the Review & Library list, on disk too.
+3. **new**: the boxes in the Draw & Extract list, minus the staged ones.
+4. Adding a box does not update them; the next extract does.
+
+Tip: Every patch is saved the moment Extract writes it. Boxes you never extracted are gone when napari closes.
+
+Related: [Session Summary](#session-summary) · [Leaving Step 1](#leaving-step-1-and-coming-back)
+<!-- /quick -->
+
+Session holds the project folder, the image stacks you work from and three counters for your boxes. Pick the workspace first: every later step reads it.
+
+## How Session works
+
+Session is where a Step 1 project starts.
+
+The workspace is the project folder. Everything Step 1 writes goes inside it: the patches you extract, a small record beside each one saying where it came from, and Step 1's own record of your sources and settings. Steps 2 to 5 read the same folder.
+
+A source is one of your original image stacks, as a TIFF file. Step 1 lists it and remembers how you set it up; the file itself is never copied or changed. A [patch](step3_terms.md#patch) is a 3D crop you cut from a source with a box. Patches are what the later steps segment.
+
+The usual order runs down the panel:
+
+1. **Session**: pick the workspace, add your stacks, name each one.
+2. **Load & Adjust**: load a source, check its voxel size, process it if you want.
+3. **Draw & Extract**: draw boxes and extract them as patches.
+4. **Review & Library**: look over the patches on disk and trim their depth.
+
+Quoted sentences (in straight double quotes) are exactly what the page says.
+
+## The workspace
+
+Which folder the project lives in, and what its line says.
+
+Press **Browse** and pick a folder: that folder is the workspace. The folder window can make a new, empty folder too. Step 1 writes into an `artifacts` folder inside it, made at your first extract.
+
+The line under the field says what Step 1 found:
 
 | What it says | What it means |
 |---|---|
-| ✔ Existing workspace — N patch(es) | The folder has image files (.tif) at its top level; N counts those files only. |
-| ✔ Directory exists — empty | No image files at the top of the folder. A fresh workspace reads this — and so can a project you worked on before, because its patches are kept in folders inside it. It does not mean your work is gone. |
-| ⚠ Directory does not exist | It will be created at your first export. Fine for a new project — but look twice if you expected to find existing work here, because it usually means a typo or a moved folder. |
+| "✔ Existing workspace — 12 patch(es), 12 metadata file(s)" | The folder holds patches. Step 1 counts the .tif and .tiff files at the top of the folder and in its patches folder, each name once, and the small record files beside them. |
+| "✔ Existing workspace — no patches yet" | Step 1 has worked here before (its record file or patches folder is there), but no patch is on disk yet. |
+| "✔ Directory exists — empty (ready for export)" | Step 1 has never written here. A fresh workspace reads like this. |
+| "⚠ Directory does not exist — will be created on export" | The path typed into the field is not on disk. Check it for a typo, or press **Browse**. |
 
-## One workspace, shared by every step
+Pick one workspace per project and stay in it. A step pointed at another folder will not find your patches.
 
-You choose the workspace once — **in whichever step you happen to be in** —
-and the others pick it up on their own the first time you open them, with
-their path box already filled in. You never have to find the same folder five
-times, and you do not have to come back to Step 1 to set it: coming back to a
-project and pressing Browse in Step 3 works exactly as well.
+### One folder for every step
 
-When the workspace changes, Project Setup closes the project you are leaving:
-the image you had loaded comes off the canvas along with its boxes and
-overlays, and the Sources list is rebuilt from the new folder — so nothing on
-screen ever belongs to a project you have moved away from. Sources you had only
-browsed to, without registering them in the project, are dropped with it; the
-new folder's registered sources are listed instead. If an extraction, a Prepare,
-a whole-volume Process or a trim is still running, the change is declined
-instead: a line under the path box asks you to finish or cancel that job first,
-and Project Setup stays on its current folder until you do.
+Press **Browse** in any step and the other steps take that folder the first time you open them, with their field already filled in. You never pick the same folder five times.
 
-Under each step's title there is a line that tells you where that step is
-working:
+Pressing **Browse** is the only thing that changes a step's folder. A step you pointed somewhere else by hand keeps its folder. The line under that step's title then turns amber; hover over it to see both folders.
+
+The line under each step's title says where that step works:
 
 | Colour | What it says | What it means |
 |---|---|---|
-| Red | Choose a workspace folder to begin. | Step 1, with nothing chosen yet. Nothing will load. |
-| Red | Set a workspace in Project Setup before running this step. | Steps 2 to 5, with nothing chosen yet. |
-| Green | Workspace: … (shared across steps) | This step is using the shared workspace. |
-| Amber | Workspace: … (different from the shared workspace) | You pressed Browse in that step earlier, and the shared folder has since moved somewhere else. That step stays where you put it. Hover the line to see both folders. |
-| Red | That workspace folder is no longer where it was. | The folder has been moved, renamed or deleted since you chose it. Press Browse and point at its new location. |
+| Red | *Choose a workspace folder to begin.* | Step 1 has no folder yet. Nothing will load. |
+| Green | *Workspace: … (shared across steps)* | This step uses the shared folder. |
+| Amber | *Workspace: … (different from the shared workspace)* | You pressed **Browse** in this step earlier; the shared folder has moved since. |
+| Red | *That workspace folder is no longer where it was.* | The folder was moved, renamed or deleted. Press **Browse** and point at its new place. |
 
-Underneath it a second line sometimes appears, about the step you are on:
+### Changing the workspace
 
-| Where | What it says | What it means |
-|---|---|---|
-| Step 2 | No run yet — click New Run to start training. | The project has no training run yet. Nothing is wrong; make one when you are ready. Until then Step 2 saves nothing here. |
-| Step 2, Step 3 | This project uses the old folder layout. Press Browse and pick this same folder to update it. | The project was made by an older version. Step 3 only reads it until you press Browse and pick the same folder, which updates it properly. Step 2 may keep adding to it in the old layout until then (it never moves or deletes anything). |
-| Step 3, Step 4 | No trained 2D model in this workspace yet… | Step 2 has not finished a training round in this project. |
+A new workspace is a new project. Step 1 first closes the one you leave: the image comes off the canvas with its boxes and outlines, and the Sources list is rebuilt from the new folder's records.
 
-The line is always there, it updates the moment you pick a folder, and hovering
-it shows the full path. If the panel is narrow the middle of the path is
-shortened so the drive and the folder name stay readable, and you can select
-the text with the mouse to copy it.
+Step 1 refuses the change while one of its jobs runs: a source being read, a Prepare, a whole-volume Process, an extract or a trim. The line under the field then says "Finish or cancel the running job before changing the workspace." The field keeps the old folder.
 
-The panel on the left shows the same thing in short: the folder's name in bold
-(hover for the full path), and one line about the step you are on — how many
-patches, which run, which patch, how many stacks.
+### Opening the last workspace
 
-**Pressing Browse is the only thing that changes a step's folder** — and it
-also makes that folder the shared one for every step that is still following
-along. Opening a step never overrides a folder you chose there by hand: a step
-you pointed somewhere else keeps its folder and turns amber, until you browse
-it back (or the shared folder comes back to it).
+When napari opens, Step 1 opens the folder you used last, as if you had pressed **Browse**. Your sources are listed again; no image loads until you press **Load**. While it opens, the line at the top says *Opening* and the folder's name.
 
-## EpiCycle remembers your last workspace
+Only a folder that already holds an EpiCycle workspace opens by itself. One that needs a repair or the old-layout update is named in the line at the top instead: press **Browse** to open it, and Step 1 repairs it or asks before updating. A moved folder, or a network path with no drive letter, leaves the field empty.
 
-When you reopen napari, EpiCycle opens the folder you used last, the same as
-picking it with Browse: Step 1's box shows it, Step 1's sources are listed again
-in ②, and the line at the top says the workspace is shared across steps. The
-other steps pick it up when you open them. No source image is loaded until you
-press Load. A folder that needs the old-layout migration, or a repair, is not
-opened by itself and is not put in the box; the line under the top one names it
-instead. Press Browse to open it: EpiCycle then makes the repair, or asks before
-migrating an old layout (the Browse window starts in that folder). With
-a large project the panel can stop responding for about a second, just after it
-appears, while the sources are listed.
+## Sources
 
-While it opens, the line at the top reads "Opening" and the folder's name. Only
-a folder that already holds an EpiCycle workspace (a step has saved something
-in it, or it has an artifacts folder) is opened this way. If it has been moved or renamed the box starts empty
-again; if it holds no workspace yet, or it is a network location without a
-drive letter (a path starting with `\\`), the box shows the path but nothing is
-opened, and the line at the top asks you to choose a workspace folder. If you
-want a different project, just press Browse.
+The stacks this project works from, and what each row says.
 
-## Where to put it
+Press **+ Add** beside the Sources title and pick a folder. Every TIFF in it gets a row, and the status line in Load & Adjust says, for example, "Found 3 TIFF file(s)". Adding a source extracts nothing: a source with 0 patches is normal.
 
-Somewhere you can find again, and somewhere with room. Extracted patches are
-image data: one 3-channel patch of 256×256×60 voxels is roughly 24 MB, and a
-working project usually holds dozens.
+**What a row shows.** The source's name in bold; its file name after ↳; its dimensions and patch count, for example `61×2×1024×1024 • 4 patch(es)`; then its size, pixel type and axes. The size turns amber when the stack is larger than the free memory. A row whose file is gone adds "⚠ source moved — relocate".
 
-Two practical cautions:
+**What is kept.** Step 1 keeps a source's record once you work with it: a name, a voxel size, an axis order or a recipe, a Prepare or an extract. Those sources come back next session. A source you only added or clicked on is listed for this session only; loading it does not keep it either.
 
-- **Local disks are much faster than network drives.** Reading and writing image
-  stacks over a network share can make loading and extraction feel broken when
-  it is only slow.
-- **Keep the workspace separate from your raw microscopy data.** The workspace is
-  something EpiCycle writes into; your originals should stay untouched and backed
-  up elsewhere. Step 1 never modifies your source files, and keeping them in a
-  different folder makes that separation obvious.
+**Before any source.** The list says "No sources yet — press + Add and pick a folder of TIFFs."
 
-## What EpiCycle keeps in the folder
+**Channels.** The line under **Name** lists the loaded source's channels, for example "Channels: ▪wound_d3_ch0 ▪wound_d3_ch1 · named in Draw & Extract". You name and order the channels in Draw & Extract.
 
-Everything EpiCycle writes lives in two places: `step1_state.json` — the record
-of your sources, boxes and settings — and an `artifacts` folder holding the
-data itself.
+## Naming a source
 
-Inside `artifacts/step1` you will find:
+The name you give a source becomes its patches' first word.
 
-- `patches/` — the patches you extracted, plus a small `_metadata.json` beside
-  each one.  This is the folder Steps 2 and 3 read from by default.
-- `state_backup/` — one copy of the previous `step1_state.json`.  EpiCycle
-  rotates it there before every save, so if the current file is ever damaged
-  there is a recoverable predecessor.  You never need to touch it; it is kept
-  out of the main folder so the project stays readable.
-- `exports/` — snapshots you saved from the viewer.  It appears the first time
-  you actually save one, not merely when you open the save dialog.
+Click the source's row, type a short name in **Name** and press **Enter** or click elsewhere: Step 1 saves it. A source left unnamed uses its file name without the extension.
 
-Older projects may still have a `step1_state.json.bak` sitting in the main
-folder from before the backup moved.  It is simply ignored — not read, not
-deleted.  You can remove it yourself if you like.
+The line under the field shows the names to come, for example "Patches will be named wound_d3_patch_5, wound_d3_patch_6, …". Numbering goes on from the highest patch of that name already on disk, so no patch is overwritten.
 
-## Sources versus patches
+Renaming is safe. Step 1 knows the source by its file, not by its name, and patches already extracted keep the names they were written under. Only new patches take the new name.
 
-Two different things, and the difference matters:
+## Session Summary
 
-- A **source** is one of your original image stacks, registered with the project
-  so EpiCycle remembers it. Registering records a reference — the file itself is
-  never copied or altered.
-- A **patch** is a smaller region you drew a box around and extracted from a
-  source. Patches are the units the rest of the pipeline segments.
+Three counters for your boxes and patches.
 
-A source can sit in your project with **zero** patches, and that is a normal,
-valid state — it just means you have not drawn any boxes in it yet. Adding a
-source and extracting from it are separate actions.
+| Counter | What it counts |
+|---|---|
+| **staged** | The patches the last Extract wrote. Each new Extract starts this count again. |
+| **captured** | The other patches listed in Review & Library: earlier extracts, this session or before. |
+| **new** | The boxes in the Draw & Extract list, minus the staged patches. |
 
-## The session summary
+All staged and captured patches are on disk: Extract writes each one to the workspace at once. The two words only say which Extract wrote it.
 
-The three counters below the workspace track where your boxes stand:
+The counters update after an extract, a snap, a trim or a delete. Adding a box does not update them, so **new** can lag until the next of those.
 
-- **new** — drawn on the image, nothing extracted from them yet.
-- **staged** — extracted during *this* session. Extract writes the patch
-  straight into the workspace, so these are already files on disk; the counter
-  is simply telling you what you have cut since you opened napari.
-- **captured** — extracted in an *earlier* session and restored from the
-  workspace when you reopened it. Also files on disk, and locked against edits,
-  so a patch that Step 2 has already trained on cannot shift underneath it.
-
-Both staged and captured patches are safely written; the split is only about
-*when* they were cut, not about whether they have been saved.
+Draw & Extract starts empty every session. Boxes you drew and did not extract are not kept: extract them before you close napari.
 
 ## Leaving Step 1 and coming back
 
-Moving to another step puts your image away: the picture disappears from the
-canvas and the status line says so. Nothing is lost — your sources, recipe and
-extracted patches are all still there, and the Review & Library list stays fully
-usable — you simply click **Load** again when you want to see the
-image.  Drawing boxes and extracting do need the image on screen, so those wait
-for that Load and will tell you so.
+What happens to the image when you open another step.
 
-## Coming back to a project
+Opening another step puts your image away: it leaves the canvas. Nothing is lost. Your sources, recipes and patches stay, and Review & Library keeps working.
 
-Reopening a workspace restores what was written to disk — your sources and the
-patches you extracted. Boxes you drew but never extracted are **not** restored: if
-you draw a set of boxes, extract nothing, and close napari, you will need to draw
-them again. Extract before you stop for the day.
+Back in Step 1, the line under **Load** says "Source unloaded when you left Step 1 — click Load to view it again." Drawing boxes and extracting need the image, so they wait for that Load.
 
-## Naming
+## Find the original file
 
-Each source can carry a short, readable **alias**, and that alias becomes the
-prefix on every patch extracted from it — a source aliased `wound_d3` yields
-`wound_d3_patch_1`, `wound_d3_patch_2`, and so on. Pick something you will still
-recognise in a figure caption months from now.
+Point a source back at its image file when the file moved.
 
-The original filename is always kept, so renaming is safe: it changes the label,
-never the link back to your data. Renaming affects only *new* patches — ones you
-already extracted keep the name they were written under.
+Use it when a file was renamed, moved to another drive, or left behind when the workspace was copied. Press **Find the original file…** under **Load** in Load & Adjust, or right-click the source's row and pick the same words.
 
-## Moving a project between computers
+1. Pick the file in the window that opens.
+2. Same dimensions as the source (depth, height and width): Step 1 reattaches it at once. The line under **Load** starts "✔ Now using" and names the file.
+3. Other dimensions but the same file size: Step 1 asks "Is this the same image?" and says why. **No** is the default and changes nothing.
+4. Neither the dimensions nor the size agree: Step 1 refuses with "That doesn't look like the same image — it's a different size."
 
-You can copy a whole workspace to another machine — a laptop, a shared drive, a
-new PC — and carry on where you left off.
+A file that already has its own row with work behind it is refused too: "That file is already registered as wound_d3 — choose it in the list instead."
 
-**If you copy the image data too**, just browse to it in its new location and
-load it as usual. EpiCycle recognises the file as one it already knows — it
-compares the **filename**, the file size and the image dimensions, ignoring only
-the folder the file sits in — and quietly re-attaches it to the source it was
-already registered as. Your extracted patches stay linked to it, and there is
-nothing to re-prepare.
+Warning: Pick the same image. A different file with the same dimensions is accepted, and the source's prepared copy and patches would then sit beside the wrong pixels.
 
-The filename has to match because size and dimensions on their own are not
-enough to tell two images apart: two stacks from the same microscope, same
-objective, same settings routinely share both. If you also **renamed** the file,
-use **Find the original file…** below — that asks you before it commits.
+### Moving a project to another computer
 
-**If you copy only the workspace** and leave the originals behind, a source you
-had already prepared still opens: EpiCycle shows you the prepared copy it keeps
-inside the workspace, with an amber line saying it cannot find the original file.
-In that state you can still draw boxes, cut patches and trim them — but
-**Prepare** and **Process whole volume** are switched off, because both of them
-have to read the original file.
+Copy the whole workspace to another computer, and carry on there.
 
-### Find the original file…
+**With the images too.** Add their new folder with **+ Add** and load as usual. At **Load**, Step 1 reattaches a file by itself when it has the same file name, size and dimensions as a source whose file is gone. Your patches stay linked to it. A renamed file needs **Find the original file…**, which asks first.
 
-When you know where the file went, use **Find the original file…** — the button
-under Load, or the same action on a right-click of any source in the list.
+The file name has to match because size and dimensions are not enough: two stacks from one microscope and one setting often share both.
 
-- If the file you pick has the same image dimensions, it is re-attached silently
-  and the amber line clears.
-- If it has different dimensions, EpiCycle asks first, because using it anyway
-  could show you the wrong pixels. **Cancel** leaves everything exactly as it
-  was.
-- If it is plainly a different image, it is refused with a short message.
+**Without the images.** A source you had prepared still opens, from the prepared copy inside the workspace. The line under **Load** says "⚠ Can't find the original image file — showing the prepared copy of wound_d3. You can still cut out patches, but you can't re-run preprocessing until you point Step 1 back at the original file."
 
-### If a source file changes
+You can still draw, extract and trim. **Prepare for large-data viewing** and **Process whole volume** stay grey: both read the original file.
 
-EpiCycle notices when a source file is not the one it was prepared from and says
-so in an amber line — it never interrupts you with a pop-up:
+## Under the hood
 
-- **The file's contents changed** (you re-saved or edited it): EpiCycle reads the
-  original file rather than the prepared copy, so what you see is current. Run
-  **Prepare** again when convenient.
-- **Only the file's date changed** (a plain copy, a cloud sync, a restore from
-  backup — the contents are identical): EpiCycle keeps using the prepared copy.
-  There is nothing to redo.
+What Step 1 keeps in the workspace folder.
+
+- `step1_state.json`, at the top of the folder: Step 1's record (schema version 2). For each source: its file, its name, its axis order, its voxel size and where that came from, its recipe and its prepared copy. For each patch: its name, its file, its source, whether it was cut from the raw or the processed image, and when.
+- `artifacts/step1/patches/`: one `.tiff` per patch and a small `_metadata.json` beside it, with the channel names, the box and the depth range. Steps 2 and 3 read patches from here. The patch files carry no voxel size; see [Where the size goes](step1_load_voxel.md#where-the-size-goes).
+
+- `artifacts/step1/largedata/`: the prepared copies and streamed processed results, as `.zarr` folders. They can be large.
+- `artifacts/step1/state_backup/`: the previous `step1_state.json`, kept before every save.
+- `artifacts/step1/exports/`: the folder the snapshot window offers first for a saved view, made at the first save there.
+
+Note: An older project may have a `step1_state.json.bak` at the top of the folder. Step 1 ignores it; delete it if you like.
+
+**Size on disk.** Patches are image data: one 3-channel patch of 256×256×60 voxels at 16 bits is about 24 MB. Local disks are much faster than network drives for reading and writing stacks.
+
+**Saving.** A name, voxel size, order or recipe change is saved about half a second after you make it, and at once before a load, a source switch or a workspace change. If the save fails (a full disk, no permission), Step 1 keeps the change and tries again.
+
+## Messages
+
+What each Session line means, and what to do.
+
+| When you see it | What it means | What to do |
+|---|---|---|
+| "Finish or cancel the running job before changing the workspace." | A Step 1 job still writes into the current folder. | Wait for it, or press its Cancel, then press **Browse** again. |
+| "No sources yet — press + Add and pick a folder of TIFFs." | This project has no source yet. | Press **+ Add**. |
+| "⚠ source moved — relocate" | The source's file is not where Step 1 last saw it. | Press **Find the original file…**. |
+| "Set a workspace first, then find the original file." | **Find the original file…** needs a workspace. | Press **Browse** first. |
+| "Load a source first, then find its original file." | No source is picked or loaded. | Pick its row, then try again. |
+| "That doesn't look like the same image — it's a different size." | Neither the dimensions nor the file size agree. | Pick the right file. |
+| "That file is already registered as wound_d3 — choose it in the list instead." | The file has its own row. | Pick that row in Sources. |
+
+## Problems
+
+What to check when Session looks wrong.
+
+### My sources are missing after a restart
+
+Step 1 lists again by itself only the sources you worked with, with their names, voxel sizes, orders and recipes. A source you only clicked on was not kept: press **+ Add** and pick its folder again.
+
+### The workspace reads empty though I worked in it
+
+Check the path: a different folder with a similar name reads "✔ Directory exists — empty (ready for export)". Patches live in `artifacts/step1/patches`, which Step 1 counts too.
+
+### Prepare and Process whole volume are grey
+
+The source opened from its prepared copy because its original file is missing. Press **Find the original file…**.
+
+## Related
+
+The guides for the rest of Step 1.
+
+- [Load a source](step1_load_source.md): load a stack, its axis order, large stacks.
+- [Voxel size](step1_load_voxel.md): check and correct the size of one voxel.
+- [Preprocess](step1_load_preprocess.md): build a recipe and process the stack.
+- [Draw and extract](step1_draw_extract.md): draw boxes and cut patches.
+- [Review and library](step1_review_library.md): look over, trim and delete patches.
+- [Session in Step 3](step3_session.md): how Step 3 lists the patches you cut here.

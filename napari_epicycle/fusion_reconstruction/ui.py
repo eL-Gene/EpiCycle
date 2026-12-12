@@ -162,6 +162,11 @@ SESSION_LIST_MAX_H = list_cap_px(MODE_WIDE)
 SESSION_LIST_MIN_H = 72
 #: Session's guide (brick V2: the patch list's ``?``)
 _SESSION_GUIDE = "step3_session.md"
+#: the Workspace `?`: the session guide's workspace card, by its slug
+_SESSION_WORKSPACE_CARD = "the-workspace"
+#: the Patches `?`: the session guide's row card, by its slug (the
+#: workspace card is first, so the list's `?` names its own)
+_SESSION_PATCHES_CARD = "what-a-row-shows"
 #: the mockup's ``.linkish``
 PR_LINK_STYLE = "color: #d4a843; font-size: 11px; text-decoration: underline;"
 #: F9: the running / complete line's neutral-bright mono, never the dim grey
@@ -195,6 +200,9 @@ MR_LIST_TWO_ROWS_H = 2 * 104 + 8
 #: the four guides of the section (the files keep their names)
 _MR_PATCHES_GUIDE = "step3_model_refinement_patch_selection.md"
 _MR_FINE_TUNING_GUIDE = "step3_model_refinement_fine_tuning.md"
+#: Model Output's `?`: the fine-tuning guide, on its result card (the card's
+#: "Read the full guide" opens the results heading, its slug)
+_MR_OUTPUT_CARD = "Read the result and use it"
 _MR_TRAINING_CONFIG_GUIDE = "step3_model_refinement_training_config.md"
 #: All / None: secondary buttons at the secondary height, a narrow floor
 MR_SMALL_BTN_W = 40
@@ -490,7 +498,9 @@ def _guide_button_of(row: QHBoxLayout, guide_filename: str):
 
 
 def _make_subsection_header(parent: QWidget, title: str,
-                            guide_filename: str = None) -> QHBoxLayout:
+                            guide_filename: str = None,
+                            section: str = None,
+                            card: str = None) -> QHBoxLayout:
     """Build a subsection header row: [styled label] [stretch] [? button].
 
     Replaces the previous 3-line idiom:
@@ -510,6 +520,8 @@ def _make_subsection_header(parent: QWidget, title: str,
 
     parent is the long-lived QWidget that owns the dialog (typically
     the FusionReconstructionCuration instance — `self` at call site).
+    *section*, when given, opens the guide at that heading's slug; *card*,
+    on that quick card (by its title or slug).
     """
     row = QHBoxLayout()
     row.setContentsMargins(0, 0, 0, 0)
@@ -525,6 +537,8 @@ def _make_subsection_header(parent: QWidget, title: str,
             title=title,
             accent=_STEP3_ACCENT,
             tooltip=f"Help: {title}",
+            section=section,
+            card=card,
         ))
     return row
 
@@ -1085,7 +1099,8 @@ class FusionReconstructionCuration(QWidget):
         ``?`` (``step3_session.md``), the description and the header count
         line (``set_session_header_counts``)."""
         row = _make_subsection_header(
-            panel, _PRT.S3_SESSION_PATCHES_TITLE, _SESSION_GUIDE)
+            panel, _PRT.S3_SESSION_PATCHES_TITLE, _SESSION_GUIDE,
+            card=_SESSION_PATCHES_CARD)
         self.session_patches_help_btn = _guide_button_of(row,
                                                          _SESSION_GUIDE)
         lay.addLayout(row)
@@ -1332,7 +1347,8 @@ class FusionReconstructionCuration(QWidget):
         self._session_panel = panel
         # Workspace (A2, board B: its ? and its words)
         _ws_row = _make_subsection_header(
-            panel, _PRT.S3_SESSION_WORKSPACE_TITLE, _SESSION_GUIDE)
+            panel, _PRT.S3_SESSION_WORKSPACE_TITLE, _SESSION_GUIDE,
+            card=_SESSION_WORKSPACE_CARD)
         self.session_workspace_help_btn = _guide_button_of(_ws_row,
                                                            _SESSION_GUIDE)
         lay.addLayout(_ws_row)
@@ -1564,7 +1580,7 @@ class FusionReconstructionCuration(QWidget):
         head.addLayout(sub_header(
             self, _PRT.S3_MODEL_TITLE, str(_GUIDES_DIR / _PR_MODEL_GUIDE),
             accent=_STEP3_ACCENT, help_buttons=self._pr_help_buttons,
-            guide=_PR_MODEL_GUIDE))
+            guide=_PR_MODEL_GUIDE, tooltip=f"Help: {_PRT.S3_MODEL_TITLE}"))
         desc = QLabel(_PRT.S3_MODEL_DESC, left)
         desc.setWordWrap(True)
         desc.setStyleSheet(FLOW_SUBTITLE_STYLE)
@@ -1611,7 +1627,7 @@ class FusionReconstructionCuration(QWidget):
             self, _PRT.S3_PATCHES_TITLE,
             str(_GUIDES_DIR / _PR_PATCHES_GUIDE),
             accent=_STEP3_ACCENT, help_buttons=self._pr_help_buttons,
-            guide=_PR_PATCHES_GUIDE))
+            guide=_PR_PATCHES_GUIDE, tooltip=f"Help: {_PRT.S3_PATCHES_TITLE}"))
         desc = QLabel(_PRT.S3_PATCHES_DESC, left)
         desc.setWordWrap(True)
         desc.setStyleSheet(FLOW_SUBTITLE_STYLE)
@@ -2487,7 +2503,7 @@ class FusionReconstructionCuration(QWidget):
             self, "Curate",
             guide_filename="step3_curation_curate.md",
         ))
-        _desc = QLabel("Open 3D annotator to edit labels and assign triage tiers.")
+        _desc = QLabel(_PRT.S3_CURATE_DESC)
         _desc.setWordWrap(True)
         _desc.setStyleSheet(FLOW_SUBTITLE_STYLE)
         left_lay.addWidget(_desc)
@@ -2514,12 +2530,10 @@ class FusionReconstructionCuration(QWidget):
         # Save / Undo curation row
         curation_action_row = QHBoxLayout()
         self.save_curation_btn = QPushButton("Save Curation")
-        self.save_curation_btn.setToolTip(
-            "Persist current mask and CSV to disk"
-        )
+        self.save_curation_btn.setToolTip(_PRT.S3_CURATE_SAVE_TIP)
         self.save_curation_btn.setEnabled(False)
         self.undo_curation_btn = QPushButton("Undo")
-        self.undo_curation_btn.setToolTip("Undo last curation action")
+        self.undo_curation_btn.setToolTip(_PRT.S3_CURATE_UNDO_TIP)
         self.undo_curation_btn.setEnabled(False)
         self.undo_curation_btn.setMaximumWidth(60)
         curation_action_row.addWidget(self.save_curation_btn)
@@ -2529,16 +2543,14 @@ class FusionReconstructionCuration(QWidget):
         commit_row = QHBoxLayout()
         self.accept_annotation_button = QPushButton("Accept Volume")
         self.finalize_labels_button = QPushButton("Finalize Labels")
+        self.accept_annotation_button.setToolTip(_PRT.S3_CURATE_ACCEPT_TIP)
+        self.finalize_labels_button.setToolTip(_PRT.S3_CURATE_FINALIZE_TIP)
         commit_row.addWidget(self.accept_annotation_button)
         commit_row.addWidget(self.finalize_labels_button)
         left_lay.addLayout(commit_row)
 
         self.reset_to_predicted_btn = QPushButton("Reset to Predicted")
-        self.reset_to_predicted_btn.setToolTip(
-            "Move selected curation patches back to predicted status\n"
-            "for re-reconstruction with a different model or parameters.\n"
-            "Existing reconstruction artifacts will be overwritten."
-        )
+        self.reset_to_predicted_btn.setToolTip(_PRT.S3_CURATE_RESET_TIP)
         left_lay.addWidget(self.reset_to_predicted_btn)
 
         # Separator
@@ -2639,9 +2651,7 @@ class FusionReconstructionCuration(QWidget):
         # histogram panel later in this method so it sits at the
         # bottom of the left column (Phase 1.6).
         self.commit_triage_btn = QPushButton("Commit Triage", parent=self)
-        self.commit_triage_btn.setToolTip(
-            "Discard garbage labels, save tier assignments"
-        )
+        self.commit_triage_btn.setToolTip(_PRT.S3_CURATE_COMMIT_TIP)
         # NOTE: not added to left_lay yet — see below the histogram panel.
         # Hidden CSV compat widget — see Phase 1.5 fix above.
         self.save_qc_csv_btn = QPushButton(
@@ -3197,13 +3207,18 @@ class FusionReconstructionCuration(QWidget):
         return row
 
     def _mr_help_header(self, parent: QWidget, title: str,
-                        guide: str = "") -> QHBoxLayout:
+                        guide: str = "", section: str = None,
+                        card: str = None) -> QHBoxLayout:
         """A sub-header on the SAME call and style as Curation's
         (``_make_subsection_header``): the bold title, the ``?`` on the
-        right where a guide exists."""
-        row = _make_subsection_header(self, title, guide or None)
+        right where a guide exists (opened at *section*, or on *card*,
+        when given)."""
+        row = _make_subsection_header(self, title, guide or None,
+                                      section=section, card=card)
         if guide:
             btn = _guide_button_of(row, guide)
+            if btn is not None and section:
+                btn.setProperty("section", section)
             self._mr_help_buttons.append((btn, guide))
         return row
 
@@ -3534,7 +3549,8 @@ class FusionReconstructionCuration(QWidget):
         lay.addWidget(self.refinement_mode_hint)
 
         self.refine_init_combo = self._mr_squeeze(QComboBox(content))
-        self.refine_init_combo.addItems(list(_MRT.MR_INIT_ITEMS))
+        self.refine_init_combo.addItems(
+            [_MRT.init_shown(k) for k in _MRT.MR_INIT_ITEMS])
         self.refine_init_combo.setToolTip(_MRT.MR_INIT_TIP)
         lay.addLayout(self._mr_row(
             content, self._mr_label(_MRT.MR_INIT_LABEL, content),
@@ -3667,26 +3683,11 @@ class FusionReconstructionCuration(QWidget):
         self.refine_lr_sb.setDecimals(6)
         self.refine_lr_sb.setSingleStep(0.0001)
         self.refine_lr_sb.setValue(0.01)
-        self.refine_lr_sb.setToolTip(
-            "How fast the model updates its weights per epoch.\n"
-            "  • Higher (0.01): faster learning but unstable / can "
-            "overshoot.  EpiCycle's default.\n"
-            "  • Lower (0.001, 10× smaller): more stable, slower.  "
-            "Use when fine-tuning a pretrained model so you don't "
-            "unlearn its prior knowledge.\n"
-            "(Cellpose's underlying `train_seg` default is 0.005; "
-            "EpiCycle overrides to 0.01 for SGD.)")
+        self.refine_lr_sb.setToolTip(_MRT.MR_LR_TIP)
         self.refine_batch_sb = QSpinBox()
         self.refine_batch_sb.setRange(1, 128)
         self.refine_batch_sb.setValue(16)
-        self.refine_batch_sb.setToolTip(
-            "Number of training images processed simultaneously per "
-            "step.\n"
-            "  • Higher (32, 64): faster training + more stable "
-            "gradients but uses more GPU memory.\n"
-            "  • Lower (8, 4): smaller memory footprint, noisier "
-            "gradients.  Use on small GPUs or for very dense slices.\n"
-            "If you hit CUDA out-of-memory errors, reduce this first.")
+        self.refine_batch_sb.setToolTip(_MRT.MR_BATCH_TIP)
         # the same grid as Predict + Reconstruct's Inference settings: a
         # stretching label column, the 128 px field pinned right
         top_grid = frm4()
@@ -3759,14 +3760,7 @@ class FusionReconstructionCuration(QWidget):
         self.refine_seed_sb = QSpinBox()
         self.refine_seed_sb.setRange(0, 99999)
         self.refine_seed_sb.setValue(0)
-        self.refine_seed_sb.setToolTip(
-            "Random seed for reproducible training (data shuffling, "
-            "weight init, augmentation).\n"
-            "  • 0: no seed — every run picks different randomness; "
-            "use for normal runs.\n"
-            "  • Non-zero (e.g., 42): deterministic — repeated runs "
-            "with the same data + config produce identical models.  "
-            "Use when debugging or benchmarking training changes.")
+        self.refine_seed_sb.setToolTip(_MRT.MR_SEED_TIP)
         self.refine_normalize_cb = QCheckBox("", adv_w)
         self.refine_normalize_cb.setChecked(True)
         self.refine_normalize_cb.setToolTip(
@@ -3774,19 +3768,13 @@ class FusionReconstructionCuration(QWidget):
             "Usually should match whatever was used during HITL training.")
         self.refine_rescale_cb = QCheckBox("", adv_w)
         self.refine_rescale_cb.setChecked(True)
-        self.refine_rescale_cb.setToolTip(
-            "Rescale images so cells match the model's expected diameter.\n"
-            "Enables scale invariance. Keep on unless cell sizes are "
-            "uniform.")
+        self.refine_rescale_cb.setToolTip(_MRT.MR_RESCALE_TIP)
         self.refine_sgd_cb = QCheckBox("", adv_w)
         self.refine_sgd_cb.setChecked(True)
-        self.refine_sgd_cb.setToolTip(
-            "Use SGD optimizer with momentum instead of RAdam.\n"
-            "SGD can be more stable for fine-tuning with small datasets.")
+        self.refine_sgd_cb.setToolTip(_MRT.MR_SGD_TIP)
         self.refine_compute_flows_cb = QCheckBox("", adv_w)
         self.refine_compute_flows_cb.setChecked(False)
-        self.refine_compute_flows_cb.setToolTip(
-            "Recompute flow fields from masks during training")
+        self.refine_compute_flows_cb.setToolTip(_MRT.MR_FLOWS_TIP)
         rows = (
             ("Weight decay:", self.refine_wd_sb),
             ("Momentum:", self.refine_momentum_sb),
@@ -3796,7 +3784,7 @@ class FusionReconstructionCuration(QWidget):
             ("Seed:", self.refine_seed_sb),
             ("Normalize input", self.refine_normalize_cb),
             ("Rescale to training diameter", self.refine_rescale_cb),
-            ("Use SGD (instead of RAdam)", self.refine_sgd_cb),
+            (_MRT.MR_SGD_LABEL, self.refine_sgd_cb),
             ("Recompute flows", self.refine_compute_flows_cb),
         )
         for r, (text, w) in enumerate(rows):
@@ -3870,7 +3858,11 @@ class FusionReconstructionCuration(QWidget):
         head = QVBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(PR_COL_GAP - 2)
-        head.addLayout(self._mr_help_header(content, _MRT.MR_OUT_TITLE))
+        # the fine-tuning guide's result card explains the result and how
+        # to use it
+        head.addLayout(self._mr_help_header(
+            content, _MRT.MR_OUT_TITLE, _MR_FINE_TUNING_GUIDE,
+            card=_MR_OUTPUT_CARD))
         desc = QLabel(_MRT.MR_OUT_DESC, content)
         desc.setWordWrap(True)
         desc.setStyleSheet(FLOW_SUBTITLE_STYLE)

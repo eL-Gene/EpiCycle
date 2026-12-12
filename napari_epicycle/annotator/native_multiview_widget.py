@@ -35,6 +35,8 @@ from packages.epicycle_annotator import (
     SubviewerManager,
 )
 
+from . import _annotator_2d_text as _AT
+
 
 def _safe_deferred_refresh(layer):
     """Sip-deletion-safe wrapper for QTimer-deferred subviewer refresh.
@@ -490,37 +492,37 @@ class NativeMultiviewAnnotator(QWidget):
         return panel
 
     def _build_draw_group(self) -> QWidget:
-        group = QGroupBox("Quick Annotate")
+        group = QGroupBox(_AT.QUICK_ANNOTATE_TITLE)
         layout = QVBoxLayout(group)
         layout.setContentsMargins(6, 8, 6, 8)
         layout.setSpacing(6)
 
-        self.crosshairs_check = QCheckBox("Crosshair")
-        self.crosshairs_check.setToolTip("Show crosshairs")
+        self.crosshairs_check = QCheckBox(_AT.CROSSHAIR)
+        self.crosshairs_check.setToolTip(_AT.CROSSHAIR_TIP)
         self.crosshairs_check.setChecked(True)
         self.patch_context_combo = QComboBox()
         self.patch_context_combo.setMinimumWidth(100)
-        self.switch_patch_btn = QPushButton("Switch")
-        self.switch_patch_btn.setToolTip("Switch to selected patch context")
-        self.segment_mode_btn = QPushButton("Segment Lateral (XY)")
-        self.accept_slice_btn = QPushButton("Accept Current Slice")
-        self.accept_slice_btn.setToolTip("Register the current slice annotation as accepted for training.")
+        self.switch_patch_btn = QPushButton(_AT.SWITCH_BTN)
+        self.switch_patch_btn.setToolTip(_AT.SWITCH_TIP)
+        self.segment_mode_btn = QPushButton(_AT.SEGMENT_LATERAL_BTN)
+        self.accept_slice_btn = QPushButton(_AT.ACCEPT_CURRENT_BTN)
+        self.accept_slice_btn.setToolTip(_AT.ACCEPT_CURRENT_TIP)
 
         patch_row = QHBoxLayout()
         patch_row.setSpacing(4)
-        patch_row.addWidget(QLabel("Patch"))
+        patch_row.addWidget(QLabel(_AT.PATCH_LABEL))
         patch_row.addWidget(self.patch_context_combo, 1)
         patch_row.addWidget(self.switch_patch_btn)
 
         self.overlay_mode_combo = QComboBox()
-        self.overlay_mode_combo.addItems(["Off", "Probability", "Flow"])
-        self.overlay_mode_combo.setCurrentText("Off")
-        self.overlay_mode_combo.setToolTip("Subviewer-only overlay from cached segmentation outputs.")
+        self.overlay_mode_combo.addItems(list(_AT.OVERLAY_ITEMS))
+        self.overlay_mode_combo.setCurrentText(_AT.OVERLAY_ITEMS[0])
+        self.overlay_mode_combo.setToolTip(_AT.OVERLAY_TIP)
         self.overlay_opacity_sb = QSpinBox()
         self.overlay_opacity_sb.setRange(0, 100)
         self.overlay_opacity_sb.setValue(55)
         self.overlay_opacity_sb.setSuffix("%")
-        self.overlay_opacity_sb.setToolTip("Overlay opacity")
+        self.overlay_opacity_sb.setToolTip(_AT.OPACITY_TIP)
 
         # 2026-06-01: crosshair sits in its own QHBoxLayout so subclasses
         # can append section-level controls inline (e.g. Curation2DAnnotator
@@ -539,8 +541,8 @@ class NativeMultiviewAnnotator(QWidget):
         overlay_form.setContentsMargins(0, 0, 0, 0)
         overlay_form.setHorizontalSpacing(6)
         overlay_form.setVerticalSpacing(4)
-        overlay_form.addRow("Overlay:", self.overlay_mode_combo)
-        overlay_form.addRow("Opacity:", self.overlay_opacity_sb)
+        overlay_form.addRow(_AT.OVERLAY_LABEL, self.overlay_mode_combo)
+        overlay_form.addRow(_AT.OPACITY_LABEL, self.overlay_opacity_sb)
         layout.addLayout(overlay_form)
 
         self.open_advanced_features_btn = QPushButton("Advanced Features...")
@@ -591,9 +593,9 @@ class NativeMultiviewAnnotator(QWidget):
         return group
 
     def _build_info_group(self) -> QWidget:
-        group = QGroupBox("Logs")
+        group = QGroupBox(_AT.LOGS_TITLE)
         lay = QVBoxLayout(group)
-        visual_status = QLabel("Logs hidden in compact mode.")
+        visual_status = QLabel(_AT.LOGS_COMPACT)
         visual_status.setWordWrap(True)
         lay.addWidget(visual_status)
         group.setMaximumHeight(120)

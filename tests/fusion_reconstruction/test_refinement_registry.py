@@ -258,7 +258,8 @@ class TestActionSetInit:
         ctrl = _make_controller(tmp_path)
         rows = ctrl._scan_refinement_model_registry()
         ctrl._registry_action_set_init(rows[0])
-        assert ctrl.ui.refine_init_combo.currentText() == "From prior refinement"
+        assert ctrl.ui.refine_init_combo.currentText() == (
+            "Refined on your 3D patches")
         assert "init_v1" in ctrl.ui.refinement_source_combo.currentText()
         assert "init_v1" in ctrl.ui.refinement_source_combo_axial.currentText()
 

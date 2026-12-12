@@ -1,98 +1,144 @@
-# Refinement — 3D Annotator
+# Fill between slices — 3D Annotator
 
-The Refinement section is the **interpolation workflow** — fix a label's 3D shape by drawing on a few key slices and letting the algorithm fill the gaps between them. Faster than painting every slice; preserves smooth contours.
+<!-- quick card | fill-between-two-slices -->
+**Fill between two slices**
 
----
+> Fix a badly shaped object by drawing only a few slices. Preview fills the ones between.
 
-## When to use it
+1. In Curation, press **Open 3D Curation Annotator**. In its Label Navigator, click the object's row; press **2**.
+2. In a 2D view (XY, XZ or YZ), draw round the object's edge. Let go: the inside fills.
+3. Scroll a few slices on in that view. Press **2**, draw again.
+4. Press **Preview**, under Fill between slices. The slices between your drawn ones fill in.
+5. Press **Accept** to keep it, or **Refine Further...** to touch it up first.
 
-You'll reach for interpolation when:
+Tip: Preview only adds to the object you drew on, never over a neighbour. **Save Curation** writes it.
 
-- A label's 3D shape is wrong but the cell is in the right general region — typical case is a cell whose boundary the model got right on a couple of slices but smeared or missed on others.
-- You want to redraw a label from scratch with clean contours — paint the boundary on a few representative slices, then let interpolation fill the rest.
-- You're recovering a missed cell — pick a fresh label ID, paint its silhouette on 2-3 slices spanning the Z-range, interpolate.
+![Draw two outlines, Preview: the gap fills.](media/annotator-interpolate.gif 'rec:41718cf3')
 
-**When NOT to use it:** small per-slice touch-ups (just paint directly), cutting one label into several (use Advanced Features → Reshape), or merging two labels (use **Merge Into…** on the Label Navigator).
+Related: [Reject or clear](#reject-or-clear) · [How it works](#how-the-fill-works) · [Refine](annotator_3d_refine.md)
+<!-- /quick -->
 
----
+<!-- quick card | reject-or-clear -->
+**Reject or clear**
 
-## The workflow
+> When a fill looks wrong, take back the fill, or every stroke you drew on this object.
 
-```
-Draw on 2+ slices (same label ID, same view — XY or XZ or YZ)
-         │
-         ▼
-    [ Preview ]            ← runs SDF interpolation, shows result
-         │
-         ▼
-   ┌─────────────┐
-   │ Looks good? │
-   └──┬──────┬───┘
-      │      │
-     Yes    No
-      │      └─→  [ Reject ]  → undoes to your hand-drawn input
-      │                          (your strokes are preserved; you can keep editing)
-      ▼
-  [ Accept ]   →  keeps the result; advances to next label
-       OR
-  [ Refine Further... ]
-       → keeps the result + opens the Refine paint layer
-         so you can touch up the interpolated shape immediately
-```
+1. After a Preview, press **Reject**. The fill goes; your drawn slices stay.
+2. Draw one more slice where the fill was wrong, then press **Preview** again.
+3. To start the object again, press **Clear Edits**. Its shape before your first stroke comes back.
+4. Already accepted? Press **Undo**, beside **Save Curation** in the Step 3 panel.
 
-Repeat until the label looks right.
+Tip: **Clear Edits** is grey while a fill waits for **Accept** or **Reject**, and after you select another object.
 
----
+Related: [Fill between two slices](#fill-between-two-slices) · [The buttons](#the-buttons)
+<!-- /quick -->
+
+## How the fill works
+
+Draw an object on a few slices of one 2D view (XY, XZ or YZ). Preview fills the slices between.
+
+Each slice you draw on counts with the object's whole outline there: what you drew plus what was already there.
+
+The method is [SDF interpolation](step3_terms.md#sdf-interpolation). Each drawn slice's outline becomes a 2D [signed-distance map](step3_terms.md#signed-distance-map). For every pixel of that slice, it holds the distance to the outline, one sign inside, the other outside. Between two drawn slices, the two maps are mixed in proportion to how near each one is. A slice a quarter of the way from A to B takes three quarters of A's map and a quarter of B's. Its new outline is where the mix crosses zero. Drawn slices are taken in order, in pairs. Drawings on slices 10, 20 and 30 fill 11 to 19 from the first pair, and 21 to 29 from the second.
+
+Because the mix is linear, the outline changes at an even rate from one drawn slice to the next. A neck, a bulge or a branch between them is invisible to it: draw the slice where the shape changes. The distances are counted in pixels, not microns. In XZ and YZ a pixel through depth counts the same as a pixel across, whatever the voxel size.
+
+The gap between drawn slices is a distance in the tissue. In XY each slice is one Z step. At 2 µm per slice, drawings on slices 10 and 20 leave the mix to fill nine slices across the 20 µm between them. A side slice shows the object's full depth, so you draw its depth profile directly.
+
+The fill only adds. It writes into empty voxels and the object's own, never into a neighbour. Then two tidy steps run over the whole object, on every slice, not only the filled ones. A 3D hole fill closes any cavity sealed on every side. One small [closing](step3_terms.md#opening-and-closing) fills cracks and dents a voxel or two wide. Both only add, into empty voxels, so a Preview can add a few voxels on slices you never drew. To make an object smaller, press the **1** key and erase it on each slice. Or use the Refine tab: **Dilate/Erode** with a negative radius, or **Smooth**.
+
+It reads the outlines you drew, not the image. A smooth shape fills well from two or three slices. A branch or a thin neck needs a slice where it changes.
+
+To cut an object in two, use the Reshape tab. To join two, use **Merge Into…** in the Label Navigator.
+
+## Fill between two slices
+
+Draw on two or more slices of one view, then let Preview fill the gap.
+
+1. In Curation, press **Open 3D Curation Annotator**. In its Label Navigator, click the object's row: the views go to it. Press the **2** key for the brush.
+2. In one 2D view (XY, XZ or YZ), draw round the object's edge on one slice. When you let go, the inside of the loop fills.
+3. Scroll a few slices on in the same view. Press the **2** key again (the brush stops after each loop) and draw it again. Slices side by side leave no gap to fill.
+4. Press **Preview**, under Fill between slices on the annotator panel. The slices between your drawn ones fill in. The line under the buttons says how many.
+5. Press **Accept** to keep the fill. Or press **Refine Further...** to open the Refine tab on it first.
+
+You can draw in two views: each view with two or more drawn slices fills on its own, XY first, then XZ, then YZ. A later view reads its drawn slices as the earlier fill left them, and every fill only adds.
+
+**Check the result.** Scroll through the slices in each 2D view. In a view across the filled slices, a straight mix shows as roughly straight sides between the drawn slices.
+
+**After Accept.** The object's tier in the Label Navigator becomes curated. The brush moves on to a number not yet used in this patch. So a stray stroke cannot add to the object you just accepted: a new stroke starts a new object. Click a row to keep working on one. **Save Curation** writes the change to the file; until then **Undo** takes it back.
+
+**If it goes wrong:** [Messages](#messages)
+
+## Reject or clear
+
+Reject takes back the fill; Clear Edits takes back your strokes as well.
+
+1. Press **Reject** after a Preview. The fill goes; your drawn slices stay.
+2. Draw more slices if needed, then press **Preview** again.
+3. Press **Clear Edits** to take back every stroke on this object since you selected it. Its shape before your first stroke comes back. An object you drew from nothing goes from the Label Navigator.
+
+**Check the result.** The line under the buttons says what was taken back.
+
+**After Refine Further.** On the Refine tab, **Discard** takes back the fill and the refine together. Your drawn slices stay.
+
+**If it goes wrong:** [Messages](#messages)
 
 ## The buttons
 
-| Button | When enabled | What it does |
+Each button works only when it has something to act on.
+
+| Button | What it does | Works when |
 |---|---|---|
-| **Preview** (teal) | Whenever nothing else is open (it refuses while an interpolation preview is held, or an Add is open), and the label has hand-drawn strokes on ≥2 slices **in the same view** — XY or XZ or YZ | Runs SDF contour interpolation on the strokes. The 3D shape between your slices fills in via signed-distance morphing. It adds label voxels only between your drawn slices, and only where the voxel is background or already this label's own. It never removes or replaces existing voxels and never overwrites a neighbouring label. |
-| **Accept** (green) | After a successful Preview | Commits the interpolated result + advances the navigator to the next label (skip via Label Navigator settings). |
-| **Reject** (red) | After Preview | Undoes the interpolation, restoring the volume to the state BEFORE Preview ran. Your hand-drawn strokes survive — only the algorithm's fill is removed. |
-| **Refine Further...** (cyan) | After Preview | Keeps the interpolated result staged (you can still Reject from inside Refine to undo back to your hand strokes) and opens the Refine paint layer in the Advanced Features dock so you can correct any remaining issues without leaving the workflow. The object is shown on its own while you work; when you leave Refine Further the view goes back to what it showed before you pressed it. |
-| **Clear Edits** | After you've drawn anything on a label | Undoes ALL your drawn strokes on this label and restores its original shape (the pre-edit state when you first touched it). Useful when you've started over from scratch. It stays available after a Reject (your strokes are still there), and is grey while a preview is waiting for Accept or Reject. |
+| **Preview** | Fills the slices between your drawn ones, then runs the hole fill and the closing over the whole object. | Always, except during Refine Further. With fewer than two slices in one view, it says so. |
+| **Accept** | Keeps the fill and moves the brush to a number not yet used in this patch. | After a Preview. |
+| **Reject** | Takes back the fill and the tidy steps; your drawn slices stay. | After a Preview. |
+| **Refine Further...** | Opens the Refine tab on the filled object. Its Accept keeps both; Discard takes both back. | After a Preview. |
+| **Clear Edits** | Takes back every stroke on this object since you selected it. | After your first stroke, until you select another object. Grey while a Preview waits. |
 
-After **Refine Further...** the Refine tab opens with its second button reading **Discard**, live even before you press Preview there. Discard backs out of the whole interpolation and puts the volume back as it was before Preview ran, so Refine Further always has a way out. While the interpolation is staged the other tools refuse to start on top of it (*"Accept or reject the open edit first."*). Accept and Discard both put the view back the way it was before Refine Further: if cells were isolated, the same cells are isolated again, and if nothing was isolated, nothing is. With auto-advance on, Accept instead isolates the next object in the triage list (unless the Isolate box was off, in which case the view goes back to how it was before you pressed Refine Further: cells that were isolated come back isolated, with the box still off). If there is no next object in the list, the view is put back exactly as it was before Refine Further.
+With **Auto-advance** ticked in the Label Navigator, Accept also selects the first review, bad or garbage row in its list.
 
----
+## Messages
 
-## Typical session
+The line under the buttons says what happened. Each message, what it means and what to do:
 
-1. Open the Label Navigator (Tools section).
-2. Pick a label flagged for review.
-3. The navigator pans the views and isolates the label.
-4. Hit `2` to enter paint mode.
-5. Paint the correct boundary on the XY slice you're on. Move to a different Z (scroll wheel or Left/Right arrows) and paint again. Repeat on a third slice if the label is tall. A closed outline is filled automatically when you release the stroke, so drawing an outline or painting the whole area both work.
-6. Click **Preview**.
-7. Check the 3D result by toggling visibility (`A` / `S` / `D` / `F`) or scrolling through slices.
-8. If good → **Accept**. If not → **Reject** and re-paint, OR click **Refine Further...** to keep what's there and touch up.
+| When you see it | What it means | What to do |
+|---|---|---|
+| "Drawing on label 12. Preview to interpolate, or Clear Edits to undo." | You drew on object 12; nothing is filled yet. | Draw another slice in the same view, then Preview. |
+| "Label 12: draw it on two slices of one 2D view first." | Preview needs two drawn slices in one view. | Draw a second slice of the same object, in the same 2D view. |
+| "Label 12: 9 slices filled. Accept, Reject or Refine Further." | The fill is shown and waits for you. | Accept, Reject or Refine Further. |
+| "Accepted label 12. Now on label 13." | The fill is kept, and the brush moved on. | A new stroke now starts object 13. Click a row to edit another object. |
+| "Interpolation rejected. Your strokes are kept; Clear Edits removes them." | The fill is gone; your strokes stay. | Draw more, or Clear Edits. |
+| "Edits cleared for label 12. Original shape restored." | Your strokes are taken back. | — |
+| "Refine mode: label 12. Use the Refine tab → Accept or Discard." | Refine Further opened the Refine tab on the fill. | Finish on the Refine tab. |
+| "Accepted refined label 12." | The fill and the refine are kept. | — |
+| "Fill and refine taken back. The slices you drew stay." | Discard on the Refine tab took both back. Your drawn slices stay. | Preview again, or Clear Edits. |
+| "Accept or reject the open edit first." | A Reshape, Refine, Add or Merge waits for its Accept. | Finish it there. |
+| "Finish refine first (Accept or Discard in the Refine tab)." | A Refine Further step waits. | Accept or Discard there. |
+| "Finish or close Batch Refine first." | Batch Refine is open. | Finish it. |
+| "Use Reject to undo interpolation preview." (Clear Edits) | A fill preview waits. | Press Reject. |
+| "Use Discard to leave the Reshape result." (Clear Edits) | A Reshape waits for its Accept. | Discard it on the Reshape tab. |
+| "Use Discard to undo the refine preview." (Clear Edits) | A Refine step waits for its Accept. | Discard it there. |
+| "No edits to clear." | Nothing drawn on this object since you selected it. | — |
+| "Label pinned to 13." | A patch was opened: the brush is set to a number not yet used in this patch, so a stroke starts a new object. | — |
 
----
+## Problems
 
-## SDF interpolation — what it actually does
+What to check when the fill comes out wrong.
 
-"SDF" is signed distance function — the algorithm computes a smooth distance field from the whole label mask on each slice you drew on (the existing reconstruction plus your strokes), then interpolates the field between slices in Z. The output is the iso-contour of the interpolated field.
+### A fill looks blobby
 
-Practical implications:
+The two drawn outlines are too far apart, or too different, for a straight mix. The mix changes the outline at an even rate, so it cannot follow a neck, a bulge or a turn between them. Draw a slice midway, where the shape changes. Or draw in a side view, where the object's profile through depth is visible.
 
-- **Smooth shapes interpolate well.** A cell shape that's roughly ellipsoidal across Z will fill in convincingly with just 2-3 input slices.
-- **Sharp Z-changes need more inputs.** If a cell branches or has a thin neck, draw on more slices through that region. Otherwise the interpolation smooths the branch into a blob.
-- **No texture or intensity awareness.** The algorithm doesn't read the image — only the label mask on the slices you drew on. If the model's prediction was wrong and you don't re-draw, interpolation can't "fix" it from the image alone. (For image-guided refinement, use the Refine tab in Advanced Features.)
+### The fill added voxels on slices I never drew
 
----
+That is the tidy step: the 3D hole fill and the one closing run over the whole object. They only add, into empty voxels, and close small cracks and dents. Press **Reject** to take them back with the fill.
 
-## Common gotchas
+## Related
 
-- **Preview fails with "need ≥ 2 annotated slices in one orientation".** The constraint is two slices in the SAME view (two XY slices, OR two XZ slices, OR two YZ slices). Mixing one XY + one XZ doesn't count. If you accidentally switched the active label between strokes, only the slices with the current label count.
-- **Accept doesn't advance.** Auto-advance respects the Label Navigator's setting. Open the navigator and check the "Auto-advance" checkbox.
-- **Reject restores hand strokes.** Your strokes are snapshotted before Preview runs and restored on Reject.
-- **The label shape looks "blobby" after interpolation.** Either you need more input slices, or the SDF smooth is doing what it's meant to do (smoothing). If the cell has fine structure, switch to manual painting on more slices, or use Refine to touch up after Accept.
+The other tools that change one object's shape.
 
----
-
-## Related sections
-
-- **3D Curation Tools** (above this) — hotkeys, patch switch, scroll step, launcher overview.
-- **Advanced Features dock** — Reshape (one label → many), Refine (reshape one label: smooth, grow, fill holes, follow a membrane), Add (build a label the reconstruction missed). Merge lives on the Label Navigator.
+- [Refining the shape of one object](annotator_3d_refine.md): the Refine tab, which **Refine Further...** opens.
+- [Reshaping an object](annotator_3d_reshape.md): cut one object in two or more.
+- [3D Curation Tools](annotator_3d_main.md): the brush, the eraser and the keys.
+- [Label Navigator](annotator_3d_navigator.md): pick the object, and **Merge Into…**.
+- [Terms used in Step 3](step3_terms.md): what each word in these guides means.

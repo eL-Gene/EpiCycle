@@ -22,6 +22,7 @@ from ._box_tool import (
     _units_for_voxel, _apply_layer_units, _apply_layer_scale,
 )
 from ._export import crop_patch_in_place, persist_patch
+from . import _step1_text as S1
 from ._state import (
     load_state, save_state, upsert_source, relink_source,
     _norm_path, _next_source_id, _now,
@@ -755,8 +756,9 @@ _BOX_STYLE_PRESETS = [
     ("white",   (0.95, 0.95, 0.95)),
 ]
 _BOX_STYLE_POPUP_STYLE = (
-    "QWidget { background-color: #2b2b2b; border: 1px solid rgba(255,255,255,0.15);"
-    "  border-radius: 6px; }"
+    # Scoped to the popup itself: a bare `QWidget` rule would box every child.
+    "#boxStylePopup { background-color: #2b2b2b;"
+    "  border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; }"
     "QLabel { color: #cccccc; font-size: 10px; background: transparent; border: 0; }"
     "QRadioButton { color: #dddddd; font-size: 10px; background: transparent; }"
     "QToolButton { color: #dddddd; font-size: 10px; }"
@@ -969,14 +971,11 @@ def _whole_volume_norm_bounds(channels, sample_cap=_PROCESS_BOUNDS_SAMPLE_CAP):
 #: them: the region's EDGES (a local op reflect-pads at the crop face — C#5,
 #: halo) and a resize step (a re-grid over a crop is not the whole volume's
 #: re-grid).  Always shown on the success line.
-_PREVIEW_EDGE_CAVEAT = (
-    "Edges of the region and any resize step still differ on the whole volume.")
+_PREVIEW_EDGE_CAVEAT = S1.PREVIEW_EDGE_CAVEAT
 
 #: Plain language throughout — the reader is a biologist choosing a recipe, not
 #: someone debugging a filter (help text is written for biologists: plain words, no jargon).
-_PREVIEW_UNFAITHFUL_NOT_PREVIEWABLE = (
-    "this region is too small to show this step honestly — the whole volume "
-    "will look different")
+_PREVIEW_UNFAITHFUL_NOT_PREVIEWABLE = S1.PREVIEW_NOT_PREVIEWABLE
 
 
 def _preview_fidelity_notes(recipe_json, n_channels, crop_shape, full_shape):
@@ -1002,18 +1001,13 @@ def _preview_fidelity_notes(recipe_json, n_channels, crop_shape, full_shape):
                 if key == "bleach" and "bleach" not in keys_seen:
                     if crop[0] < 2:
                         keys_seen.add("bleach")
-                        notes.append(
-                            "Depth-brightness needs more than one slice, so it "
-                            "does nothing on this region — but it IS applied to "
-                            "the whole volume: "
-                            f"{_PREVIEW_UNFAITHFUL_NOT_PREVIEWABLE}.")
+                        notes.append(S1.PREVIEW_BLEACH_ONE_SLICE.format(
+                            not_previewable=_PREVIEW_UNFAITHFUL_NOT_PREVIEWABLE))
                     elif crop[0] < full[0]:
                         keys_seen.add("bleach")
-                        notes.append(
-                            "Depth-brightness is measured across the slices it "
-                            f"can see — {crop[0]} here, {full[0]} in the whole "
-                            "stack — so the correction differs: "
-                            f"{_PREVIEW_UNFAITHFUL_NOT_PREVIEWABLE}.")
+                        notes.append(S1.PREVIEW_BLEACH_FEWER_SLICES.format(
+                            crop_z=crop[0], full_z=full[0],
+                            not_previewable=_PREVIEW_UNFAITHFUL_NOT_PREVIEWABLE))
                 elif key == "clahe" and "clahe" not in keys_seen:
                     try:
                         kernel = int(params.get("kernel", 64))
@@ -1699,14 +1693,7 @@ def _preproc_parallel_enabled() -> bool:
 
 # Plain-language step labels (biologist-facing — the known op name kept in parens
 # where useful).  Unknown keys fall back to the key itself.
-_PROGRESS_OP_LABELS = {
-    "normalize": "Normalizing",
-    "gaussian": "Smoothing (Gaussian)",
-    "background": "Removing background",
-    "clahe": "Boosting contrast (CLAHE)",
-    "bleach": "Evening depth brightness",
-    "geometry": "Resizing",
-}
+_PROGRESS_OP_LABELS = S1.PROGRESS_OP_LABELS
 
 # Rough per-voxel cost (ns), measured single-core; only the RELATIVE
 # weights matter — they set how the bar apportions time across steps so the
@@ -1726,8 +1713,8 @@ def _format_eta(seconds: float) -> str:
         return f"~{s}s left"
     m = s // 60
     if m < 60:
-        return f"~{m} min left"
-    return f"~{m // 60}h {m % 60}m left"
+        return S1.PROGRESS_ETA_MINUTES.format(m=m)
+    return S1.PROGRESS_ETA_HOURS.format(v=m // 60, v2=m % 60)
 
 
 class _ProcessProgressAggregator:
@@ -1831,7 +1818,8 @@ class _ProcessProgressAggregator:
         if self._names is not None and 0 <= int(ci) < len(self._names):
             return f"{base} — {self._names[int(ci)]}"
         n = int(event.get("n_channels") or 1)
-        return f"{base} — channel {int(ci) + 1} of {n}" if n > 1 else base
+        return S1.PROGRESS_CHANNEL_LINE.format(base=base, v=int(ci) + 1,
+                                               n=n) if n > 1 else base
 
     def _push(self, now, tile_frac, force):
         if (not force and self._last_emit is not None
@@ -2746,7 +2734,7 @@ class DataPreparationController:
         """Open a folder dialog and populate the file list with TIFFs."""
         from qtpy.QtWidgets import QFileDialog, QListWidgetItem
         folder = QFileDialog.getExistingDirectory(
-            self.widget, "Select Source Data Folder",
+            self.widget, S1.SOURCE_FOLDER_DIALOG_CAPTION,
             self.widget.source_folder_path.text() or "",
         )
         if not folder:
@@ -2796,7 +2784,8 @@ class DataPreparationController:
         self._refresh_source_file_list()
 
         n = len(self._scanned_files)
-        self.widget.source_status_label.setText(f"Found {n} TIFF file(s)")
+        self.widget.source_status_label.setText(S1.SOURCE_STATUS_FOUND_TIFF_FILE.format(
+            n=n))
         self.widget.source_status_label.setStyleSheet(
             "font-size: 10px; color: #5ba4cf;"
         )
@@ -2981,16 +2970,11 @@ class DataPreparationController:
         needs an action."""
         reasons = list(reasons or [])
         if "unverifiable" in reasons:
-            return ("⚠  This image file may have changed since it was "
-                    "prepared — Step 1 is reading the original file to be "
-                    "safe.  Re-Prepare to get the fast copy back.")
+            return (S1.SOURCE_FRESHNESS_MAYBE)
         if "size_drift" in reasons:
-            return ("\u26a0  This image file has changed since it was prepared "
-                    "\u2014 Step 1 is reading the original file, not the "
-                    "prepared copy.")
+            return (S1.SOURCE_FRESHNESS_CHANGED)
         if "mtime_drift" in reasons:
-            return ("\u26a0  This image file has a new date but the same "
-                    "contents \u2014 Step 1 is still using the prepared copy.")
+            return (S1.SOURCE_FRESHNESS_NEW_DATE)
         return None
 
     def _set_source_status_amber(self, text):
@@ -3217,7 +3201,7 @@ class DataPreparationController:
         from qtpy.QtWidgets import QFileDialog
 
         path, _filter = QFileDialog.getOpenFileName(
-            self.widget, "Find the original image file", "",
+            self.widget, S1.LOCATE_DIALOG_CAPTION, "",
             "Image files (*.tif *.tiff *.TIF *.TIFF);;All files (*)")
         return path or None
 
@@ -3236,17 +3220,16 @@ class DataPreparationController:
             return "unknown"
 
     def _confirm_shape_mismatch(self, basename, now_shape, before_shape):
-        """The one modal in this flow, default **Cancel**."""
-        from qtpy.QtWidgets import QMessageBox
+        """The one modal in this flow, default **No** (the family Yes / No
+        question in Step 1's blue)."""
+        from ..ui_shell.theme import themed_question
 
-        reply = QMessageBox.question(
-            self.widget, "Is this the same image?",
-            f"{basename} isn't the same shape as the image this source was "
-            f"prepared from ({self._shape_label(now_shape)} now, "
-            f"{self._shape_label(before_shape)} before).  "
-            "Using it anyway may show you the wrong pixels.",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        return reply == QMessageBox.Yes
+        return themed_question(
+            self.widget, S1.ASK_SAME_IMAGE,
+            S1.ASK_SAME_IMAGE_BODY.format(basename=basename,
+                                          v=self._shape_label(now_shape),
+                                          v2=self._shape_label(before_shape)),
+            accent="blue")
 
     def locate_source_for_row(self, source_id=None, source_path=None):
         """"Find the original file..." -- point a source row back at its image
@@ -3262,8 +3245,7 @@ class DataPreparationController:
         try:
             ws = self.widget.output_file_path.text().strip()
             if not ws or not os.path.isdir(ws):
-                self._set_source_status_amber(
-                    "Set a workspace first, then find the original file.")
+                self._set_source_status_amber(S1.SOURCE_AMBER_SET_WORKSPACE_FIRST_THEN)
                 return False
             state = load_state(ws)
             row = None
@@ -3277,8 +3259,7 @@ class DataPreparationController:
             if row is None:
                 row = self._loaded_source_row(state)
             if row is None:
-                self._set_source_status_amber(
-                    "Load a source first, then find its original file.")
+                self._set_source_status_amber(S1.SOURCE_AMBER_LOAD_SOURCE_FIRST_THEN)
                 return False
 
             picked = self._pick_source_file()
@@ -3296,9 +3277,7 @@ class DataPreparationController:
                 new_size, new_shape, row_size, row_shape)
 
             if verdict == "refuse":
-                self._set_source_status_amber(
-                    "That doesn't look like the same image \u2014 it's a "
-                    "different size.")
+                self._set_source_status_amber(S1.SOURCE_AMBER_THAT_DOESN_T_LOOK)
                 return False
             if verdict == "confirm":
                 if not self._confirm_shape_mismatch(
@@ -3317,8 +3296,8 @@ class DataPreparationController:
                     alias = (other.get("display_name")
                              or os.path.basename(str(other.get("path") or "")))
                     self._set_source_status_amber(
-                        f"That file is already registered as {alias} — "
-                        "choose it in the list instead.")
+                        S1.SOURCE_AMBER_THAT_FILE_ALREADY_REGISTERED.format(
+                            alias=alias))
                     return False
                 self._carry_stub_fields(other, row)
                 try:
@@ -3350,7 +3329,7 @@ class DataPreparationController:
         self._set_raw_missing(False)
         try:
             self.widget.source_status_label.setText(
-                "\u2714  Now using " + os.path.basename(path))
+                S1.SOURCE_STATUS_NOW_USING + os.path.basename(path))
             self.widget.source_status_label.setStyleSheet(
                 "font-size: 10px; color: #6abf69;")
         except Exception:      # noqa: BLE001
@@ -4162,7 +4141,7 @@ class DataPreparationController:
             if fails == 0:
                 self._report_state_problem(
                     "STEP1-SAVE",
-                    f"source save flush FAILED (kept pending, retrying): {exc}")
+                    S1.STATE_PROBLEM_SOURCE_SAVE_FLUSH_FAILED.format(exc=exc))
             self._state_save_fail_streak = fails + 1
             # ... and RESCHEDULE with BACKOFF.  "A later flush / edit retries
             # it" was only half true: nothing re-armed the timer, so a transient
@@ -4290,7 +4269,7 @@ class DataPreparationController:
             if self._recipe_json_has_content(recipe_json):
                 self._pending_recipe_for_next_selection = recipe_json
                 self._set_preview_status(
-                    "Select a source in the list to keep this recipe with it.",
+                    S1.PREPROCESS_SELECT_SOURCE_LIST_KEEP,
                     ok=False)
             else:
                 self._pending_recipe_for_next_selection = None
@@ -4352,7 +4331,8 @@ class DataPreparationController:
             except Exception as exc:   # noqa: BLE001 -- best-effort
                 self._log("STEP1-RECIPE", f"recipe panel not reset: {exc}")
         self._set_preview_status(
-            f"The unsaved recipe was discarded ({reason}).", ok=False)
+            S1.PREPROCESS_UNSAVED_RECIPE_WAS_DISCARDED.format(
+                reason=reason), ok=False)
 
     def _adopt_pending_recipe_for(self, path, row):
         """Give the recipe that was edited with nothing selected to the source
@@ -4378,8 +4358,8 @@ class DataPreparationController:
         have = self._known_channel_count_for(path)
         if have is not None and want > have:
             self._set_preview_status(
-                f"The unsaved recipe was built for {want} channels and "
-                f"{alias} has {have} — it was discarded rather than trimmed.",
+                S1.PREPROCESS_UNSAVED_RECIPE_WAS_BUILT.format(
+                    want=want, alias=alias, have=have),
                 ok=False)
             return
         setter = getattr(self.widget, "set_recipe_from_json", None)
@@ -4390,7 +4370,8 @@ class DataPreparationController:
                 self._log("STEP1-RECIPE", f"pending recipe not applied: {exc}")
                 return
         self._queue_source_save(path=path, recipe=pending)
-        self._set_preview_status(f"Recipe kept with {alias}.", ok=True)
+        self._set_preview_status(S1.PREPROCESS_RECIPE_KEPT.format(
+            alias=alias), ok=True)
 
     def on_voxel_edited(self):
         """Voxel spin ``editingFinished`` (a REAL edit only — the widget gates on
@@ -4874,9 +4855,7 @@ class DataPreparationController:
         self._flush_source_state_save()
         item = self.widget.source_file_list.currentItem()
         if item is None:
-            self.widget.source_status_label.setText(
-                "\u26a0  No file selected"
-            )
+            self.widget.source_status_label.setText(S1.SOURCE_STATUS_NO_FILE_SELECTED)
             self.widget.source_status_label.setStyleSheet(
                 "font-size: 10px; color: #d4a843;"
             )
@@ -4904,9 +4883,7 @@ class DataPreparationController:
                 path, allow_missing_source=not raw_present,
                 reasons=store_reasons)
         if not raw_present and store is None:
-            self.widget.source_status_label.setText(
-                "\u26a0  File not found"
-            )
+            self.widget.source_status_label.setText(S1.SOURCE_STATUS_FILE_NOT_FOUND)
             self.widget.source_status_label.setStyleSheet(
                 "font-size: 10px; color: #e07070;"
             )
@@ -4940,9 +4917,9 @@ class DataPreparationController:
                         self._set_source_status_amber(note)
                     else:
                         self.widget.source_status_label.setText(
-                            f"✔  Loaded {display_name} from prepared "
-                            f"large-data store "
-                            f"({n} level{'s' if n != 1 else ''})")
+                            S1.SOURCE_STATUS_LOADED_PREPARED_LARGE.format(
+                                display_name=display_name, n=n,
+                                v='s' if n != 1 else ''))
                         self.widget.source_status_label.setStyleSheet(
                             "font-size: 10px; color: #6abf69;")
                 else:
@@ -4952,11 +4929,8 @@ class DataPreparationController:
                     # until the user points Step 1 back at the original file.
                     self._set_raw_missing(True)
                     self._set_source_status_amber(
-                        "⚠  Can't find the original image file — "
-                        f"showing the prepared copy of {display_name}.  You can "
-                        "still cut out patches, but you can't re-run "
-                        "preprocessing until you point Step 1 back at the "
-                        "original file.")
+                        S1.SOURCE_AMBER_CAN_T_FIND_ORIGINAL.format(
+                            display_name=display_name))
                 self._log("STEP1-LOAD",
                           f"smart-load from prepared store {store} "
                           f"({n} levels) — TIFF read skipped"
@@ -5083,8 +5057,7 @@ class DataPreparationController:
             if not route["eager"]:
                 self._log("STEP1-GUARD", "imread SUPPRESSED — stack exceeds "
                                          "the memory budget")
-                self.widget.source_status_label.setText(
-                    "⚠  Too large to load whole — see the dialog")
+                self.widget.source_status_label.setText(S1.SOURCE_STATUS_TOO_LARGE_LOAD)
                 self.widget.source_status_label.setStyleSheet(
                     "font-size: 10px; color: #d4a843;")
                 if not self.widget.confirm_non_eager_load(path, route):
@@ -5221,7 +5194,10 @@ class DataPreparationController:
             self._refresh_library_from_registry()
 
             self.widget.source_status_label.setText(
-                f"\u2714  Loaded {display_name} ({n_ch} channel{'s' if n_ch != 1 else ''}){transpose_note}"
+                S1.SOURCE_STATUS_LOADED_CHANNEL.format(display_name=display_name,
+                                                       n_ch=n_ch,
+                                                       v='s' if n_ch != 1 else '',
+                                                       transpose_note=transpose_note)
             )
             self.widget.source_status_label.setStyleSheet(
                 "font-size: 10px; color: #6abf69;"
@@ -5254,7 +5230,7 @@ class DataPreparationController:
         self._source_disk_axes = None
         self._channel_index_by_name = {}
         self.widget.source_status_label.setText(
-            f"⚠  Failed to read: {msg}"
+            S1.SOURCE_STATUS_FAILED_READ.format(msg=msg)
         )
         self.widget.source_status_label.setStyleSheet(
             "font-size: 10px; color: #e07070;"
@@ -5368,22 +5344,21 @@ class DataPreparationController:
         self._flush_source_state_save()
         item = self.widget.source_file_list.currentItem()
         if item is None:
-            self.widget.source_status_label.setText("⚠  No file selected")
+            self.widget.source_status_label.setText(S1.SOURCE_STATUS_NO_FILE_SELECTED)
             self.widget.source_status_label.setStyleSheet(
                 "font-size: 10px; color: #d4a843;")
             return
 
         path = item.data(Qt.UserRole)
         if not path or not os.path.isfile(path):
-            self.widget.source_status_label.setText("⚠  File not found")
+            self.widget.source_status_label.setText(S1.SOURCE_STATUS_FILE_NOT_FOUND)
             self.widget.source_status_label.setStyleSheet(
                 "font-size: 10px; color: #e07070;")
             return
 
         workspace = self.widget.output_file_path.text().strip()
         if not workspace:
-            self.widget.source_status_label.setText(
-                "⚠  Set a workspace first — large-data stores live under it")
+            self.widget.source_status_label.setText(S1.SOURCE_STATUS_SET_WORKSPACE_FIRST)
             self.widget.source_status_label.setStyleSheet(
                 "font-size: 10px; color: #d4a843;")
             return
@@ -5404,8 +5379,9 @@ class DataPreparationController:
             n = self._apply_multiscale_store(fresh, display_name, src_path=path)
             if n is not None:
                 self.widget.source_status_label.setText(
-                    f"✔  Already prepared — loaded {display_name} "
-                    f"({n} level{'s' if n != 1 else ''})")
+                    S1.SOURCE_STATUS_ALREADY_PREPARED_LOADED.format(
+                        display_name=display_name, n=n,
+                        v='s' if n != 1 else ''))
                 self.widget.source_status_label.setStyleSheet(
                     "font-size: 10px; color: #6abf69;")
                 self._log("STEP1-PREP",
@@ -5445,7 +5421,7 @@ class DataPreparationController:
             os.makedirs(os.path.dirname(out_store), exist_ok=True)
         except Exception as exc:
             self.widget.source_status_label.setText(
-                f"⚠  Could not create store folder: {exc}")
+                S1.SOURCE_STATUS_COULD_NOT_CREATE.format(exc=exc))
             self.widget.source_status_label.setStyleSheet(
                 "font-size: 10px; color: #e07070;")
             return
@@ -5464,7 +5440,7 @@ class DataPreparationController:
         # lock so it stays the escape hatch.
         self._set_step1_busy(True)
         self.widget._busy_show(
-            f"Preparing {display_name} for large-data viewing…")
+            S1.BUSY_WIDGET_PREPARING_LARGE_DATA.format(display_name=display_name))
         self._largedata_token += 1
         token = self._largedata_token
         # The label the determinate ticks re-use, so the bar never renames the
@@ -5684,8 +5660,7 @@ class DataPreparationController:
                       "large-data config chosen but no workspace set — "
                       "not persisted")
             try:
-                self.widget.source_status_label.setText(
-                    "⚠  Set a workspace to save large-data settings")
+                self.widget.source_status_label.setText(S1.SOURCE_STATUS_SET_WORKSPACE_SAVE)
                 self.widget.source_status_label.setStyleSheet(
                     "font-size: 10px; color: #d4a843;")
             except Exception:
@@ -5831,7 +5806,7 @@ class DataPreparationController:
             levels, meta = open_multiscale(store_path)
         except Exception as exc:
             self.widget.source_status_label.setText(
-                f"⚠  Prepared but could not open store: {exc}")
+                S1.SOURCE_STATUS_PREPARED_BUT_COULD.format(exc=exc))
             self.widget.source_status_label.setStyleSheet(
                 "font-size: 10px; color: #e07070;")
             self._log("STEP1-PREP", f"open_multiscale failed: {exc}")
@@ -5993,8 +5968,9 @@ class DataPreparationController:
             self._log("STEP1-PREP", f"store voxel push skipped: {exc}")
 
         self.widget.source_status_label.setText(
-            f"✔  Loaded {display_name} for large-data viewing "
-            f"— {n_levels} level{'s' if n_levels != 1 else ''}")
+            S1.SOURCE_STATUS_LOADED_LARGE_DATA.format(display_name=display_name,
+                                                      n_levels=n_levels,
+                                                      v='s' if n_levels != 1 else ''))
         self.widget.source_status_label.setStyleSheet(
             "font-size: 10px; color: #6abf69;")
         self._log("STEP1-PREP",
@@ -7242,7 +7218,7 @@ class DataPreparationController:
         try:
             self.widget._busy_progress(
                 getattr(self, "_largedata_busy_label", None)
-                or "Preparing for large-data viewing…",
+                or S1.BUSY_WIDGET_PREPARING_LARGE_DATA_2,
                 int(done), int(total))
         except Exception as exc:      # noqa: BLE001
             self._log("STEP1-PREP", f"progress paint skipped: {exc}")
@@ -7298,7 +7274,7 @@ class DataPreparationController:
                       f"(current={self._largedata_token}) — discarded")
             return
         self.widget.source_status_label.setText(
-            f"⚠  Failed to prepare: {msg}")
+            S1.SOURCE_STATUS_FAILED_PREPARE.format(msg=msg))
         self.widget.source_status_label.setStyleSheet(
             "font-size: 10px; color: #e07070;")
         self.widget._busy_hide()
@@ -7341,8 +7317,7 @@ class DataPreparationController:
             # and re-enables, so it is safe either way.
             if not getattr(self, "_left_step1", False):
                 try:
-                    self.widget._busy_show(
-                        "Cancelling — finishing the current write…")
+                    self.widget._busy_show(S1.BUSY_WIDGET_CANCELLING_FINISHING_CURRENT)
                 except Exception:
                     pass
             btn = getattr(self.widget, "prepare_largedata_button", None)
@@ -8377,7 +8352,7 @@ class DataPreparationController:
             hide_zd()
         self._channel_index_by_name = {}
         self._on_layers_changed()
-        self.widget.source_status_label.setText("Source data unloaded")
+        self.widget.source_status_label.setText(S1.SOURCE_STATUS_SOURCE_DATA_UNLOADED)
         self.widget.source_status_label.setStyleSheet(
             "font-size: 10px; color: #5ba4cf;"
         )
@@ -8443,7 +8418,7 @@ class DataPreparationController:
                 sh = info["shape"]
                 shape_str = "\u00d7".join(str(d) for d in sh)  # e.g. 145×3×1024×1024
             else:
-                shape_str = "?"
+                shape_str = "—"   # not read yet
 
             # Truncate long names with ellipsis.
             display = stem if len(stem) <= max_name else stem[:max_name - 1] + "\u2026"
@@ -8458,7 +8433,9 @@ class DataPreparationController:
 
             # Build formatted text.
             if count > 0:
-                text = f" {display}\n   {shape_str}   \u2022 {count} patch(es)"
+                text = S1.SOURCE_ROW_TEXT.format(display=display,
+                                                 shape_str=shape_str,
+                                                 count=count)
                 item.setForeground(QBrush(QColor("#5ba4cf")))
             else:
                 text = f" {display}\n   {shape_str}"
@@ -9044,9 +9021,7 @@ class DataPreparationController:
                                for b, z in zip(bounding_boxes, _zrs)}
 
             if not bounding_boxes:
-                self._set_export_status(
-                    "No bounding boxes drawn — pick Draw Free or Draw Fixed "
-                    "and drag on the image.", success=False)
+                self._set_export_status(S1.BOXES_EMPTY, success=False)
                 self._log("STEP1-EXTRACT", "No bounding boxes found.")
                 return
 
@@ -9078,8 +9053,7 @@ class DataPreparationController:
                               "unticked and skipped")
                     if not bounding_boxes:
                         self._set_export_status(
-                            "No boxes ticked — tick at least one in the box "
-                            "list.", success=False)
+                            S1.STATUS_NO_BOXES_TICKED_TICK, success=False)
                         return
 
             # Exclude boxes already exported this session or restored from disk so
@@ -9096,8 +9070,7 @@ class DataPreparationController:
             n_already = len(bounding_boxes) - len(uncommitted)
             if not uncommitted:
                 self._set_export_status(
-                    f"No new ROIs to extract — {n_already} box(es) already "
-                    "captured. Draw a new ROI first.", success=False)
+                    S1.STATUS_NO_NEW_ROIS_EXTRACT.format(n_already=n_already), success=False)
                 return
             bounding_boxes = [b for _, b in uncommitted]
 
@@ -9112,12 +9085,13 @@ class DataPreparationController:
             )
             if n_dropped:
                 self._set_export_status(
-                    f"Skipped {n_dropped} empty / out-of-bounds box(es).",
+                    S1.STATUS_SKIPPED_EMPTY_OUT_BOUNDS.format(
+                        n_dropped=n_dropped),
                     success=False,
                 )
             if not bounding_boxes:
                 self._set_export_status(
-                    "No valid bounding boxes to extract.", success=False)
+                    S1.STATUS_NO_VALID_BOUNDING_BOXES, success=False)
                 self._log("STEP1-EXTRACT", "No valid bounding boxes to extract.")
                 return
 
@@ -9229,7 +9203,8 @@ class DataPreparationController:
             try:
                 self._set_step1_busy(True)
                 try:
-                    self.widget._busy_show(f"Extracting {n} patch(es)…")
+                    self.widget._busy_show(S1.BUSY_WIDGET_EXTRACTING_PATCH_ES.format(
+                        n=n))
                 except Exception:
                     pass
                 self.widget.progress_bar.setRange(0, 0)   # scanning (read phase)
@@ -9277,7 +9252,8 @@ class DataPreparationController:
                 self._extract_running = False
                 self._set_extract_button_cancel(False)
                 self._set_export_status(
-                    f"Extract could not start: {exc}", success=False)
+                    S1.STATUS_EXTRACT_COULD_NOT_START.format(
+                        exc=exc), success=False)
                 self._log("STEP1-EXTRACT", f"launch FAILED token={token}: {exc}")
         finally:
             self._extract_launching = False
@@ -9328,7 +9304,7 @@ class DataPreparationController:
             bar = self.widget.progress_bar
             bar.setRange(0, n)
             bar.setValue(i)
-            bar.setFormat("Writing %v of %m")
+            bar.setFormat(S1.EXTRACT_PROGRESS_FORMAT)
         except Exception:
             pass
 
@@ -9383,8 +9359,8 @@ class DataPreparationController:
             n_already = int(ctx.get("n_already", 0))
             n_dropped = int(ctx.get("n_dropped", 0))
             if was_cancelled:
-                summary = (f"Cancelled — wrote {int(n_written)} of {n_staged} "
-                           "patch(es) to the library.")
+                summary = (S1.STATUS_CANCELLED_WROTE_PATCH_ES.format(
+                    v=int(n_written), n_staged=n_staged))
             else:
                 summary = (f"Extracted {n_staged} new patch(es); wrote "
                            f"{int(n_written)} to the library.")
@@ -9406,7 +9382,8 @@ class DataPreparationController:
         if token != self._extract_token:
             return
         try:
-            self._set_export_status(f"Extract failed: {msg}", success=False)
+            self._set_export_status(S1.STATUS_EXTRACT_FAILED.format(
+                msg=msg), success=False)
             self._log("STEP1-EXTRACT", f"worker error token={token}: {msg}")
         finally:
             self._finish_extract_unlock()
@@ -10171,7 +10148,7 @@ class DataPreparationController:
                 self._apply_snapped_range(patch_name, int(z0), int(z1))
             except Exception as exc:      # noqa: BLE001
                 self._set_export_status(
-                    "Couldn't detect a sample range for this patch.", success=False)
+                    S1.STATUS_COULDN_T_DETECT_SAMPLE, success=False)
                 self._log("STEP1-ZRANGE", f"snap (in-memory) failed: {exc}")
             return
 
@@ -10184,11 +10161,11 @@ class DataPreparationController:
             self._apply_snapped_range(patch_name, int(z0), int(z1))
         elif cached and cached[0] == patch_name:
             self._set_export_status(
-                "No sample signal detected in this patch — nothing to snap to.",
+                S1.STATUS_NO_SAMPLE_SIGNAL_DETECTED,
                 success=False)
         else:
             self._set_export_status(
-                "Still reading this patch — click Snap again in a moment.",
+                S1.STATUS_STILL_READING_PATCH_CLICK,
                 success=False)
 
     def _apply_snapped_range(self, patch_name, z0, z1):
@@ -10279,14 +10256,13 @@ class DataPreparationController:
         sidecar = self._patch_sidecar_path(patch_name)
         if path is None or sidecar is None:
             self._set_export_status(
-                f"'{patch_name}' has no saved patch file yet — extract it before "
-                "trimming.", success=False)
+                S1.STATUS_HAS_NO_SAVED_PATCH.format(patch_name=patch_name), success=False)
             return
 
         zr = getattr(self, "selected_z_range", None)
         if zr is None or len(zr) != 2:
             self._set_export_status(
-                "No Z-range selected — drag the band or type a range first.",
+                S1.STATUS_NO_Z_RANGE_SELECTED,
                 success=False)
             return
         z0, z1 = int(zr[0]), int(zr[1])
@@ -10295,13 +10271,13 @@ class DataPreparationController:
         # re-validates against the true TIFF as belt-and-suspenders).
         if z0 < 0 or z1 <= z0 or (depth is not None and z1 > depth):
             self._set_export_status(
-                f"Invalid Z range {z0}–{z1} for this patch"
+                S1.STATUS_INVALID_Z_RANGE_PATCH.format(z0=z0, z1=z1)
                 + (f" (depth {depth})." if depth is not None else "."),
                 success=False)
             return
         if depth is not None and z0 == 0 and z1 == depth:
             self._set_export_status(
-                "That range keeps the whole stack — nothing to trim.",
+                S1.STATUS_THAT_RANGE_KEEPS_WHOLE,
                 success=False)
             return
 
@@ -10320,13 +10296,12 @@ class DataPreparationController:
                 if not self._confirm_downstream(patch_name, use, "trim"):
                     return
             else:
-                from qtpy.QtWidgets import QMessageBox
-                reply = QMessageBox.question(
-                    self.widget, "Trim patch?",
-                    f"Trim '{patch_name}' to Z {z0}–{z1}?\n\nThis overwrites the "
-                    "patch and can't be undone.",
-                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-                if reply != QMessageBox.Yes:
+                from ..ui_shell.theme import themed_question
+                if not themed_question(
+                        self.widget, "Trim patch?",
+                        S1.ASK_TRIM_Z_OVERWRITES_PATCH.format(
+                            patch_name=patch_name, z0=z0, z1=z1),
+                        accent="blue"):
                     return
 
             # HIGH-3: detach any live intensity-plot worker reading THIS patch
@@ -10380,7 +10355,7 @@ class DataPreparationController:
                 self._trim_running = False
                 self._set_review_busy(False)   # launch failed → clear the ④ scan
                 self._set_export_status(
-                    f"Trim could not start: {exc}", success=False)
+                    S1.STATUS_TRIM_COULD_NOT_START.format(exc=exc), success=False)
                 self._log("STEP1-TRIM", f"launch FAILED token={token}: {exc}")
         finally:
             self._trim_launching = False
@@ -10459,7 +10434,8 @@ class DataPreparationController:
             except Exception:
                 pass
             self._set_export_status(
-                f"Trimmed '{name}' to Z {abs_range[0]}–{abs_range[1]}.",
+                S1.STATUS_TRIMMED_Z.format(name=name, v=abs_range[0],
+                                           v2=abs_range[1]),
                 success=True)
             self._refresh_conditioning_status()
         except Exception as exc:      # noqa: BLE001 — never let a refresh raise
@@ -10472,7 +10448,8 @@ class DataPreparationController:
         if token != self._trim_token:
             return
         try:
-            self._set_export_status(f"Trim failed: {msg}", success=False)
+            self._set_export_status(S1.STATUS_TRIM_FAILED.format(
+                msg=msg), success=False)
             self._log("STEP1-TRIM", f"worker error token={token}: {msg}")
         finally:
             self._finish_trim_unlock()
@@ -10655,7 +10632,7 @@ class DataPreparationController:
         inputs = self._gather_preview_inputs()
         if inputs is None:
             self._set_preview_status(
-                "Load a source with channels first, then Preview.", ok=False)
+                S1.PREPROCESS_LOAD_SOURCE_CHANNELS_FIRST, ok=False)
             return
         names, channels, bounds_list, spacing, recipe_json = inputs
         self._preview_names = names
@@ -10701,7 +10678,7 @@ class DataPreparationController:
 
         self._set_step1_busy(True)
         try:
-            self.widget._busy_show("Preview — test region…")
+            self.widget._busy_show(S1.BUSY_WIDGET_PREVIEW_TEST_REGION)
         except Exception:
             pass
 
@@ -10741,7 +10718,8 @@ class DataPreparationController:
             except Exception:
                 pass
             self._set_step1_busy(False)
-            self._set_preview_status(f"Preview could not start: {exc}", ok=False)
+            self._set_preview_status(S1.PREPROCESS_PREVIEW_COULD_NOT_START.format(
+                exc=exc), ok=False)
             self._log("STEP1-PREVIEW", f"launch FAILED token={token}: {exc}")
 
     def _resolve_preview_stream_warning(self, recipe_json, channels, spacing):
@@ -10839,7 +10817,8 @@ class DataPreparationController:
                 self.widget.set_recipe_histograms(entries)
                 draw_ms = (time.perf_counter() - _t0) * 1e3
             except Exception as exc:
-                self._set_preview_status(f"Preview draw failed: {exc}", ok=False)
+                self._set_preview_status(S1.PREPROCESS_PREVIEW_DRAW_FAILED.format(
+                    exc=exc), ok=False)
                 self._log("STEP1-PREVIEW", f"draw FAILED token={token}: {exc}")
                 return
 
@@ -10887,13 +10866,14 @@ class DataPreparationController:
                 advisories.append(warn)
             if n_layers:
                 self._set_preview_status(
-                    f"Preview ready — {n_layers} ⟨preview⟩ layer(s) added"
-                    f"{self._hidden_layer_phrase()}.  Histogram below.  "
-                    f"{_PREVIEW_EDGE_CAVEAT}",
+                    S1.PREPROCESS_PREVIEW_READY_PREVIEW_LAYER.format(
+                        n_layers=n_layers, v=self._hidden_layer_phrase(),
+                        preview_edge_caveat=_PREVIEW_EDGE_CAVEAT),
                     ok=True, advisories=advisories)
             else:
                 self._set_preview_status(
-                    f"Preview ready — histogram below.  {_PREVIEW_EDGE_CAVEAT}",
+                    S1.PREPROCESS_PREVIEW_READY_HISTOGRAM_BELOW.format(
+                        preview_edge_caveat=_PREVIEW_EDGE_CAVEAT),
                     ok=True, advisories=advisories)
         finally:
             # Release the lock + rest the bar only AFTER the render tail — one
@@ -10929,7 +10909,8 @@ class DataPreparationController:
             return
         self._release_preview_busy()
         if str(msg) != "cancelled":
-            self._set_preview_status(f"Preview failed: {msg}", ok=False)
+            self._set_preview_status(S1.PREPROCESS_PREVIEW_FAILED.format(
+                msg=msg), ok=False)
         self._log("STEP1-PREVIEW", f"error token={token}: {msg}")
 
     def _cleanup_preview_thread(self, thread):
@@ -11081,13 +11062,13 @@ class DataPreparationController:
                 or getattr(self, "_process_store_thread", None) is not None
                 or getattr(self, "_draining_process_store_threads", None)):
             self._set_preview_status(
-                "Still finishing the previous processing — try again in a moment.",
+                S1.PREPROCESS_STILL_FINISHING_PREVIOUS_PROCESSING,
                 ok=False)
             return
         inputs = self._gather_process_inputs()
         if inputs is None:
             self._set_preview_status(
-                "Load a source with channels first, then Process whole volume.",
+                S1.PREPROCESS_LOAD_SOURCE_CHANNELS_FIRST_2,
                 ok=False)
             return
         names, channels, spacing, recipe_json = inputs
@@ -11136,10 +11117,8 @@ class DataPreparationController:
             budget = EAGER_RAM_FRACTION * avail
             if peak > 0 and budget > 0 and peak > budget:
                 self._set_preview_status(
-                    "This volume is too large to process in memory here — click "
-                    "\"Prepare for large data\" first, then Process whole volume "
-                    "(it will stream, memory-bounded) "
-                    f"(needs ~{format_bytes(peak)}, budget ~{format_bytes(budget)}).",
+                    S1.PREPROCESS_VOLUME_TOO_LARGE_PROCESS.format(
+                        v=format_bytes(peak), v2=format_bytes(budget)),
                     ok=False)
                 self._log("STEP1-PROCESS",
                           f"refused: peak≈{peak} > budget≈{int(budget)}")
@@ -11165,7 +11144,7 @@ class DataPreparationController:
 
         self._set_step1_busy(True)
         try:
-            self.widget._busy_show("Processing whole volume…")
+            self.widget._busy_show(S1.BUSY_WIDGET_PROCESSING_WHOLE_VOLUME)
         except Exception:
             pass
         # Flip the button to Cancel (kept clickable) AFTER the lock so it stays
@@ -11221,7 +11200,8 @@ class DataPreparationController:
             self._processing = False
             self._set_process_button_cancel(False)
             self._set_preview_status(
-                f"Process could not start: {exc}", ok=False)
+                S1.PREPROCESS_PROCESS_COULD_NOT_START.format(
+                    exc=exc), ok=False)
             self._log("STEP1-PROCESS", f"launch FAILED token={token}: {exc}")
 
     # ------------------------------------------------------------------
@@ -11684,10 +11664,7 @@ class DataPreparationController:
         # (1) Phase 2a scope gate — refuse a whole-array remainder CLEARLY.
         if self._recipe_has_stream_remainder(recipe_json, n, spacing=spacing):
             self._set_preview_status(
-                "This recipe includes a contrast (CLAHE), depth-brightness, or "
-                "resize step that can't stream yet — that's coming in the next "
-                "update.  For now, drop that step, or use a region Preview to see "
-                "it on a smaller crop.",
+                S1.PREPROCESS_RECIPE_INCLUDES_CONTRAST_CLAHE,
                 ok=False)
             self._log("STEP1-PROCESS", "streaming refused: whole-array remainder")
             return
@@ -11696,7 +11673,7 @@ class DataPreparationController:
         workspace = (w.output_file_path.text() or "").strip() if w else ""
         if not workspace:
             self._set_preview_status(
-                "Set a workspace first — the streamed result is written under it.",
+                S1.PREPROCESS_SET_WORKSPACE_FIRST_STREAMED,
                 ok=False)
             return
         src_path = self._loaded_source_path()       # ROW's path (Brick 4a)
@@ -11741,11 +11718,11 @@ class DataPreparationController:
                 self._persist_processed_pointer(fresh)
                 self._show_processed_view()
                 self._set_preview_status(
-                    f"Already processed — showing {n_layers} ⟨processed⟩ "
-                    "layer(s) (streamed to disk).", ok=True)
+                    S1.PREPROCESS_ALREADY_PROCESSED_SHOWING_PROCESSED.format(
+                        n_layers=n_layers), ok=True)
             else:
                 self._set_preview_status(
-                    "Already processed (streamed to disk).", ok=True)
+                    S1.PREPROCESS_ALREADY_PROCESSED_STREAMED_DISK, ok=True)
             self._log("STEP1-PROCESS",
                       f"fresh-skip: displayed existing {fresh}")
             return
@@ -11758,7 +11735,7 @@ class DataPreparationController:
         self._processing = True
         self._set_step1_busy(True)
         try:
-            self.widget._busy_show("Processing (streaming) …")
+            self.widget._busy_show(S1.BUSY_WIDGET_PROCESSING_STREAMING)
         except Exception:
             pass
         self._set_process_button_cancel(True)
@@ -11780,7 +11757,7 @@ class DataPreparationController:
             except Exception:
                 pass
             self._set_preview_status(
-                f"Could not create the store folder: {exc}", ok=False)
+                S1.PREPROCESS_COULD_NOT_CREATE_STORE.format(exc=exc), ok=False)
             return
 
         # (5) Launch the streaming worker — mirror the in-memory launch (own thread
@@ -11844,7 +11821,8 @@ class DataPreparationController:
             self._processing = False
             self._set_process_button_cancel(False)
             self._set_preview_status(
-                f"Process could not start: {exc}", ok=False)
+                S1.PREPROCESS_PROCESS_COULD_NOT_START.format(
+                    exc=exc), ok=False)
             self._log("STEP1-PROCESS",
                       f"launch (streaming) FAILED token={token}: {exc}")
 
@@ -11893,8 +11871,7 @@ class DataPreparationController:
                 except Exception:
                     pass
                 self._set_preview_status(
-                    "That recipe includes a step that can't stream yet — nothing was "
-                    "changed.", ok=False)
+                    S1.PREPROCESS_THAT_RECIPE_INCLUDES_STEP, ok=False)
                 return
             n_layers = 0
             try:
@@ -11928,14 +11905,12 @@ class DataPreparationController:
                 pass
             if n_layers:
                 self._set_preview_status(
-                    f"Processed (streaming): whole volume added as {n_layers} "
-                    "⟨processed⟩ layer(s).  Showing processed — use the Raw / "
-                    "Processed toggle (or the \\ key) to switch back.  Streamed to "
-                    "disk (memory-bounded).",
+                    S1.PREPROCESS_PROCESSED_STREAMING_WHOLE_VOLUME.format(
+                        n_layers=n_layers),
                     ok=True)
             else:
                 self._set_preview_status(
-                    "Processed whole volume (streamed to disk).", ok=True)
+                    S1.PREPROCESS_PROCESSED_WHOLE_VOLUME_STREAMED, ok=True)
         finally:
             # One terminal funnel — release the lock, rest the bar, restore the
             # button — so a render failure cannot leave the surface stuck.
@@ -11960,7 +11935,8 @@ class DataPreparationController:
         except Exception:
             pass
         if str(msg) != "cancelled":
-            self._set_preview_status(f"Process failed: {msg}", ok=False)
+            self._set_preview_status(S1.PREPROCESS_PROCESS_FAILED.format(
+                msg=msg), ok=False)
         self._log("STEP1-PROCESS", f"streaming error token={token}: {msg}")
 
     def _on_process_store_progress(self, done, total, token=None):
@@ -11982,9 +11958,9 @@ class DataPreparationController:
         try:
             if total and int(total) > 0:
                 self.widget._busy_progress(
-                    "Processing (streaming) …", int(done), int(total))
+                    S1.BUSY_WIDGET_PROCESSING_STREAMING, int(done), int(total))
             else:
-                self.widget._busy_show("Processing (streaming) …")
+                self.widget._busy_show(S1.BUSY_WIDGET_PROCESSING_STREAMING)
         except Exception:
             pass
 
@@ -12412,7 +12388,7 @@ class DataPreparationController:
         viewer = getattr(self, "viewer", None)
         if viewer is None:
             return
-        self._view_swap_busy_show("Loading processed view…")
+        self._view_swap_busy_show(S1.BUSY_LOADING_PROCESSED_VIEW)
         self._swapping_source_display = True
         try:
             # Re-create the processed set from its stored spec if a prior flip to
@@ -12456,7 +12432,7 @@ class DataPreparationController:
         viewer = getattr(self, "viewer", None)
         if viewer is None:
             return
-        self._view_swap_busy_show("Loading raw view…")
+        self._view_swap_busy_show(S1.BUSY_LOADING_RAW_VIEW)
         self._swapping_source_display = True
         try:
             self._clear_processed_store_layers()   # remove streaming ⟨processed⟩
@@ -12656,7 +12632,7 @@ class DataPreparationController:
             self._log("STEP1-PROCESS", f"discard stale result token={token}")
             return
         try:
-            self.widget._busy_show("Rendering processed volume…")
+            self.widget._busy_show(S1.BUSY_WIDGET_RENDERING_PROCESSED_VOLUME)
         except Exception:
             pass
         try:
@@ -12712,8 +12688,7 @@ class DataPreparationController:
                 self._set_preview_status(msg, ok=True)
             else:
                 self._set_preview_status(
-                    "Processed whole volume — held in memory "
-                    "(not yet saved to disk).",
+                    S1.PREPROCESS_PROCESSED_WHOLE_VOLUME_HELD,
                     ok=True)
         finally:
             # One terminal funnel — release the lock, rest the bar, restore the
@@ -12740,7 +12715,8 @@ class DataPreparationController:
         except Exception:
             pass
         if str(msg) != "cancelled":
-            self._set_preview_status(f"Process failed: {msg}", ok=False)
+            self._set_preview_status(S1.PREPROCESS_PROCESS_FAILED.format(
+                msg=msg), ok=False)
         self._log("STEP1-PROCESS", f"error token={token}: {msg}")
 
     def _on_process_progress(self, fraction, label, indeterminate, token=None):
@@ -13017,8 +12993,11 @@ class DataPreparationController:
         """The shared "already used later" confirm, default **Cancel**.
 
         *action* is ``"trim"`` or ``"delete"``.  Returns True to go ahead.
-        Never cascades: Step 1 changes nothing in Steps 2 or 3, and says so."""
-        from qtpy.QtWidgets import QMessageBox
+        Never cascades: Step 1 changes nothing in Steps 2 or 3, and says so.
+
+        The family confirm: blue for a trim, red for a delete (the words
+        say delete), Cancel the default either way."""
+        from ..ui_shell.theme import themed_confirm
 
         used_by = use.summary() or "work in Steps 2 or 3"
         # Step 4 is named when it holds work too.
@@ -13046,16 +13025,12 @@ class DataPreparationController:
                 )
             go = "Delete anyway"
 
-        box = QMessageBox(self.widget)
-        box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle("This patch is already used later")
-        box.setText("This patch is already being used later in the pipeline.")
-        box.setInformativeText(body)
-        go_btn = box.addButton(go, QMessageBox.AcceptRole)
-        cancel_btn = box.addButton("Cancel", QMessageBox.RejectRole)
-        box.setDefaultButton(cancel_btn)          # default is always Cancel
-        box.exec_()
-        return box.clickedButton() is go_btn
+        return themed_confirm(
+            self.widget, S1.PATCH_USED_LATER_TITLE,
+            S1.PATCH_USED_LATER_BODY + "\n\n" + body,
+            confirm_text=go, cancel_text="Cancel",
+            accent="blue" if action == "trim" else "red",
+            default="cancel")                     # default is always Cancel
 
     def _on_delete_patch(self, patch_name):
         """④ bin: delete a patch after a single confirm — its registry row +
@@ -13074,7 +13049,7 @@ class DataPreparationController:
                 or getattr(self, "_trim_running", False)
                 or getattr(self, "_trim_launching", False)):
             self._set_export_status(
-                "Please wait for the current operation to finish, then delete.",
+                S1.STATUS_PLEASE_WAIT_CURRENT_OPERATION,
                 success=False)
             return
         # Brick 4a Part 2: after the busy guard, before the modal.  A patch
@@ -13085,13 +13060,12 @@ class DataPreparationController:
             if not self._confirm_downstream(patch_name, use, "delete"):
                 return
         else:
-            from qtpy.QtWidgets import QMessageBox
-            reply = QMessageBox.question(
-                self.widget, "Delete patch?",
-                f"Delete '{patch_name}'?\n\nThis removes it from disk and the "
-                "library — it cannot be undone.",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-            if reply != QMessageBox.Yes:
+            from ..ui_shell.theme import themed_question
+            if not themed_question(
+                    self.widget, "Delete patch?",
+                    S1.ASK_DELETE_REMOVES_DISK_LIBRARY.format(
+                        patch_name=patch_name),
+                    accent="red"):      # a delete asks in red, as below
                 return
         self._intensity_curve_cache.pop(patch_name, None)   # gone → drop its profile
         self._open_capture_patches.discard(patch_name)      # no stale lit-camera
@@ -13102,14 +13076,14 @@ class DataPreparationController:
         except Exception:
             ws = ""
         if not ws or not os.path.isdir(ws):
-            self._set_export_status("No workspace — cannot delete.", success=False)
+            self._set_export_status(S1.STATUS_NO_WORKSPACE_CANNOT_DELETE, success=False)
             return
         from ._state import load_state, remove_patch, save_state
         try:
             state = load_state(ws)
         except Exception as exc:
             self._set_export_status(
-                f"Delete failed to read state: {exc}", success=False)
+                S1.STATUS_DELETE_FAILED_READ_STATE.format(exc=exc), success=False)
             return
         target = str(patch_name).casefold()
         row = next((p for p in state.get("patches", [])
@@ -13126,7 +13100,7 @@ class DataPreparationController:
                 save_state(ws, state)
             except Exception as exc:
                 self._set_export_status(
-                    f"Delete failed to save: {exc}", success=False)
+                    S1.STATUS_DELETE_FAILED_SAVE.format(exc=exc), success=False)
                 return
         # Free the committed box signature (reads the sidecar bbox, still on disk)
         # so a later re-draw + re-extract of that region is not skipped as
@@ -13501,6 +13475,7 @@ class DataPreparationController:
 
         pop = QWidget(self.widget, Qt.Popup)
         pop.setAttribute(Qt.WA_DeleteOnClose, True)
+        pop.setObjectName("boxStylePopup")
         pop.setStyleSheet(_BOX_STYLE_POPUP_STYLE)
         lay = QVBoxLayout(pop)
         lay.setContentsMargins(10, 10, 10, 10)
@@ -13592,7 +13567,7 @@ class DataPreparationController:
         except Exception:
             pass
         apply_btn = QToolButton()
-        apply_btn.setText(f"Apply to all {n} from '{src}'")
+        apply_btn.setText(S1.BOX_STYLE_APPLY_ALL.format(n=n, src=src))
         apply_btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
         apply_btn.setStyleSheet(
             "QToolButton { background: rgba(255,255,255,0.06);"
@@ -13772,14 +13747,13 @@ class DataPreparationController:
                 or getattr(self, "_trim_running", False)
                 or getattr(self, "_trim_launching", False)):
             self._set_export_status(
-                "Please wait for the current operation to finish, then "
-                "snapshot.", success=False)
+                S1.STATUS_PLEASE_WAIT_CURRENT_OPERATION_2, success=False)
             return
         viewer = getattr(self, "viewer", None)
         shot_fn = getattr(viewer, "screenshot", None) if viewer else None
         if not callable(shot_fn):
             self._set_export_status(
-                "This napari build has no screenshot — cannot snapshot.",
+                S1.STATUS_NAPARI_BUILD_HAS_NO,
                 success=False)
             return
 
@@ -13837,14 +13811,15 @@ class DataPreparationController:
             except Exception:
                 pass
             shot_fn(path=path, canvas_only=True, scale=scale_factor, flash=False)
-            msg = f"Saved snapshot → {path}"
+            msg = S1.STATUS_SAVED_SNAPSHOT.format(path=path)
             if clamped:
                 msg += (f" (scale factor clamped to {scale_factor}× for the "
                         "GPU texture limit)")
             self._set_export_status(msg, success=True)
             self._log("SNAPSHOT", msg)
         except Exception as exc:
-            self._set_export_status(f"Snapshot failed: {exc}", success=False)
+            self._set_export_status(S1.STATUS_SNAPSHOT_FAILED.format(
+                exc=exc), success=False)
             self._log("SNAPSHOT", f"snapshot failed: {exc}")
         finally:
             # Restore the camera zoom + the scale-bar font (the only things we
@@ -14060,41 +14035,6 @@ class DataPreparationController:
             pass
         return None
 
-    def _voxel_size_for_patch(self, patch_name):
-        """(sz, sy, sx) physical spacing for a saved patch, resolved via its
-        registry ``source_id`` → that source's ``voxel_size``; None
-        when unknown.  Capture-time safe: keys off the PATCH's own source, so no
-        source need be loaded (a reopened ④ Library has none) — else the viewer
-        would silently fall to isotropic."""
-        # One try over the WHOLE resolution (audit LOW): a malformed state can
-        # make `all_patches`/the sources loop raise — the contract is "None when
-        # unknown", so a bad state must degrade to isotropic, never escape into
-        # the capture button's click slot (which would silently fail to open).
-        try:
-            ws = self.widget.output_file_path.text().strip()
-            if not ws or not os.path.isdir(ws):
-                return None
-            state = load_state(ws)
-            sid = None
-            for row in all_patches(state):
-                if row.get("patch_name") == patch_name:
-                    sid = row.get("source_id")
-                    break
-            if not sid:
-                return None
-            for src in state.get("sources", []):
-                if src.get("source_id") == sid:
-                    vs = src.get("voxel_size")
-                    if vs is None:
-                        return None
-                    vals = [float(v) for v in vs]
-                    if len(vals) == 3 and all(v > 0 for v in vals):
-                        return (vals[0], vals[1], vals[2])
-                    return None
-            return None
-        except Exception:
-            return None
-
     def _on_capture_patch_clicked(self, patch_name):
         """④ per-row capture button: open *patch_name* in the vispy capture
         inspector.  Reads the patch's on-disk TIFF + channel names + physical
@@ -14109,8 +14049,7 @@ class DataPreparationController:
                 or getattr(self, "_trim_running", False)
                 or getattr(self, "_trim_launching", False)):
             self._set_export_status(
-                "Please wait for the current operation to finish, then open "
-                "the capture view.", success=False)
+                S1.STATUS_PLEASE_WAIT_CURRENT_OPERATION_3, success=False)
             return
         path = self._patch_disk_path(patch_name)
         if path is None:
@@ -14118,7 +14057,11 @@ class DataPreparationController:
                       f"{patch_name}: no on-disk TIFF — cannot open capture view")
             return
         channel_names = self._patch_channel_names_from_sidecar(patch_name)
-        voxel_size = self._voxel_size_for_patch(patch_name)
+        # The spacing every step draws this patch file at (a processed patch:
+        # its store's own scale; a per-patch "user" value wins).
+        from ._voxel_spacing import spacing_for_patch_file
+        voxel_size = spacing_for_patch_file(
+            self.widget.output_file_path.text().strip(), str(path))
         try:
             from ._capture_widget import launch_patch_capture
         except Exception as exc:
@@ -14321,7 +14264,7 @@ class DataPreparationController:
             what = f"your original {names[0]} layer is"
         else:
             what = f"your original {', '.join(names)} layers are"
-        return f", and {what} hidden while the preview is up"
+        return S1.PREVIEW_HIDDEN_LAYERS_PHRASE.format(what=what)
 
     def _hide_layer_under_preview(self, channel_name):
         """Hide the layer a ⟨preview⟩ layer for *channel_name* now covers, and
@@ -14903,7 +14846,7 @@ class DataPreparationController:
         full_shape = self._resolve_preview_full_shape()
         if full_shape is None:
             self._set_preview_status(
-                "Load a source with channels first, then place a preview region.",
+                S1.PREPROCESS_LOAD_SOURCE_CHANNELS_FIRST_3,
                 ok=False)
             return
         bt = getattr(self, "box_tool", None)
@@ -14922,8 +14865,7 @@ class DataPreparationController:
         # Exit) + push the initial slider values off the just-placed box.
         self._refresh_preview_region_active(True, full_shape)
         self._set_preview_status(
-            "Preview region placed — drag X/Y/Z or Z depth to reposition, then "
-            "click Preview to compute this region.",
+            S1.PREPROCESS_PREVIEW_REGION_PLACED_DRAG,
             ok=True)
 
     def recenter_preview_region(self):
@@ -15045,11 +14987,11 @@ class DataPreparationController:
         checked = getter()
         if not checked:
             self._set_export_status(
-                "Nothing ticked — tick the patches you want to export.",
+                S1.STATUS_NOTHING_TICKED_TICK_PATCHES,
                 success=False)
             return
         if not self._confirm_export(checked):
-            self._set_export_status("Export cancelled — nothing written.",
+            self._set_export_status(S1.STATUS_EXPORT_CANCELLED_NOTHING_WRITTEN,
                                     success=False)
             return
         return self._export_named_patches(checked)
@@ -15062,9 +15004,7 @@ class DataPreparationController:
         requires a confirm listing what will be written" — so the confirm is
         load-bearing for the decision, not decoration.  It did not exist.
 
-        `themed_confirm` is used with the default accent: a teal
-        branch would be new work in `theme.py`, and this phase limits itself to
-        Step 1's own two files.
+        The family confirm in Step 1's blue.
         """
         from ..ui_shell.theme import themed_confirm
         shown = list(names)[:12]
@@ -15079,10 +15019,12 @@ class DataPreparationController:
         where = f"\n\nInto: {dest}" if dest else ""
         return themed_confirm(
             self.widget,
-            "Export to Library?",
-            f"{len(names)} patch(es) will be written to disk. This is "
-            f"permanent — names are allocated now.\n\n{listing}{where}",
+            S1.CONFIRM_EXPORT_LIBRARY,
+            S1.CONFIRM_PATCH_ES_WILL_WRITTEN.format(n=len(names),
+                                                    listing=listing,
+                                                    where=where),
             confirm_text=f"Export {len(names)}",
+            accent="blue",
         )
 
     def _run_patch_export_loop(self, names, *, require_conditioned, noun,
@@ -15126,7 +15068,8 @@ class DataPreparationController:
                     try:
                         bar.setRange(0, total)
                         bar.setValue(i)
-                        bar.setFormat(f"Exporting {i} of {total}  %p%")
+                        bar.setFormat(S1.EXPORT_PROGRESS_FORMAT.format(
+                            i=i, total=total))
                     except Exception:     # noqa: BLE001 - deleted C++ object
                         bar = None
                     else:
@@ -15144,7 +15087,8 @@ class DataPreparationController:
             # failure — a stale success line on a permanent action is worse
             # than a blunt one.
             self._set_export_status(
-                f"Export failed after {exported} of {total}.", success=False)
+                S1.STATUS_EXPORT_FAILED_AFTER.format(exported=exported,
+                                                     total=total), success=False)
             raise
         finally:
             # Brick 5b item 5: the bar write comes FIRST in this funnel, so a
@@ -15161,14 +15105,16 @@ class DataPreparationController:
             self._set_step1_busy(False)
         if stopped:
             self._set_export_status(
-                f"Export stopped after {exported} of {total} — you left Step 1.",
+                S1.STATUS_EXPORT_STOPPED_AFTER_LEFT.format(exported=exported,
+                                                           total=total),
                 success=False)
         elif failed:
             self._set_export_status(
                 f"Exported {exported} {noun}; {failed} failed.", success=False)
         else:
             self._set_export_status(
-                f"Exported {exported} {noun}{success_tail}.")
+                S1.STATUS_EXPORTED.format(exported=exported, noun=noun,
+                                          success_tail=success_tail))
         self._refresh_conditioning_status()
 
     def _export_named_patches(self, names):
@@ -15183,7 +15129,7 @@ class DataPreparationController:
             self._migration_offer_timer.stop()  # no file-move mid-export
         current_item = self.widget.extracted_roi_list.currentItem()
         if current_item is None:
-            self._set_export_status("No patch selected.", success=False)
+            self._set_export_status(S1.STATUS_NO_PATCH_SELECTED, success=False)
             return
 
         patch_name = current_item.text()
@@ -15218,7 +15164,7 @@ class DataPreparationController:
         if getattr(self, "_migration_offer_timer", None) is not None:
             self._migration_offer_timer.stop()  # no file-move mid-export
         if not hasattr(self, "extracted_patches") or not self.extracted_patches:
-            self._set_export_status("No extracted patches available.", success=False)
+            self._set_export_status(S1.STATUS_NO_EXTRACTED_PATCHES_AVAILABLE, success=False)
             return
 
         ready_names = [
@@ -15227,7 +15173,7 @@ class DataPreparationController:
             if info.get("selected_z_range")
         ]
         if not ready_names:
-            self._set_export_status("No ROIs with Z-range set. Select Z-range first.", success=False)
+            self._set_export_status(S1.STATUS_NO_ROIS_Z_RANGE, success=False)
             return
 
         # ④ gets its own bar under Export, with a real denominator — one
@@ -15264,7 +15210,7 @@ class DataPreparationController:
         params = self._gather_persist_params()
         path = params["workspace"]
         if not path:
-            self._set_export_status("No workspace path set.", success=False)
+            self._set_export_status(S1.STATUS_NO_WORKSPACE_PATH_SET, success=False)
             return None
 
         patch_info = self.extracted_patches.get(patch_name)
@@ -15325,12 +15271,14 @@ class DataPreparationController:
                 source_from=params.get("source_from"),
             )
         except Exception as e:
-            self._set_export_status(f"Failed to export {patch_name}: {e}", success=False)
+            self._set_export_status(S1.STATUS_FAILED_EXPORT.format(
+                patch_name=patch_name, e=e), success=False)
             return None
         final_name = result["patch_name"]
         self._log("STEP1", f"Saved patch to: {result['tiff_path']}")
 
-        self._set_export_status(f"Exported '{final_name}' successfully.")
+        self._set_export_status(S1.STATUS_EXPORTED_SUCCESSFULLY.format(
+            final_name=final_name))
 
         # Commit this box's signature so it isn't re-extracted next time (it's
         # now on disk).  Uses the geometry captured at extract time -> correct
@@ -15753,8 +15701,7 @@ class DataPreparationController:
         # Captured by `_remove_source_layers_from_viewer` purely to feed the
         # re-show's channel re-tick; with no re-show it would only go stale.
         self._saved_channel_selection = None
-        self._set_source_status_amber(
-            "Source unloaded when you left Step 1 — click Load to view it again.")
+        self._set_source_status_amber(S1.SOURCE_AMBER_SOURCE_UNLOADED_WHEN_LEFT)
 
     # ------------------------------------------------------------------
     # Shared workspace
@@ -15832,9 +15779,9 @@ class DataPreparationController:
         try:
             from ._migrate_step1_layout import should_offer_migration
             if should_offer_migration(path):
-                return "it needs the migration Browse offers"
+                return S1.REFUSAL_NEEDS_MIGRATION
         except Exception as exc:      # noqa: BLE001
-            return f"the migration check failed ({exc})"
+            return S1.REFUSAL_MIGRATION_CHECK_FAILED.format(exc=exc)
         try:
             from ._paths import step1_state_path
             from ._state import _normalize
@@ -15845,14 +15792,12 @@ class DataPreparationController:
                 except (OSError, ValueError):
                     data = None
                 if not isinstance(data, dict):
-                    return ("its step1_state.json cannot be read; Browse "
-                            "moves it aside and starts afresh")
+                    return (S1.REFUSAL_STATE_UNREADABLE)
                 state = _normalize(data)
             else:
                 state = empty_state()
             if self._reconcile_sources_with_stores(path, state, dry_run=True):
-                return ("its prepared-store records are out of date; "
-                        "Browse repairs them")
+                return (S1.REFUSAL_STORE_RECORDS_STALE)
         except Exception as exc:      # noqa: BLE001
             return (f"its Step 1 records could not be checked ({exc}); "
                     f"Browse opens it and repairs what it can")
@@ -15929,9 +15874,7 @@ class DataPreparationController:
                     f"Pick the new folder once that has finished.")
                 # The user picked a folder and the box did not move — that has
                 # to be visible where they are looking, not only in the log.
-                self._set_workspace_status_amber(
-                    "Finish or cancel the running job before changing the "
-                    "workspace.")
+                self._set_workspace_status_amber(S1.WORKSPACE_AMBER_FINISH_CANCEL_RUNNING_JOB)
                 return False
             self._teardown_for_workspace_change("you changed the workspace")
         try:
@@ -16204,7 +16147,8 @@ class DataPreparationController:
         self._step1_migration_offered.add(key)
         try:
             from ._migrate_step1_dialog import prompt_and_migrate_if_needed
-            _choice, result = prompt_and_migrate_if_needed(self.widget, workspace)
+            _choice, result = prompt_and_migrate_if_needed(
+                self.widget, workspace, accent="blue")
             if result is not None and result.moved:
                 self._refresh_source_patch_counts()
         except Exception as e:

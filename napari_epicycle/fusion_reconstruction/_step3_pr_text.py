@@ -92,19 +92,18 @@ S3_ADVANCED_LABELS = {
 #: Step 3's own lines: where Step 3 differs from Step 4
 S3_OWN_HELP_LINES = {
     "start_from_combo": (
-        "Fill the settings below in one go: from EpiCycle’s defaults, from "
-        "u-Segment3D’s own defaults, or from the settings this run last "
-        "reconstructed with. You can still change any of them; the list "
-        "then says Custom."),
+        "Fill the settings below in one go: EpiCycle’s defaults, "
+        "u-Segment3D’s defaults, or this run’s last reconstruction. You can "
+        "still change any of them; the list then says Custom."),
     "chan1_combo": (
-        "The channel that shows what this model finds: the cell outlines "
-        "for a cell model, the nuclei for a nuclei model. As Cellpose’s "
-        "code: 0 gray (all channels averaged), 1 red, 2 green, 3 blue."),
+        "The channel that shows what this model finds: cell outlines for "
+        "a cell model, nuclei for a nuclei model. As Cellpose’s code: 0 "
+        "gray (all channels averaged), 1 red, 2 green, 3 blue."),
     "chan2_combo": (
         "An optional second channel that helps a cell model tell touching "
         "cells apart, usually the nuclei; 0 means none. A nuclei model "
-        "needs none. With Channel to segment on 0: gray, this box is not "
-        "used."),
+        "needs none. With Channel to segment on 0: gray, this drop-down is "
+        "not used."),
     # "diameter_sb": Step 3's own pixel line until R2b; since R2b the width
     # is in µm and the shared line (``cell_width_um_sb``) is Step 3's too
     # "rescale_cb": the prediction manifest records the resize RULE since
@@ -112,10 +111,9 @@ S3_OWN_HELP_LINES = {
     # the shared line's "The factor used is recorded" is not true here yet
     # (R2c audit MED-1)
     "rescale_cb": (
-        "Used only when no cell width is set: when ticked, the image is "
-        "passed to the model at its own scale; when unticked, the model "
-        "resizes it by its own trained cell size. The rule used is "
-        "recorded with the result."),
+        "Used only when no cell width is set. Ticked: the image goes to the "
+        "model at its own scale. Unticked: the model resizes it by its own "
+        "trained cell size. The rule used is recorded with the result."),
 }
 
 #: Step 3 widget -> help line: the shared lines through the alias map, then
@@ -157,7 +155,7 @@ S3_LOG_LAST_RUN_GONE = (
 S3_CHAN1_PLACEHOLDER = "pick a channel"
 #: the New Run dialog, under its built-in model list
 S3_NEW_RUN_BUILTIN_NOTE = (
-    "A built-in model does not say which channel it reads: after creating "
+    "A built-in model does not say which channel it reads. After creating "
     "the run, pick the channel to segment in Settings.")
 #: ``{seg}`` / ``{helper}`` in the log lines: the box's item text, or this
 #: word for a blank "Channel to segment"
@@ -377,8 +375,9 @@ S3_LOG_PREDICTIONS_CACHED = "Cached predictions found: {patch}"
 # ── Help lines of the run row, the cards and the foot ──────────────────────
 S3_LAYOUT_HELP_LINES = {
     "run_picker_combo": (
-        "The run you are working in: a model applied to the patches, with "
-        "its own predictions, reconstructions and curation. Switch to work "
+        "The run you are working in: one pair of models at a time "
+        "(Change… swaps them), with its own predictions, reconstructions and "
+        "curation. Switch to work "
         "on another run without disturbing the others."),
     "new_run_button": "Make a new run with its own model and results.",
     "manage_runs_button": (
@@ -388,17 +387,17 @@ S3_LAYOUT_HELP_LINES = {
         "model file on disk."),
     # V1: the ticks are the choice (S3_LIST_HELP / S3_TICK_ALL_HELP below)
     "predict_selected_btn": (
-        "Predicts the cells in 2D on the ticked patches, one slice at a "
-        "time in all three views. Accepted and finalized patches are "
-        "skipped."),
+        "Runs the 2D model on every slice of the ticked patches in all "
+        "three views and saves the cell probability and flows. Accepted and "
+        "finalized patches are skipped."),
     "reconstruct_selected_btn": (
-        "Joins the 2D predictions of the ticked patches into 3D cells. A "
-        "patch must be predicted first."),
+        "Joins the slices' probability maps and flows into 3D objects "
+        "(u-Segment3D). A patch must be predicted first."),
     "pipeline_cancel_btn": (
         "Stops a Predict after the slice it is working on, and a "
         "Reconstruct after the patch it is working on."),
     "view_reconstructed_button": (
-        "Shows the highlighted patch’s 3D cells over its image in the "
+        "Shows the highlighted patch’s 3D labels over its image in the "
         "viewer."),
 }
 
@@ -435,8 +434,8 @@ S3_ROW_HELP_LINES = {
 #: the list and the link, now that the ticks are the choice
 S3_LIST_HELP = (
     "Tick the patches to run on; Ctrl+A ticks every patch that can be "
-    "ticked. Click a row to highlight it for View; its eye shows what the "
-    "patch has so far, and right-click for its prediction and model "
+    "ticked. Click a row to highlight it for View. Its eye shows what the "
+    "patch has so far; right-click a row for its prediction and model "
     "details.")
 S3_TICK_ALL_HELP = "Ticks every patch that has not been predicted yet."
 S3_LAYOUT_HELP_LINES["_patch_state_list"] = S3_LIST_HELP
@@ -450,10 +449,9 @@ S3_LOCK_LIST_NOTE = "You can still click rows and use View on finished patches."
 # ── Re-running patches that already have results (row 20) ─────────────────
 S3_REPREDICT_TITLE = "Predict Again"
 S3_REPREDICT_BODY = (
-    "These ticked patches already have results. Predicting again replaces "
-    "their predictions. A reconstructed patch keeps its 3D labels and its "
-    "curation until you Reconstruct it again, which replaces them:"
-    "\n\n{lines}")
+    "These ticked patches already have results:\n\n{lines}\n\n"
+    "Predicting again replaces their predictions. A reconstructed patch "
+    "keeps its 3D labels and curation until you reconstruct it again.")
 S3_REPREDICT_CONFIRM = "Predict again"
 #: one line of the list above
 S3_RERUN_LINE = "{patch} — {status}"
@@ -557,7 +555,8 @@ S3_LOG_FORGET_STOPPED = "[ERROR] Forget {patch} stopped: {error}"
 # ── The pictures (moved here from ``_step3_thumbs.py``) ────────────────────
 #: the tooltip of a row's picture
 S3_THUMB_TIP = ("The middle slice of the raw patch: channel 0 magenta, "
-                "channel 1 green, a third channel blue; one channel grey.")
+                "channel 1 green, a third channel blue; one channel in "
+                "inferno, dark purple to yellow.")
 #: the tooltip while the picture is being drawn
 S3_THUMB_PENDING = "The picture of this patch is being drawn."
 #: the tooltip when no picture could be drawn; ``{reason}`` is a sentence
@@ -659,6 +658,31 @@ def session_header_counts(n: int, curating: int = 0, finalized: int = 0,
 #: measured, and it was edited in this session
 S3_CURATION_TAG_QC = "✔QC"
 S3_CURATION_TAG_EDITED = "ed"
+
+# ── The Curate box: its line and its buttons' help (the guide's words) ──────
+#: the line under the Curate title
+S3_CURATE_DESC = (
+    "Click a patch, open it in the 3D annotator, fix its labels, then save.")
+S3_CURATE_SAVE_TIP = (
+    "Write this patch's labels and tiers to file. Clickable while a change "
+    "is unsaved.")
+S3_CURATE_UNDO_TIP = (
+    "Take back the last edit, delete or navigator mark, up to 20 steps. "
+    "Tier changes on the plot: Undo assign.")
+S3_CURATE_ACCEPT_TIP = (
+    "Save, then sign this patch off as accepted. New Predict and "
+    "Reconstruct runs skip it.")
+S3_CURATE_FINALIZE_TIP = (
+    "Save, then set this patch to finalized: its labels become training "
+    "data in Model Refinement, and new runs skip it.")
+S3_CURATE_RESET_TIP = (
+    "Delete the selected patches' 3D labels, edits and feature table with "
+    "tiers. Only the 2D predictions stay, to reconstruct again.")
+S3_CURATE_COMMIT_TIP = (
+    "Delete every label in the garbage tier, then save the patch. It asks "
+    "nothing first, and Undo cannot bring them back.")
+#: the Reset to Predicted question's line for what it always deletes
+S3_RESET_TABLES_LINE = "• Their feature tables, tiers included, are deleted too."
 # --- R6 ---
 # Model provenance:
 # the "made by" chip on the Patches rows, the ⓘ and the details window.
@@ -714,8 +738,9 @@ PROV_TITLE = "The model that made {patch}"
 PROV_HEADER = PROV_TITLE
 PROV_VIEW_LATERAL = "Lateral model (XY)"
 PROV_VIEW_AXIAL = "Axial model (XZ, YZ)"
-#: the section listing the block's own keys (schema, recorded_at, …)
-PROV_RECORD = "Record"
+#: the section listing what the record holds beyond the two models (a
+#: key a later version writes); shown only when there is one
+PROV_RECORD = "Other details"
 PROV_NOTES = "Notes"
 PROV_NOTES_HINT = "Anything worth keeping with this patch's model."
 PROV_SAVE = "Save notes"
@@ -727,8 +752,10 @@ PROV_LOCKED = ("Notes cannot be saved while Predict or Reconstruct runs; "
 PROV_SAVED = "Notes saved."
 #: the caller's ``on_save`` answered with no reason
 PROV_SAVE_FAILED = "The notes could not be saved; see the log."
-#: an empty value
+#: an empty value (the prediction window's meta line)
 PROV_EMPTY = "—"
+#: a fact the record does not hold, in the details window: never a blank
+PROV_NOT_RECORDED = "not recorded"
 #: a view the block does not carry
 PROV_VIEW_MISSING = "Not recorded."
 #: a patch with no block at all
@@ -739,6 +766,102 @@ PROV_SAVE_GONE = "This patch is no longer in the open run; nothing was saved."
 #: the log lines of a save
 S3_LOG_PROV_SAVED = "Model notes saved for {patch}"
 S3_LOG_PROV_SAVE_FAILED = "[ERROR] Model notes for {patch}: {error}"
+
+#: the line under the title: when the model was recorded (``{when}``: local
+#: time, "2026-10-27 05:48")
+PROV_RECORDED_WHEN = "Recorded when this patch was predicted: {when}."
+#: a record a later version added for a patch predicted before records
+#: (shown in place of the time line: the time is when it was added)
+PROV_BACKFILLED = ("This record was added later; the model that predicted "
+                   "this patch was not recorded.")
+#: the axial view's section when both views used the very same model
+PROV_SAME_AS_LATERAL = "The same model as the lateral view."
+#: a Cellpose built-in model has no file of its own
+PROV_BUILTIN_FILE = "built into Cellpose (no file)"
+#: a path row's button, and the line once it has copied
+PROV_COPY_PATH = "Copy path"
+PROV_COPY_PATH_TIP = "Copies the full path of this file."
+PROV_PATH_COPIED = "Path copied."
+#: the fold at the foot of the listing: the record exactly as saved
+PROV_RAW_SHOW = "▸ Show the raw record"
+PROV_RAW_HIDE = "▾ Hide the raw record"
+PROV_RAW_TIP = ("The record exactly as it is saved with the patch, for "
+                "support.")
+#: a yes / no value
+PROV_YES = "yes"
+PROV_NO = "no"
+#: "Made in": where the model was trained, in parts joined by ", "
+PROV_MADE_IN_STEP2 = "Step 2 run “{run}”"
+PROV_MADE_IN_STEP3 = "Step 3 run “{run}”"
+PROV_MADE_IN_BUNDLE = "refined model “{bundle}”"
+PROV_MADE_IN_VIEW = "{view} view"
+PROV_MADE_IN_ROUND = "round {round}"
+#: the training's last loss (``{train}`` / ``{val}``: a number, or "not
+#: recorded")
+PROV_LOSS = "training {train} · validation {val}"
+#: a file's size in megabytes, or in kilobytes under one megabyte
+PROV_SIZE_MB = "{mb} MB"
+PROV_SIZE_KB = "{kb} KB"
+#: the device a model was trained on, when it is recorded as a code
+PROV_DEVICE_GPU = "GPU ({device})"
+PROV_DEVICE_CPU = "processor ({device})"
+#: the software a model was trained with, one part per version recorded
+PROV_SOFTWARE_PARTS = {
+    "cellpose_version": "Cellpose {v}",
+    "torch_version": "PyTorch {v}",
+    "python_version": "Python {v}",
+}
+#: the tool that ran a model (``backend``), by its recorded name
+PROV_BACKENDS = {"cellpose": "Cellpose"}
+#: how a model's training started (``init.mode``), shown only when the
+#: record has no sentence of its own for it
+PROV_INIT_MODES = {
+    "scratch": "random weights",
+    "pretrained": "a Cellpose built-in model",
+    "cellpose": "a Cellpose built-in",
+    "inherited": "an earlier round, or another run",
+    "cross_bucket": "from another view's run",
+    "browse": "a model file",
+    "custom": "a model file you picked",
+    "step3_refined": "a Step 3 refined model",
+    "step2_run": "a Step 2 run's model",
+    "?": PROV_NOT_RECORDED,
+}
+#: every row's label, by what it shows; a key not named here is shown in
+#: words made from its own name ("cell_size" → "Cell size")
+PROV_ROW_LABELS = {
+    "name": "Model",
+    "kind": "Type",
+    "path": "File",
+    "made_in": "Made in",
+    "trained_channels": "Channels",
+    "backend": "Tool",
+    "extra.training.channels_used": "Channel names",
+    "extra.training.n_train_pairs": "Training slices",
+    "extra.training.n_val_pairs": "Validation slices",
+    "extra.training.n_epochs": "Training passes",
+    "extra.created_at": "Date trained",
+    "extra.last_updated": "Last changed",
+    "extra.init.init_combo_text": "Started from",
+    "extra.init.mode": "Started from",
+    "extra.init.path": "Starting model file",
+    "extra.inherited_from.run": "Inherited from run",
+    "extra.inherited_from.run_bucket": "Inherited view",
+    "extra.inherited_from.run_round_id": "Inherited round",
+    "extra.inherited_from.bucket": "Inherited view",
+    "extra.inherited_from.step3_bundle": "Inherited refined model",
+    "extra.inherited_from.step3_bucket": "Inherited view",
+    "extra.inherited_from.external_path": "Inherited model file",
+    "extra.inherited_from.external_label": "Inherited model",
+    "extra.final_loss": "Final loss",
+    "software": "Software",
+    "extra.environment.device": "Computer",
+    "extra.environment.platform": "System",
+    "fingerprint.size": "File size",
+    "fingerprint.mtime_ns": "File saved",
+    "extra.model_manifest": "Training record",
+    "extra.error": "Problem",
+}
 
 #: the words the details window takes (``texts=``); a test holds every key
 #: to a constant above
@@ -754,10 +877,19 @@ DIALOG_TEXTS = {
     "locked": PROV_LOCKED,
     "saved": PROV_SAVED,
     "save_failed": PROV_SAVE_FAILED,
-    "empty": PROV_EMPTY,
+    "empty": PROV_NOT_RECORDED,
     "view_missing": PROV_VIEW_MISSING,
     "no_block": PROV_NO_BLOCK,
     "kinds": KIND_WORDS,
+    "recorded_when": PROV_RECORDED_WHEN,
+    "backfilled": PROV_BACKFILLED,
+    "same_as_lateral": PROV_SAME_AS_LATERAL,
+    "copy_path": PROV_COPY_PATH,
+    "copy_path_tip": PROV_COPY_PATH_TIP,
+    "path_copied": PROV_PATH_COPIED,
+    "raw_show": PROV_RAW_SHOW,
+    "raw_hide": PROV_RAW_HIDE,
+    "raw_tip": PROV_RAW_TIP,
 }
 # --- R7 ---
 # Per-patch voxel size (brick R7):
@@ -783,10 +915,10 @@ S3_ROW_SPACING_BY_SOURCE = {"step1": S3_ROW_SPACING_STEP1,
 S3_ROW_SPACING_STEP1_Z_ASSUMED = "Z assumed · {z} × {y} × {x} µm (from Step 1)"
 #: the tooltip of such a row
 S3_ROW_SPACING_Z_ASSUMED_TIP = (
-    "The file gave no Z step, so Z was filled in (the pixel size, or "
-    "ImageJ's default depth of 1 unit). If that is right, press Enter in "
-    "the Z box of the source in Step 1 to confirm it; if your slices are "
-    "further apart, type the Z step there, or here with Set spacing….")
+    "The file gave no Z step. Z was filled in: the pixel size, or "
+    "ImageJ's default depth of 1 unit. If that is right, press Enter in "
+    "Step 1's Z field to confirm it. If your slices are further apart, "
+    "type the Z step there, or use Set spacing….")
 #: the row's tooltip on the amber word
 S3_ROW_SPACING_NONE_TIP = (
     "No voxel size — features are measured in voxels. Set spacing… gives "
@@ -846,8 +978,16 @@ QC_RADIUS_HINT = (
     "How far, in voxels, to look for neighbours when counting them and "
     "measuring the nearest one.")
 QC_EXCLUDE_BORDER_HINT = (
-    "Objects touching the top or bottom of the stack are left out when the "
-    "composite score and the PCA are fitted, then placed on them afterwards.")
+    "Objects touching any face of the stack never set the PCA; with this "
+    "ticked they also stay out of the score's median and spread, then are "
+    "scored like the rest.")
+#: the feature catalogue's `?` beside the QC Score method (Step 4's Extract
+#: Features window opens the same guide, on its top)
+QC_CATALOGUE_GUIDE = "step3_feature_catalogue.md"
+QC_CATALOGUE_TITLE = "Feature catalogue"
+QC_CATALOGUE_TIP = "What each feature measures, and how the QC score is made"
+QC_CATALOGUE_QC_SCORE_SECTION = "the-qc-score"
+QC_CATALOGUE_TOP_SECTION = "how-to-read-this"
 QC_INVERT_Z_HINT = (
     "Tick when the apical side is at the top slice instead of the bottom, so "
     "apical/basal features read the right way round.")
@@ -1060,8 +1200,8 @@ S3_PRED_REFUSED_RUNNING = "{patch} is being predicted. Wait for it to finish."
 S3_PRED_GONE = "The prediction of {patch} is no longer on disk."
 #: ``{size}`` = "Z × Y × X", ``{limit}`` = millions of voxels
 S3_PRED_TOO_LARGE = (
-    "This patch is too large to show its prediction here: {size} voxels, "
-    "and the window shows up to {limit} million.")
+    "This patch is too large to show its prediction here: {size} voxels. "
+    "The window shows up to {limit} million.")
 #: the patch on disk no longer matches its prediction (its shape, or a
 #: channel it no longer has)
 S3_PRED_SHAPE_CHANGED = (
@@ -1071,8 +1211,9 @@ S3_PRED_SHAPE_CHANGED = (
 PRED_WINDOW_TITLE = "Prediction"
 #: the window's title and first line; ``{patch}`` = the patch name
 PRED_TITLE = "Prediction — {patch}"
-#: the two-line provenance (``{model}``: the short name; ``{when}``: local
-#: time; ``{seg}`` / ``{helper}``: the item texts of the REQUESTED codes)
+#: the provenance (``{model}``: the short name; ``{when}``: local time;
+#: ``{seg}`` / ``{helper}``: the item texts of the REQUESTED codes): the
+#: first line opens the meta line, the second is its tooltip
 PRED_LINE1 = "{run} · {model} · predicted {when}"
 PRED_LINE2 = "channel to segment {seg} · helper {helper}"
 #: the second line of a one-channel patch: what RAN, not the codes asked
@@ -1083,86 +1224,135 @@ PRED_CHANNEL_BLANK = "blank"
 PRED_LINE_NO_RECORD = "{run} · predicted before EpiCycle recorded its settings"
 #: a Cellpose built-in model's name in the first line
 PRED_MODEL_BUILTIN = "{model} (built-in)"
-PRED_PASS_LABEL = "Pass:"
+#: the tabs (the three passes; ``PRED_VIEW_ALL`` below)
 PRED_PASS_XY = "XY (top-down)"
 PRED_PASS_XZ = "XZ (side)"
 PRED_PASS_YZ = "YZ (side)"
-#: the pass's short name in the right pane's title
-PRED_PASS_SHORT = {"xy": "XY", "xz": "XZ", "yz": "YZ"}
-PRED_MAP_LABEL = "Map:"
-PRED_MAP_PROB = "Probability"
-PRED_MAP_FLOWS = "Flows"
-#: the panes' titles
+#: a tab's view as its loading sentence names it
+PRED_VIEW_NAMES = {"xy": "XY top-down view", "xz": "XZ side view",
+                   "yz": "YZ side view"}
+#: the first card's caption
 PRED_LEFT = "What the model saw"
-PRED_RIGHT = "{map}, {pass} pass"
-#: the left pane's caption, in the channel boxes' words
+#: the channels the model was given, in the channel boxes' words (the
+#: chips' tooltip)
 PRED_LEFT_CAPTION = "{seg}"
 PRED_LEFT_CAPTION_PAIR = "{seg} (segment) + {helper} (helper)"
 PRED_LEFT_GRAY_AVG = "0: gray — every channel averaged"
 PRED_LEFT_ONE_CHANNEL = "0: gray — this image has one channel"
 #: no channels recorded on a multi-channel patch: a guess, said so
 PRED_LEFT_NO_RECORD = "no record — shown with {seg}"
-PRED_LEFT_CONTRAST = (
-    "Brightness is stretched for the whole patch, not slice by slice as "
-    "Cellpose does.")
-#: beside the plane slider (``{axis}`` z / y / x; counted from 0, as
-#: napari counts, ``{n}`` the last plane)
-PRED_SLIDER = "{axis} {i} / {n}"
-#: the key under the right pane: the probability's fixed scale (the
-#: colours run over −6 … 6 on every patch), the flows' colour wheel
-PRED_PROB_KEY = "−6 … 6"
-PRED_FLOWS_KEY = "hue = direction, brightness = strength"
-#: the line under the panes
-PRED_READING = (
-    "One bright blob per cell is a good sign. A smear often means the wrong "
-    "channel.")
-PRED_READING_FLOWS = (
-    "Colour is the direction the flows point, brightness how strong they "
-    "are, as Cellpose draws them. Each cell should show one tidy swirl of "
-    "colours around its centre.")
 PRED_LOADING = "Loading…"
-PRED_LOADING_MAP = "Loading the {pass} pass…"
-PRED_FAILED = "Could not read this prediction: {error}"
+PRED_LOADING_MAP = "Loading the {view}…"
+#: a read that failed: a plain sentence on the card; what went wrong is
+#: in the card's tooltip and the console
+PRED_FAILED = "Could not read this prediction's files."
 #: after the helper's item when the channel to segment is 0: gray
 PRED_HELPER_UNUSED = " (not used with 0: gray)"
 PRED_CLOSE = "Close"
 
+# ── the prediction window, as redesigned: tabs and three cards ─────────────
+#: the last tab: the three passes at once, as an orthogonal-views cross
+PRED_VIEW_ALL = "All three"
+#: the line under the title: the provenance's first line, then the voxel
+#: size the pictures are drawn to (``{z}`` / ``{y}`` / ``{x}`` µm)
+PRED_META = "{line1} · {voxel}"
+PRED_META_VOXEL = "voxel {z} × {y} × {x} µm (z · y · x)"
+PRED_META_NO_VOXEL = (
+    "voxel size not set: voxels drawn as cubes, no scale bar "
+    "(Set spacing… in Session)")
+#: the three cards' captions (drawn in capitals)
+PRED_CAP_INPUT = PRED_LEFT
+PRED_CAP_PROB = "Object probability"
+PRED_CAP_FLOWS = "Flows"
+#: the input's key: a chip per channel the model was given, in the colour
+#: its code names (named as its channel box names it, its role in the
+#: chip's tooltip); a one-channel image's chip; code 0's chip and note;
+#: the note when no channels were recorded (``{n}`` the channel shown)
+PRED_CHIP_ONLY_CHANNEL = "only channel"
+PRED_CHIP_ALL_CHANNELS = "all channels"
+PRED_CHIP_AVERAGED = "averaged"
+PRED_CHIP_GUESSED = "not recorded: showing channel {n}"
+PRED_CHIP_TIP = "{role}: {item}"
+PRED_ROLE_SEGMENT = "channel to segment"
+PRED_ROLE_HELPER = "helper"
+PRED_RAMP_LOW = "low"
+PRED_RAMP_HIGH = "high"
+#: the probability's colour bar (logits, the fixed −6 … 6 scale): its two
+#: ends, the cut-off's word, the line under it and that line's tooltip
+PRED_BAR_LOW = "background"
+PRED_BAR_HIGH = "object"
+PRED_BAR_MARK = "cut-off"
+PRED_BAR_TITLE = "Cellpose cellprob, in logits"
+PRED_BAR_TIP = (
+    "Cellpose's cell probability, in logits. 0 (the cut-off) is "
+    "Cellpose's own threshold for its 2D masks; Reconstruct sets its own "
+    "on the joined 3D probabilities.")
+#: the flows' key: one line beside the colour wheel; the tooltip of the
+#: "tidy object" swatch
+PRED_FLOW_LINE = "Flow direction (hue) and strength (brightness)"
+PRED_FLOW_SWATCH_TIP = (
+    "A well-predicted object: one full ring of colours around its centre.")
+#: the sentence under each card (wrapped, never cut short)
+PRED_SENT_INPUT = (
+    "Brightness is stretched over the whole patch; Cellpose stretches each "
+    "slice on its own.")
+PRED_SENT_PROB = (
+    "One bright blob per object is good; a smear suggests the wrong "
+    "channel.")
+PRED_SENT_FLOWS = "Each object should show one tidy swirl of colours."
+#: the scale bar in each picture (``{n}`` µm)
+PRED_SCALE_BAR = "{n} µm"
+#: the count at the right of a plane slider (from 0, as napari counts;
+#: ``{n}`` the last plane); the axis letter sits at its left
+PRED_SLIDER_COUNT = "{i} / {n}"
+#: "All three": where the crosshairs cross
+PRED_READOUT = "z {z} · y {y} · x {x}"
+PRED_LOADING_ALL = "Loading all three views…"
+#: "All three" holds six maps at once, so it has a lower limit
+#: (``{size}`` = "Z × Y × X", ``{limit}`` = millions of voxels)
+S3_PRED_TOO_LARGE_ALL = (
+    "Too large for All three: {size} voxels, over its {limit} million "
+    "limit. Use the XY, XZ or YZ tab.")
+#: the breadcrumb of the window's ``?``
+PRED_HELP_CRUMB = "Step 3 › Predict + Reconstruct"
+
 #: the words the prediction window takes (``texts=``); a test holds every
 #: key to a constant above
 PRED_TEXTS = {
+    "view_all": PRED_VIEW_ALL,
+    "meta": PRED_META,
+    "meta_voxel": PRED_META_VOXEL,
+    "meta_no_voxel": PRED_META_NO_VOXEL,
+    "cap_input": PRED_CAP_INPUT,
+    "cap_prob": PRED_CAP_PROB,
+    "cap_flows": PRED_CAP_FLOWS,
+    "ramp_low": PRED_RAMP_LOW,
+    "ramp_high": PRED_RAMP_HIGH,
+    "bar_low": PRED_BAR_LOW,
+    "bar_high": PRED_BAR_HIGH,
+    "bar_mark": PRED_BAR_MARK,
+    "bar_title": PRED_BAR_TITLE,
+    "bar_tip": PRED_BAR_TIP,
+    "flow_line": PRED_FLOW_LINE,
+    "flow_swatch_tip": PRED_FLOW_SWATCH_TIP,
+    "sent_input": PRED_SENT_INPUT,
+    "sent_prob": PRED_SENT_PROB,
+    "sent_flows": PRED_SENT_FLOWS,
+    "scale_bar": PRED_SCALE_BAR,
+    "slider_count": PRED_SLIDER_COUNT,
+    "readout": PRED_READOUT,
+    "loading_all": PRED_LOADING_ALL,
+    "help_crumb": PRED_HELP_CRUMB,
     "window_title": PRED_WINDOW_TITLE,
     "title": PRED_TITLE,
-    "line1": PRED_LINE1,
-    "line2": PRED_LINE2,
-    "line2_one_channel": PRED_LINE2_ONE_CHANNEL,
-    "channel_blank": PRED_CHANNEL_BLANK,
-    "line_no_record": PRED_LINE_NO_RECORD,
-    "pass_label": PRED_PASS_LABEL,
     "pass_xy": PRED_PASS_XY,
     "pass_xz": PRED_PASS_XZ,
     "pass_yz": PRED_PASS_YZ,
-    "pass_short": PRED_PASS_SHORT,
-    "map_label": PRED_MAP_LABEL,
-    "map_prob": PRED_MAP_PROB,
-    "map_flows": PRED_MAP_FLOWS,
-    "left": PRED_LEFT,
-    "right": PRED_RIGHT,
-    "left_caption": PRED_LEFT_CAPTION,
-    "left_caption_pair": PRED_LEFT_CAPTION_PAIR,
-    "left_gray_avg": PRED_LEFT_GRAY_AVG,
-    "left_one_channel": PRED_LEFT_ONE_CHANNEL,
-    "left_no_record": PRED_LEFT_NO_RECORD,
-    "left_contrast": PRED_LEFT_CONTRAST,
-    "slider": PRED_SLIDER,
-    "reading": PRED_READING,
-    "reading_flows": PRED_READING_FLOWS,
-    "prob_key": PRED_PROB_KEY,
-    "flows_key": PRED_FLOWS_KEY,
+    "view_names": PRED_VIEW_NAMES,
     "loading": PRED_LOADING,
     "loading_map": PRED_LOADING_MAP,
     "failed": PRED_FAILED,
     "shape_changed": S3_PRED_SHAPE_CHANGED,
-    "helper_unused": PRED_HELPER_UNUSED,
     "details": S3_MODEL_DETAILS,
     "close": PRED_CLOSE,
 }

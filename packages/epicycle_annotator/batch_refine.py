@@ -59,10 +59,14 @@ PLOT_OTHER_PATCH = "other_patch"
 
 #: The live count line under the targets.  ``{k}`` is :func:`objects_word`.
 BATCH_COUNT = "→ Will process {k}"
-#: The always-visible banner at the top of the dialog.
+#: The always-visible banner at the top of the dialog.  Save Curation does
+#: not end Undo, nor does closing the annotator; a patch, run or folder
+#: switch, Extract, Commit Triage or Reset empties it (the list the Curate
+#: and Add guides give).
 BATCH_WARNING_BANNER = (
-    "⚠ Batch refine modifies many objects at once. "
-    "Preview first. After Save Curation it's permanent."
+    "⚠ Changes many objects at once. "
+    "Undo lasts until a patch, run or folder switch, Extract, "
+    "Commit Triage or Reset."
 )
 
 #: Refusals before a run starts.

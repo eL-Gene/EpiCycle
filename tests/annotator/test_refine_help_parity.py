@@ -309,7 +309,7 @@ class TestTheQuestionMark:
         seen = []
         monkeypatch.setattr(
             theme, "themed_help_dialog",
-            lambda parent, title, path, accent=None: seen.append(
+            lambda parent, title, path, accent=None, **kw: seen.append(
                 (title, path)))
         page = widget._panel_slots["Refine"]["page"]
         btn, = [b for b in page.findChildren(QPushButton)
@@ -317,7 +317,7 @@ class TestTheQuestionMark:
         btn.click()
         (title, path), = seen
         assert Path(path) == GUIDE
-        assert title.startswith("Refining the shape of one object")
+        assert title == "Refine one object"
         first = GUIDE.read_text(encoding="utf-8").splitlines()[0]
         assert first == "# Refining the shape of one object"
 

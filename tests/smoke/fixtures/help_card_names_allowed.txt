@@ -1,0 +1,38 @@
+# Bold words a quick card may use that are not a control's name in the code.
+# One per line; a line starting with # is a comment.  Keep it short: a real
+# control name belongs in the code's on-screen constants, not here.
+#
+# keys and clicks, spelt as the page's hint line spells them
+Click
+Shift+click
+Alt+click
+Ctrl+click
+Right-click
+Ctrl+Z
+Esc
+Enter
+Space
+Tab
+Shift
+Alt
+Ctrl
+Delete
+# the annotator's channel keys (image channels first, then the labels)
+A
+S
+D
+# napari's paint-mode and eraser keys on a Labels layer
+2
+1
+4
+# the 2D annotator's keys: X erases the object under the pointer, R picks it, F is a channel key
+X
+R
+F
+# the symbols the screen itself shows
+↺
+▸
+→
+×
+# a count the page fills in
+Accept (n)
