@@ -1073,8 +1073,6 @@ def voxel_size_for_patch_path(
       **Always ``None`` for a processed patch** (``source_kind ==
       "processed"``): the processed store may have been resampled by the
       shared geometry step, so the raw source's voxel size would be wrong.
-      (``DataPreparationController._voxel_size_for_patch`` has that blind
-      spot; it is not copied.)
     * ``"source_kind"`` -- ``"raw"`` or ``"processed"``.
     * ``"processed_store"`` -- the workspace-relative path of the source's
       processed store (a processed patch only; else ``None``), so the caller

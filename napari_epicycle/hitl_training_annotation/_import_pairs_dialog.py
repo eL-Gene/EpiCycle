@@ -17,13 +17,12 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QSize, Qt, QTimer
 from qtpy.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -33,6 +32,69 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from napari_epicycle.ui_shell._dialog_kit import (
+    MiddleElidedLabel,
+    fit_scroll_dialog,
+    keep_on_screen,
+    local_day,
+    make_scroll_body,
+)
+from napari_epicycle.ui_shell.theme import (
+    DIALOG_LABEL_STYLE,
+    DIALOG_MARGINS,
+    DIALOG_SPACING,
+    DIALOG_TITLE_STYLE,
+    PANEL_ERROR_TEXT_COLOR,
+    PANEL_HELP_COLOR,
+    PANEL_HELP_STYLE,
+    PANEL_ROW_LABEL_STYLE,
+    SECONDARY_BTN_STYLE,
+    STEP2_ACCENT,
+    _DIALOG_BTN_CANCEL,
+    _DIALOG_BTN_CONFIRM,
+    _DIALOG_BTN_CONFIRM_RED,
+    dialog_window_sheet,
+    list_style,
+    make_dialog_group,
+    mark_dialog_wrap,
+)
+
+from ._switch_run_dialog import (
+    WARN_ICON,
+    add_box_buttons,
+    add_box_line,
+    message_box,
+    run_box,
+)
+
+from .ui._step2_text import (  # the window's words
+    IMPORT_PAIRS_WINDOW_TITLE as WINDOW_TITLE,
+    IMPORT_PAIRS_SOURCE_INFO as SOURCE_INFO,
+    IMPORT_PAIRS_NOT_RECORDED as NOT_RECORDED,
+    IMPORT_PAIRS_CROSS_TITLE as CROSS_TITLE,
+    IMPORT_PAIRS_CROSS_BUCKETS as CROSS_BUCKETS,
+    IMPORT_PAIRS_CROSS_BODY as CROSS_BODY,
+    IMPORT_PAIRS_CROSS_PROCEED as CROSS_PROCEED,
+)
+
+
+# ----------------------------------------------------------------------------
+# The look
+# ----------------------------------------------------------------------------
+
+#: the whole sheet of the window and its question
+DIALOG_SHEET = dialog_window_sheet(STEP2_ACCENT)
+#: the width the window opens at (never under its form's minimum, never
+#: wider than the screen)
+DEFAULT_WIDTH = 660
+#: the smallest the window gets: the title, a few rows and the buttons
+MIN_HEIGHT = 300
+#: the pair list shows about three cards
+PAIR_LIST_MIN_HEIGHT = 280
+#: the padding ``list_style`` gives each row (top / bottom, left / right):
+#: a card shown in a row is drawn inside it
+ROW_PAD = (3, 6)
 
 
 class ImportPairsDialog(QDialog):
@@ -84,33 +146,44 @@ class ImportPairsDialog(QDialog):
         self._result: Optional[dict] = None
         self._current_source_pairs: List[Dict] = []
 
-        from napari_epicycle.ui_shell.theme import (
-            DIALOG_FORM_STYLE, _DIALOG_BTN_CANCEL, _DIALOG_BTN_CONFIRM,
-        )
         self._cancel_style = _DIALOG_BTN_CANCEL
         self._confirm_style = _DIALOG_BTN_CONFIRM
+        self._fitted = False
 
-        self.setWindowTitle("Import Pairs from Another Run")
-        self.setStyleSheet(DIALOG_FORM_STYLE)
-        self.setMinimumWidth(620)
-        self.setMinimumHeight(540)
+        self.setWindowTitle(WINDOW_TITLE)
+        self.setStyleSheet(DIALOG_SHEET)
+        # No fixed minimum width: the form's own minimum is the floor.
+        self.setMinimumHeight(MIN_HEIGHT)
+        self.setSizeGripEnabled(True)
 
         self._build_ui()
         self._wire_signals()
         self._populate_source_run_combo()
+        self._open_at_default_size()
 
     # ------------------------------------------------------------------
     # UI
     # ------------------------------------------------------------------
 
     def _build_ui(self):
+        # A fixed title row and a fixed button row; the form scrolls
+        # between them, so a short screen never cuts Import off.
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 16, 20, 16)
-        root.setSpacing(10)
+        root.setContentsMargins(*DIALOG_MARGINS)
+        root.setSpacing(DIALOG_SPACING)
 
-        title = QLabel("Import Pairs from Another Run", parent=self)
-        title.setStyleSheet("font-weight: bold; font-size: 14px; color: #eeeeee;")
-        root.addWidget(title)
+        title = QLabel(WINDOW_TITLE, parent=self)
+        title.setStyleSheet(DIALOG_TITLE_STYLE)
+        # the window's ``?`` on its title row (its guide's how-to)
+        from ._step2_help import title_row_with_help
+        _title_row, self.help_btn = title_row_with_help(
+            self, title, "import_pairs")
+        root.addLayout(_title_row)
+
+        self._body_scroll, self._body, body_lay = make_scroll_body(self)
+        mark_dialog_wrap(self._body_scroll.viewport())
+        root.addWidget(self._body_scroll, 1)
+        body = self._body
 
         # 2026-05-25 terminology sweep: prefer display_name + show handle
         # as parenthetical only when distinct.
@@ -123,17 +196,16 @@ class ImportPairsDialog(QDialog):
             f"workspace and copy them into {_target_str}.  "
             f"Useful when you've curated good samples in one run and want "
             f"to seed a new run with them.",
-            parent=self,
+            parent=body,
         )
         subtitle.setWordWrap(True)
-        subtitle.setStyleSheet("color: #aaaaaa; font-size: 11px;")
-        root.addWidget(subtitle)
+        subtitle.setStyleSheet(PANEL_HELP_STYLE)
+        body_lay.addWidget(subtitle)
 
-        # ===== Source ===== (QGroupBox sectioning per Step 3 inspiration,
-        # styled at dialog level via DIALOG_FORM_STYLE)
-        src_group = QGroupBox("Source", parent=self)
+        # ===== Source =====
+        src_group = make_dialog_group("Source", parent=body)
         src_form = QFormLayout(src_group)
-        src_form.setContentsMargins(8, 14, 8, 8)
+        src_form.setContentsMargins(8, 12, 8, 8)
         src_form.setSpacing(6)
 
         self._source_run_combo = QComboBox(parent=src_group)
@@ -144,13 +216,12 @@ class ImportPairsDialog(QDialog):
         src_form.addRow("Source run:", self._source_run_combo)
 
         # Run summary line — populates when user picks a source run.
-        # Shows: display_name · target · backend · last activity.
-        self._source_run_info = QLabel("(no source selected)", parent=src_group)
-        self._source_run_info.setStyleSheet(
-            "color: #888888; font-size: 10px; font-style: italic; "
-            "padding-left: 2px;"
-        )
-        self._source_run_info.setWordWrap(True)
+        # Shows: target · backend · rounds · last activity (local day).
+        # one line, cut in the middle when the window is narrow (the whole
+        # line on hover): a wrapped line made the form reserve two rows
+        self._source_run_info = MiddleElidedLabel("(no source selected)",
+                                                  parent=src_group)
+        self._source_run_info.setStyleSheet(PANEL_HELP_STYLE)
         src_form.addRow("", self._source_run_info)
 
         self._source_round_combo = QComboBox(parent=src_group)
@@ -160,12 +231,12 @@ class ImportPairsDialog(QDialog):
         )
         src_form.addRow("Source round / bucket:", self._source_round_combo)
 
-        root.addWidget(src_group)
+        body_lay.addWidget(src_group)
 
         # ===== Pair selection =====
-        pairs_group = QGroupBox("Pairs", parent=self)
+        pairs_group = make_dialog_group("Pairs", parent=body)
         pairs_v = QVBoxLayout(pairs_group)
-        pairs_v.setContentsMargins(8, 14, 8, 8)
+        pairs_v.setContentsMargins(8, 12, 8, 8)
         pairs_v.setSpacing(6)
 
         # Status filter (Phase 8d polish 2026-05-24): default to finalized
@@ -173,7 +244,8 @@ class ImportPairsDialog(QDialog):
         # data that has the finalized should be importable by default".
         # Toggle lets the user widen the filter.
         status_row = QHBoxLayout()
-        status_row.addWidget(QLabel("Show pairs at status:", parent=pairs_group))
+        status_row.addWidget(QLabel("Show pairs at status:",
+                                    parent=pairs_group))
         self._status_filter_combo = QComboBox(parent=pairs_group)
         self._status_filter_combo.addItem("Finalized only (staged + committed)",
                                            {"staged", "committed"})
@@ -195,51 +267,38 @@ class ImportPairsDialog(QDialog):
         pairs_v.addLayout(status_row)
 
         pair_row = QHBoxLayout()
+        pair_row.setSpacing(6)
         self._select_all_btn = QPushButton("Select All", parent=pairs_group)
-        self._select_all_btn.setStyleSheet(self._cancel_style)
+        self._select_all_btn.setStyleSheet(SECONDARY_BTN_STYLE)
         self._select_none_btn = QPushButton("Select None", parent=pairs_group)
-        self._select_none_btn.setStyleSheet(self._cancel_style)
+        self._select_none_btn.setStyleSheet(SECONDARY_BTN_STYLE)
         self._selection_count_label = QLabel("0 selected", parent=pairs_group)
         self._selection_count_label.setStyleSheet(
-            "color: #aaccee; font-size: 11px; padding-left: 8px;"
-        )
+            PANEL_ROW_LABEL_STYLE + " padding-left: 8px;")
         pair_row.addWidget(self._select_all_btn)
         pair_row.addWidget(self._select_none_btn)
         pair_row.addWidget(self._selection_count_label)
         pair_row.addStretch(1)
         pairs_v.addLayout(pair_row)
 
-        # 2026-05-26 theming sweep: pair table replaced by a card list.
-        # Each row is now a make_pair_card(...) widget wrapping
-        # checkbox + img/mask thumbs + label + meta + status badge.
-        # External API of this dialog is unchanged — only the render
-        # target swaps.  See theme.make_pair_card for the card layout.
+        # One make_pair_card(...) per pair: checkbox + img/mask thumbs +
+        # label + meta + status badge.  The cards follow the list's width
+        # (Adjust), so a badge is never pushed out of the list.
         self._pair_list = QListWidget(parent=pairs_group)
         self._pair_list.setSelectionMode(QListWidget.NoSelection)
-        self._pair_list.setMinimumHeight(300)
-        self._pair_list.setStyleSheet(
-            "QListWidget {"
-            "  background-color: rgba(255, 255, 255, 0.03);"
-            "  border: 1px solid rgba(255, 255, 255, 0.08);"
-            "  border-radius: 4px;"
-            "  padding: 2px;"
-            "}"
-            "QListWidget::item {"
-            "  border-bottom: 1px solid rgba(255, 255, 255, 0.04);"
-            "}"
-            "QListWidget::item:last { border-bottom: none; }"
-            "QListWidget::item:hover {"
-            "  background-color: rgba(255, 255, 255, 0.04);"
-            "}"
-        )
+        self._pair_list.setMinimumHeight(PAIR_LIST_MIN_HEIGHT)
+        self._pair_list.setStyleSheet(list_style(STEP2_ACCENT))
+        self._pair_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._pair_list.setResizeMode(QListWidget.ResizeMode.Adjust)
         pairs_v.addWidget(self._pair_list)
-        root.addWidget(pairs_group)
+        body_lay.addWidget(pairs_group)
 
         # ===== Target =====
         # 2026-05-25 terminology sweep: display_name primary.
-        target_group = QGroupBox(f"Target — {_target_str}", parent=self)
+        target_group = make_dialog_group(f"Target — {_target_str}",
+                                         parent=body)
         target_form = QFormLayout(target_group)
-        target_form.setContentsMargins(8, 14, 8, 8)
+        target_form.setContentsMargins(8, 12, 8, 8)
         target_form.setSpacing(6)
 
         self._target_bucket_combo = QComboBox(parent=target_group)
@@ -264,12 +323,12 @@ class ImportPairsDialog(QDialog):
         )
         target_form.addRow("", self._overwrite_check)
 
-        root.addWidget(target_group)
+        body_lay.addWidget(target_group)
+        body_lay.addStretch(1)
 
-        root.addStretch(1)
-
-        # ===== Buttons =====
+        # ===== Buttons (fixed, below the scrolling form) =====
         btn_row = QHBoxLayout()
+        btn_row.setSpacing(DIALOG_SPACING)
         btn_row.addStretch(1)
         self._cancel_btn = QPushButton("Cancel", parent=self)
         self._cancel_btn.setStyleSheet(self._cancel_style)
@@ -279,13 +338,72 @@ class ImportPairsDialog(QDialog):
         btn_row.addWidget(self._cancel_btn)
         btn_row.addWidget(self._import_btn)
         root.addLayout(btn_row)
+        # a style's min-width must never squeeze a word
+        for btn in (self._select_all_btn, self._select_none_btn,
+                    self._cancel_btn, self._import_btn):
+            btn.ensurePolished()
+            btn.setMinimumWidth(btn.sizeHint().width())
+        self._hold_form_width()
 
-    def _section_label(self, text: str) -> QLabel:
-        lbl = QLabel(text, parent=self)
-        lbl.setStyleSheet(
-            "font-weight: bold; font-size: 12px; color: #d4a843; padding-top: 4px;"
-        )
-        return lbl
+    # ------------------------------------------------------------------
+    # The window's size
+    # ------------------------------------------------------------------
+
+    def _hold_form_width(self) -> None:
+        """The form never scrolls sideways: hold the scroll area at the
+        form's own minimum width plus its vertical bar."""
+        self._body.ensurePolished()
+        bar = self._body_scroll.verticalScrollBar()
+        self._body_scroll.setMinimumWidth(
+            self._body.minimumSizeHint().width()
+            + max(bar.sizeHint().width(), bar.width() if bar.isVisible()
+                  else 0)
+            + 2 * self._body_scroll.frameWidth())
+
+    def _open_at_default_size(self) -> None:
+        """Open ``DEFAULT_WIDTH`` wide (never under the form's minimum,
+        never wider than the screen) and as tall as the whole form, or the
+        screen's free height with the form scrolling."""
+        from napari_epicycle.ui_shell._dialog_kit import available_rect
+        try:
+            room_w = int(available_rect(self).width())
+        except Exception:
+            room_w = 0
+        floor = self.minimumSizeHint().width()
+        width = max(DEFAULT_WIDTH, floor)
+        if room_w > 0:
+            width = max(floor, min(width, int(room_w * 0.95)))
+        self.resize(width, self.height())
+        fit_scroll_dialog(self, self._body_scroll, self._body,
+                          min_height=MIN_HEIGHT, keep_width=True)
+
+    def showEvent(self, event):
+        """At the first show (napari's sheet and this one have reached
+        every widget): hold the form's width, size the window for the
+        screen its parent is on and keep it there."""
+        super().showEvent(event)
+        if not self._fitted:
+            self._fitted = True
+            for i in range(self._pair_list.count()):
+                item = self._pair_list.item(i)
+                card = self._pair_list.itemWidget(item)
+                if card is not None:
+                    _size_card_row(item, card)
+            self._hold_form_width()
+            self._open_at_default_size()
+            keep_on_screen(self)
+            QTimer.singleShot(0, self._refit_after_show)
+
+    def _refit_after_show(self) -> None:
+        try:
+            if self.isVisible():
+                self._hold_form_width()
+                if fit_scroll_dialog(self, self._body_scroll, self._body,
+                                     min_height=MIN_HEIGHT, keep_width=True,
+                                     grow_only=True):
+                    keep_on_screen(self)
+        except RuntimeError:       # closed before the timer fired
+            pass
 
     # ------------------------------------------------------------------
     # Population
@@ -315,7 +433,7 @@ class ImportPairsDialog(QDialog):
         run_id = self._source_run_combo.currentData()
         self._source_round_combo.clear()
         if not run_id:
-            self._source_run_info.setText("(no source selected)")
+            self._source_run_info.set_full_text("(no source selected)")
             return
 
         # Build info line from run_summaries (Phase 8d polish 2026-05-24)
@@ -327,15 +445,11 @@ class ImportPairsDialog(QDialog):
             backend = summary.get("backend", "?")
             lat = summary.get("lateral_round_count", 0)
             ax = summary.get("axial_round_count", 0)
-            last = summary.get("last_activity_iso") or "—"
-            last_short = last[:10] if len(last) >= 10 else last
-            self._source_run_info.setText(
-                f"target: {target}  ·  backend: {backend}  ·  "
-                f"lateral rounds: {lat}  ·  axial rounds: {ax}  ·  "
-                f"last activity: {last_short}"
-            )
+            day = local_day(summary.get("last_activity_iso")) or NOT_RECORDED
+            self._source_run_info.set_full_text(SOURCE_INFO.format(
+                target=target, backend=backend, lat=lat, ax=ax, day=day))
         else:
-            self._source_run_info.setText("(summary unavailable)")
+            self._source_run_info.set_full_text("(summary unavailable)")
         try:
             rounds = self._list_run_rounds(run_id)
         except Exception as e:
@@ -463,7 +577,8 @@ class ImportPairsDialog(QDialog):
             # users — they'd click "Finalize Accepted" expecting the
             # column to say "Finalized" but saw "staged" instead.
             status_display = _STATUS_DISPLAY_MAP.get(status_raw, status_raw)
-            badge_color = PAIR_STATUS_BADGE_COLORS.get(status_raw, "#888888")
+            badge_color = PAIR_STATUS_BADGE_COLORS.get(status_raw,
+                                                       PANEL_HELP_COLOR)
             size_str = _fmt_bytes(p.get("size_bytes", 0))
             meta = f"{status_display}  ·  {size_str}"
 
@@ -486,10 +601,10 @@ class ImportPairsDialog(QDialog):
             )
 
             item = QListWidgetItem(self._pair_list)
-            item.setSizeHint(card.sizeHint())
             item.setData(Qt.UserRole, label)
             self._pair_list.addItem(item)
             self._pair_list.setItemWidget(item, card)
+            _size_card_row(item, card)
 
         self._update_selection_count()
 
@@ -581,51 +696,34 @@ class ImportPairsDialog(QDialog):
         self.accept()
 
     def _confirm_cross_bucket(self, source_bucket: str, target_bucket: str) -> bool:
-        """Hard-block confirm for cross-bucket import (lateral ↔ axial)."""
-        from napari_epicycle.ui_shell.theme import (
-            _DIALOG_STYLE, _DIALOG_BTN_CANCEL, _DIALOG_BTN_CONFIRM,
-        )
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Cross-bucket import — are you sure?")
-        dlg.setStyleSheet(_DIALOG_STYLE)
-        dlg.setMinimumWidth(480)
-        layout = QVBoxLayout(dlg)
-        layout.setContentsMargins(20, 16, 20, 16)
-        layout.setSpacing(10)
-        title = QLabel(
-            f"⚠  Source = {source_bucket}, Target = {target_bucket}",
-            parent=dlg,
-        )
-        title.setStyleSheet("font-weight: bold; font-size: 14px; color: #e57373;")
-        layout.addWidget(title)
-        body = QLabel(
-            "Lateral pairs contain XY slices; axial pairs contain XZ/YZ slices.  "
-            "Copying lateral → axial (or vice versa) means Cellpose will train on "
-            "mis-oriented data, silently corrupting the dataset.\n\n"
-            "Only proceed if you understand the implication — e.g., you're "
-            "manually augmenting an axial set with cross-orientation samples "
-            "as a known experiment.",
-            parent=dlg,
-        )
-        body.setWordWrap(True)
-        body.setStyleSheet("color: #cccccc; font-size: 11px;")
-        layout.addWidget(body)
-        btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
-        cancel_btn = QPushButton("Cancel", parent=dlg)
-        cancel_btn.setStyleSheet(_DIALOG_BTN_CANCEL)
-        cancel_btn.setDefault(True)
-        cancel_btn.clicked.connect(dlg.reject)
-        btn_row.addWidget(cancel_btn)
-        proceed_btn = QPushButton("Proceed anyway", parent=dlg)
-        proceed_btn.setStyleSheet(_DIALOG_BTN_CONFIRM)
-        proceed_btn.clicked.connect(dlg.accept)
-        btn_row.addWidget(proceed_btn)
-        layout.addLayout(btn_row)
-        return dlg.exec_() == QDialog.Accepted
+        """Hard-block confirm for cross-bucket import (lateral ↔ axial).
+        Cancel is the default; "Proceed anyway" is the red button."""
+        dlg, lay = message_box(self, CROSS_TITLE, CROSS_TITLE,
+                               icon=WARN_ICON,
+                               icon_color=PANEL_ERROR_TEXT_COLOR,
+                               min_width=480)
+        add_box_line(dlg, lay, CROSS_BUCKETS.format(source=source_bucket,
+                                                    target=target_bucket),
+                     style=PANEL_ROW_LABEL_STYLE)
+        add_box_line(dlg, lay, CROSS_BODY)
+        add_box_buttons(dlg, lay, [
+            ("Cancel", _DIALOG_BTN_CANCEL, False),
+            (CROSS_PROCEED, _DIALOG_BTN_CONFIRM_RED, True),
+        ], default=0)
+        return run_box(dlg)
 
     def get_result(self) -> Optional[dict]:
         return self._result
+
+
+def _size_card_row(item, card) -> None:
+    """Give a pair card's row the card's size, measured in its final
+    fonts: the row asks only for the card's minimum width (the list gives
+    it the viewport's width, so the badge stays inside the list), and is
+    as tall as the card plus the list style's row padding."""
+    card.ensurePolished()
+    item.setSizeHint(QSize(card.minimumSizeHint().width() + 2 * ROW_PAD[1],
+                           card.sizeHint().height() + 2 * ROW_PAD[0]))
 
 
 def _fmt_bytes(n: int) -> str:

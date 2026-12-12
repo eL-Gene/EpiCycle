@@ -514,6 +514,23 @@ class TestZRangeDetection:
         with pytest.raises(ValueError):
             detect_sample_range_all_channels(data)
 
+    def test_all_channels_range_is_half_open(self):
+        """The snap range is ``[z_start, z_end)``, the same meaning as the
+        Z-truncate pair everywhere else in Step 1 (the band, the spins, Trim's
+        ``data[z0:z1]``): ``z_end`` is one PAST the last slice with signal, so
+        ``z_end - z_start`` is the number of signal slices."""
+        data = np.zeros((2, 30, 16, 16))
+        data[0, 5:10] = 1.0   # channel 0: slices 5-9
+        data[1, 20:25] = 1.0  # channel 1: slices 20-24 (last signal slice 24)
+        assert detect_sample_range_all_channels(data) == (5, 25)
+
+    def test_all_channels_signal_to_the_last_slice(self):
+        """Signal on the stack's last slice -> ``z_end == n_z`` (a valid
+        half-open end, never past the stack)."""
+        data = np.zeros((1, 12, 8, 8))
+        data[0, 3:] = 1.0
+        assert detect_sample_range_all_channels(data) == (3, 12)
+
 
 # ---------------------------------------------------------------------------
 # Commit 1 — unified naming authority

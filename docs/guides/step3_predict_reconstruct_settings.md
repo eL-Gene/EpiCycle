@@ -1,150 +1,295 @@
 # Settings
 
-The settings Predict and Reconstruct use for every ticked patch: how the model reads each slice, and how the three views of 2D outlines are joined into 3D cells.
+<!-- quick card | inference-settings-open -->
+**Pick the channels**
 
-You can leave all of them as they are. **Start from** fills them in one go, and every setting has a help line: hover over it to read it. The help lines are quoted below, with the default in brackets.
+> Tell the models which channel to read. A wrong channel spoils your objects (cells, nuclei, whatever you segmented).
+
+1. The channel drop-downs count channels as Cellpose does: 1 is the first, 2 the second.
+2. In **Channel to segment**, pick the outline stain for a cell model, or the nuclear stain for nuclei.
+3. For cells, set **Helper channel** to the nuclear stain, or leave 0: none. 0: gray averages all.
+4. Tick a patch, press **Predict Selected**.
+5. The row's eye then shows **What the model saw**. Wrong channel? Change it and predict again.
+
+Tip: A Step 2 or Model Refinement model fills both drop-downs itself. A one-channel patch is read as 0: gray.
+
+![Pick both channels, predict: the eye shows what the model saw.](media/pr-pick-channels.gif 'rec:abd6dcbb')
+
+Related: [Check a prediction](step3_predict_reconstruct_patch_state.md#the-prediction-window) · [Start from](#start-from)
+<!-- /quick -->
+
+<!-- quick card | start-from -->
+**Start from a standard set**
+
+> Start from ready values instead of setting each one by hand. Most patches need no change here.
+
+1. Open **Start from** and pick **EpiCycle defaults**: EpiCycle's standard values.
+2. Or pick **This run’s last reconstruction** to reuse this run's last 3D build settings.
+3. **Typical cell width** is in µm, so it needs the voxel size set in Session. Auto uses the cell size the model learned.
+4. Change any setting by hand and **Start from** reads **Custom**. Each run keeps its choice and its channels.
+5. If you are not sure, leave **Advanced** closed. Hover over any setting to read its help line.
+
+Tip: The top settings shape Predict's 2D outlines. **Advanced** shapes how **Reconstruct Selected** joins them into 3D objects.
+
+Related: [Pick the channels](#inference-settings-open) · [What a run is](step3_session.md)
+<!-- /quick -->
+
+
+## How it works
+
+**Settings** is the right column of **Predict + Reconstruct**, above its four buttons. Its settings apply to every ticked patch.
+
+**Predict Selected** runs Cellpose on every slice from three directions: top-down (XY) and two sides (XZ, YZ). For each pixel it returns a [cell probability](step3_terms.md#cell-probability), how likely the pixel is inside one of your objects (cells, nuclei, whatever you segmented), and [flows](step3_terms.md#flows), arrows towards that object's centre.
+
+**Reconstruct Selected** joins the three directions into 3D objects, from those two outputs only: the reconstruction, built by [u-Segment3D](step3_terms.md#u-segment3d-reconstruction).
+
+The settings at the top shape Predict; **Advanced**, closed at first, shapes Reconstruct. Each group under [All settings](#all-settings) ends with a short note on its method and units.
+
+Each run keeps its own settings. A run keeps its own predictions, reconstructions and curation, apart from other runs. It uses one pair of models at a time; **Change…** swaps them within the run (see [Session](step3_session.md)).
+
+You can leave every setting as it is. Hover over a setting to read its help line; the tables below quote them all.
 
 Quoted sentences (in straight double quotes) are exactly what the page says.
 
----
-
-## The description
-
-Under the **Settings** title, one line says where the settings can come from:
-
-- "Start from this run’s last reconstruction, or from a standard set." while this run has reconstructed at least one patch;
-- "Start from a standard set, then change what you need; any change makes it Custom." while it has not.
-
----
-
 ## Start from
 
-**Start from:** fills the settings below. Its help line: "Fill the settings below in one go: from EpiCycle’s defaults, from u-Segment3D’s own defaults, or from the settings this run last reconstructed with. You can still change any of them; the list then says Custom."
+Use **Start from**, the list at the top of the column, to fill every setting at once. Most patches need nothing more.
 
-The list, in this order:
+1. Open **Start from**.
+2. Pick "EpiCycle defaults" for EpiCycle's standard values. A new run starts there.
+3. Or pick "This run’s last reconstruction" to reuse the settings of this run's newest reconstruction. It is listed once this run has reconstructed a patch.
+4. Or pick "u-Segment3D defaults (without its flow filter)" for u-Segment3D's own standard values.
+5. Change any setting by hand if you need to. The list then reads "Custom".
 
-- "EpiCycle defaults": EpiCycle's standard values. This also resets the cell width, Even out brightness, Rescale, the batch size and the CPU cores. For Cellpose's built-in nuclei model it also sets **Remove specks smaller than** to 100 voxels: that clean-up acts on the joined 3D mask before the cells are cut, separate nuclei are each a small piece of it, and the cell value (10,000) would delete most of them. Any other model keeps 10,000. When you pick another model while the list says EpiCycle defaults, **Remove specks smaller than** follows the new model, and the list stays EpiCycle defaults. Nothing else changes, with one exception: in a run that has no channels saved yet and has not predicted, the two channel boxes follow the new model too (see **What is remembered** below).
-- "u-Segment3D defaults (without its flow filter)": the standard values of u-Segment3D, the program that joins the slices into 3D cells. u-Segment3D's own last clean-up, a filter that drops cells whose flows disagree, is not offered here, so this item leaves it off.
-- "This run’s last reconstruction": the settings this run used for its newest reconstruction. It is offered only once this run has reconstructed a patch. EpiCycle's defaults are filled first, then every setting that reconstruction recorded is put over them, including its two channels.
-  - A reconstruction made from October 2026 on records every setting: the inference settings the model was given when the patch was predicted (cell width, batch size, Even out brightness, Rescale), the CPU cores and every u-Segment3D setting. The item then gives back exactly those settings, and no grey line shows.
-  - A reconstruction made before October 2026 recorded only part of its settings. While you use one, a grey line says so: "Settings that run did not record are EpiCycle’s defaults."
-- "Custom": appears by itself as soon as you change any setting by hand, either channel included. When you pick a model refined in Step 3 (with Use for re-prediction in Model Refinement, or from the model registry), the two channels it was trained with are filled in for you; that does not make the list Custom. Any other model picked later (a Step 2 model, a Cellpose built-in model or a file) leaves the two channel boxes as they are, unless the run has no channels saved yet and has not predicted: then the boxes show the channels the new model was trained on, or **Channel to segment** goes empty when the model does not say. A new run fills them from its model (see **A new run** below).
+The line under the Settings title says which starts are offered: "Start from this run’s last reconstruction, or from a standard set." Before this run has reconstructed a patch, it reads "Start from a standard set, then change what you need; any change makes it Custom."
 
-**What is remembered.** Each run remembers its own choice, its two channels and its **Remove specks smaller than**. A run made before these were remembered shows the channels its own newest record asked for: its newest prediction or reconstruction, by the time each was made (a one-channel patch's record counts too, since it keeps the channels you asked for; a record whose channel to segment was empty does not). It takes the values it shows when you first change one or first switch away from it. A run with no channels saved and no such record (the workspace's first run, or any run that has never predicted) shows the channels its model was trained on, or leaves **Channel to segment** empty, and the log says why: a view has no model, the model does not say which channels it reads, or the two views were trained on different channels. Those boxes are only shown: they are kept once you change a channel or predict. Switching to another run and back does not keep them, so until then they follow the run's model. When you open the workspace again, or switch to another run, that run's choice is filled in again, then its two channels; its **Remove specks smaller than** too when the choice is Custom (under a standard set the set's own value is used). Other hand-changed values are not saved: a run left on Custom shows Custom, and its other settings keep the values they have. A run that has never had a choice made in it (a run made before these settings were remembered) shows EpiCycle defaults when you open the workspace; when you switch to it from another run, the settings it does not remember keep the values they have and the list shows Custom.
+**Remove specks and nuclei.** For Cellpose's built-in nuclei model, "EpiCycle defaults" sets **Remove specks smaller than** to 100 voxels. Every other model keeps 10,000. This clean-up acts on the joined foreground, before it is cut into objects. Each separate nucleus is a small piece of that foreground. At 10,000 voxels, most nuclei would be deleted.
 
-**A new run** starts from "EpiCycle defaults" for its own model, never from the settings of the run you were in. What this paragraph says about the two channel boxes also holds for the workspace's first run and for any run that has never predicted, as long as it has no channels saved. A model trained in Step 2, or refined in Step 3, fills the two channel boxes with the channels it was trained on, when its training record says so and its two views (lateral and axial) agree; otherwise **Channel to segment** starts empty. A Cellpose built-in model does not say which channel it reads, so **Channel to segment** starts empty, showing "pick a channel" in grey, and **Helper channel** starts at 0: none. Once a patch with more than one channel is ticked, the line under the buttons says "Pick the channel to segment." and Predict Selected stays grey until you pick one. Filling the empty box is not counted as a change: the list keeps EpiCycle defaults, so **Remove specks smaller than** still follows the model. Changing a filled box later makes the list Custom, as any other change does. The New Run dialog says so under its list of built-in models: "A built-in model does not say which channel it reads: after creating the run, pick the channel to segment in Settings."
+In µm, at a voxel size of 1 × 0.33 × 0.33 µm: 10,000 voxels is about 1,090 µm³, a ball about 13 µm across. A nucleus 7 µm across is about 1,650 voxels.
 
-**A patch with one channel** (a ZYX stack, or a stack whose channel axis holds a single channel) is read by Cellpose as gray whatever the two boxes say, so it is predicted as 0: gray on its own. The boxes keep the run's choice, and the patch's record keeps the channels you asked for, so "This run’s last reconstruction" and Step 4 never get 0: gray from it. While such a patch is ticked, the line under the buttons ends by naming it, for example "Wound_patch_5.tiff: one channel, runs as 0: gray." (several read "2 patches: one channel, run as 0: gray."), but not after "Predict the ticked patches first.": the line says one thing at a time. While **Channel to segment** is empty, Predict runs only when every ticked patch has one channel.
+**An old reconstruction.** A reconstruction from October 2026 on gives back every setting, its two channels included. An older one gives back only part. A grey line under **Start from** then says "Settings that run did not record are EpiCycle’s defaults."
 
----
+**What a run remembers.** Each run keeps its **Start from** choice, its two channels and its **Remove specks smaller than**. Switching runs fills in that run's set again. A run left on "Custom" keeps the values on screen.
 
 ## Inference settings (open)
 
-These decide how the model reads each slice.
+Pick the channels here, in the open group at the top of the column.
 
-- **Channel to segment:** "The channel that shows what this model finds: the cell outlines for a cell model, the nuclei for a nuclei model. As Cellpose’s code: 0 gray (all channels averaged), 1 red, 2 green, 3 blue."
-- **Helper channel:** "An optional second channel that helps a cell model tell touching cells apart, usually the nuclei; 0 means none. A nuclei model needs none. With Channel to segment on 0: gray, this box is not used."
+1. In **Channel to segment**, pick the channel that shows what the model finds. That is the membrane stain for a cell model, the nuclear stain for a nuclei model.
+2. For a cell model, set **Helper channel** to the nuclear stain. Otherwise leave it at 0: none.
+3. Tick a patch in the patch list, in the left column, and press **Predict Selected**.
+4. Click the eye at the right of the patch's row. The prediction window opens.
 
-  For a nuclei model, such as Cellpose's built-in nuclei model, put the nuclear stain in Channel to segment and leave Helper channel at 0: none. On a patch with two or more channels, 0: gray averages them into one image, so a nuclear stain gets mixed with the membrane: pick the stain's own number instead.
+The two drop-downs hold Cellpose's channel codes, not your layer names. 1 is the patch's first channel, 2 the second, 3 the third. 0: gray averages every channel into one image. On a patch with several channels, 0: gray mixes a nuclear stain with the membrane. Pick the stain's own number.
 
-  The items are Cellpose's channel codes, not your layer names: 1 is the first channel of the patch, 2 the second, 3 the third.
+**Two ways of counting channels.** These codes count from 1; Session's pictures count the file's channels from 0. With EpiCycle's usual layout, nuclei in channel 0 and membrane in channel 1, a cell model segments 2: green with the helper 1: red. That is [2, 1], Model Refinement's default.
 
-  After Predict, the row's eye shows what the model saw, so you can check the channel before you reconstruct (see **Patches**).
-- **Typical cell width:** "About how wide one cell is, in micrometres; the model looks for cells near this size." (Auto) Auto lets the model use the cell size it was trained on.
+A new run on a Step 2 or Step 3 model fills both drop-downs with that model's training channels. A Cellpose built-in model does not say which channel it reads. **Channel to segment** then starts empty, showing "pick a channel" in grey.
 
-  The model works in pixels, so each patch's width is turned into pixels from that patch's own voxel size (the one Step 1 recorded for its source image, or, when Step 1 has none, the one written in the patch file). Under the box a grey line shows the result for the patch you highlighted in the list (or the first patch Predict would run), for example "≈ 24 pixels at 0.33 µm per pixel".
+A patch with only one channel is read as 0: gray, whatever the drop-downs say. They keep your choice for the other patches.
 
-  A patch with no voxel size cannot be converted. While the width is not Auto and a patch Predict would run has none, an amber line says so: "No voxel size — cell width falls back to pixels." That patch is then predicted with the number you typed taken as pixels, and the log names it. Patches cut out in Step 1 usually take their voxel size from Step 1; their own files carry none.
-- **Batch size (slices at once)**, with its program name batch_size in small grey letters under it: "How many slices go to the graphics card together; lower it if the card runs out of memory." (128) If Predict stops with “CUDA out of memory” in the log, lower it and predict again.
-- **Even out brightness:** "Stretch each slice’s brightness before the model sees it." (on)
-- **Rescale:** "Used only when no cell width is set: when ticked, the image is passed to the model at its own scale; when unticked, the model resizes it by its own trained cell size. The rule used is recorded with the result." (on)
+**Check the result.** The window's first picture shows what the model saw, each channel in the colour its drop-down names.
 
-  When a cell width is set, the model always resizes the image from that width, and this tick has no effect.
+**If it goes wrong.** A smear in the middle picture, Object probability, suggests the wrong channel. Change **Channel to segment** and predict again.
 
-Under the two ticks a grey note says "Outline tolerance and cell confidence are not used by the 3D build, so they are not shown." — Cellpose's two mask thresholds only shape the 2D outlines, and the 3D build is made from the model's flows instead, so there is nothing to set.
+## Cell width and the voxel size
 
-**Not shown.** Cellpose's own two mask thresholds and its “compute masks” step are not on the page. The 3D build reads the model's flows and cell probabilities, never its 2D masks, so Predict no longer makes them. Older patches may still have mask files in their prediction folder; they are never read.
+**Typical cell width** is in µm; Cellpose calls it the diameter. Cellpose resizes each slice so an object this wide matches the size its network was trained at: 30 pixels for a cell model, 17 for the nuclei model. Objects far from that size tend to come out split or merged.
 
----
+On Auto, Step 3 gives Cellpose no width, and Cellpose does not estimate one. With **Rescale** ticked, the default, each slice goes in at its own size. Unticked, Cellpose assumes your objects are as wide in pixels as the ones the model was trained on; for cyto3 and nuclei that changes nothing.
 
-## Advanced (closed)
+**From µm to pixels.** The width is divided by the mean of the patch's Y and X voxel size, then rounded. That is the voxel size on the patch's row in Session's patch list; a patch without one uses the voxel size typed in QC Settings (in Curation), if any. This is the only way the voxel size reaches the segmentation.
 
-Each setting shows a plain name, with the program's own name in small grey letters under it. The grey name helps if you look a setting up in the Cellpose or u-Segment3D documentation. If you are not sure, leave Advanced alone: **Start from** gives sensible values.
+The same pixel number goes to all three directions, so side slices keep the patch's [anisotropy](step3_terms.md#anisotropy). With a Z step three times the pixel size, a round cell 24 pixels wide spans about 8 slices. That is one reason side slices have a [model](step3_predict_reconstruct_model_source.md#the-two-models) of their own.
 
-**The two settings at the top**
+A grey line under the field shows the result, for example "≈ 24 pixels at 0.33 µm per pixel". It shows the patch you clicked, or else the first ticked patch with a voxel size.
 
-- **How 2D becomes 3D** (Direct): "The way the three views are joined into 3D cells. Only Direct is offered."
-- **CPU cores** (6): "How many processor cores the 3D build uses." A number close to all of your computer's cores can make napari slow while it reconstructs.
+A patch with no voxel size at all is predicted with your number taken as pixels. While the width is not Auto, an amber line under the field warns of it. Give the patch its size with **Set spacing…** in Session.
 
-**Joining slices into cells.** "u-Segment3D, the engine that builds the 3D cells. Each group keeps its own help lines." Seven groups follow, each closed until you open it.
+## All settings
 
-**Smooth before joining:**
+Each setting in **Advanced** shows a plain name, with the program's own name in small grey letters under it. If you are not sure, leave **Advanced** closed.
 
-- **Smooth the cell maps** (off): "Blur each view's cell-probability map before the views are joined, so cells do not step from slice to slice."
-- **Smooth the flows** (off): "Blur each view's flows before the views are joined."
-- **Blur across slices** (3.0): "How far the blur reaches across the slices of each view; higher removes stripes between slices."
-- **Blur within a slice** (1.0): "How far the blur reaches within a slice; keep it low to keep detail."
-- **Ignore flows below** (0.20): "Flows where the cell probability is below this are set to zero. Used only with Smooth the flows."
-- **Weigh flows by cell probability** (on): "Scale the smoothed flows by how likely each voxel is inside a cell. Used only with Smooth the flows."
+### The open group
 
-While Smooth the flows is off, the last two are grey, and a grey line under them says why: "The two fields above are used only with Smooth the flows."
+| Setting | What it does | Default | When to change |
+|---|---|---|---|
+| **Start from** | "Fill the settings below in one go: EpiCycle’s defaults, u-Segment3D’s defaults, or this run’s last reconstruction. You can still change any of them; the list then says Custom." | "EpiCycle defaults" | To reuse "This run’s last reconstruction" |
+| **Channel to segment** | "The channel that shows what this model finds: cell outlines for a cell model, nuclei for a nuclei model. As Cellpose’s code: 0 gray (all channels averaged), 1 red, 2 green, 3 blue." | The model's training channel; empty for a built-in model | When the prediction window shows the wrong stain |
+| **Helper channel** | "An optional second channel that helps a cell model tell touching cells apart, usually the nuclei; 0 means none. A nuclei model needs none. With Channel to segment on 0: gray, this drop-down is not used." | The model's training helper; 0: none for a built-in model | For a cell model on a patch with a nuclear stain |
+| **Typical cell width** | "About how wide one cell is, in micrometres; the model looks for cells near this size." | Auto | When your objects are far from the size the model was trained on |
+| **Batch size (slices at once)** | "How many 224 × 224 tiles go to the graphics card together. This version does not pass it on yet, so changing it has no effect." | 128 | Not used by Step 3's Predict today: see below |
+| **Even out brightness** | "Stretch each slice’s brightness before the model sees it." | On | Keep it on |
+| **Rescale** | "Used only when no cell width is set. Ticked: the image goes to the model at its own scale. Unticked: the model resizes it by its own trained cell size. The rule used is recorded with the result." | On | Only with the width on Auto |
 
-**Follow the flows:**
+**Batch size.** Cellpose cuts each slice into tiles of 224 × 224 pixels and sends them to the graphics card in batches. Step 3's Predict does not pass this field on: Cellpose sends 8 tiles at a time, whatever the field says.
 
-- **Step fade** (0.001): "How fast each step shrinks as voxels follow the flows; higher suits long, thin cells."
-- **Steps** (25): "How many steps each voxel takes along the flows."
-- **Momentum** (0.98): "How much of the previous step each step keeps (0 to 1). Rarely changed."
-- **Rescale the flows at each step** (on): "Set the flows back to unit length at every step."
-- **Use several cores** (on): "Cut the volume into pieces and follow the flows on several cores at once."
-- **Piece depth** (128): "The depth of the pieces the volume is cut into for several cores. Used only with Use several cores."
-- **Piece height** (256): "The height of those pieces. Used only with Use several cores."
-- **Piece width** (256): "The width of those pieces. Used only with Use several cores."
-- **Piece overlap** (0.25): "How much neighbouring pieces overlap, as a fraction. Used only with Use several cores."
+**Even out brightness.** Cellpose rescales each slice, channel by channel, so its 1st percentile becomes 0 and its 99th becomes 1. Its models were trained on images scaled that way, so keep it on.
 
-**Combine the probabilities:**
+### Worth changing in Advanced
 
-- **Neighbourhood size** (25): "How many neighbouring voxels are pooled when the three views' probabilities are joined into 3D."
-- **Balance between views** (0.50): "A small count added before pooling so no single view dominates; higher evens the views out more."
-- **Smooth the joined mask** (0.8): "Blur the joined 3D cell mask before it is cut."
-- **Threshold level** (1): "Which automatic cut level decides whether a voxel is a cell; 0 is the lowest, and it must be below Number of levels minus 1."
-- **Number of levels** (3): "How many bands the automatic threshold splits the probabilities into; there is one fewer level to choose from."
-- **Fixed cell threshold** (Auto): "Set the cell-or-not cut by hand, from 0 to 1. Auto uses the two levels above."
-- **Lowest cell threshold** (0.00): "The automatic cut never goes below this."
-- **Round the threshold down to 0.1** (on): "Round the automatic cut down to one decimal place."
+- **Smooth the cell maps**: tick it when objects step from slice to slice.
+- **Blur across slices**: raise it when stripes show between slices.
+- **Step fade**: raise it for long, thin objects.
+- **Remove specks smaller than**: lower it when small objects, such as nuclei, go missing.
+- **Skip the size limits**: untick it to drop objects outside the size range.
 
-**Clean the mask** (these always run, as part of the 3D build):
+### Advanced: the two settings at the top
 
-- **Remove specks smaller than** (10000 voxels; 100 under EpiCycle defaults for the built-in nuclei model): "Pieces of the 3D mask with fewer voxels than this are removed."
-- **Fill holes** (on): "Fill holes inside the 3D mask."
-- **Close gaps** (1): "Close small gaps in the mask; the number is the size of the tool in voxels."
-- **Grow the mask** (1): "Grow the mask outwards by this many voxels."
-- **Shrink the mask** (0): "Shrink the mask by this many voxels after the steps above."
+| Setting | What it does | Default |
+|---|---|---|
+| **How 2D becomes 3D** | "The way the three views are joined into 3D cells. Only Direct is offered." | Direct |
+| **CPU cores** | "How many processor cores the flow-consistency check uses; nothing else reads it, and that check is off by default." | 6 |
 
-**Combine the flows:**
+**CPU cores** reaches only u-Segment3D's flow check, which EpiCycle leaves off, so by default it changes nothing. **Use several cores**, under Follow the flows, runs on every core but one; that is what can slow napari while it reconstructs. Seven closed groups follow, under **Joining slices into cells**.
 
-- **Neighbourhood size** (25): "How many neighbouring voxels are pooled when the three views' flows are joined into 3D."
-- **Balance between views** (0.50): "A small count added before pooling so no single view dominates."
-- **Smooth the 2D flows first** (1.5): "Blur each view's flows before they are joined."
-- **Smooth the joined flows** (0.5): "Blur the 3D flows after they are joined."
+### Smooth before joining
 
-**Group into cells:**
+| Setting | What it does | Default |
+|---|---|---|
+| **Smooth the cell maps** | "Blur each view's cell-probability map before the views are joined, so cells do not step from slice to slice." | Off |
+| **Smooth the flows** | "Blur each view's flows before the views are joined." | Off |
+| **Blur across slices** | "How far the blur reaches across the slices of each view; higher removes stripes between slices." | 3.0 |
+| **Blur within a slice** | "How far the blur reaches within a slice; keep it low to keep detail." | 1.0 |
+| **Ignore flows below** | "Flows where the cell probability is below this are set to zero. Used only with Smooth the flows." | 0.20 |
+| **Weigh flows by cell probability** | "Scale the smoothed flows by how likely each voxel is inside a cell. Used only with Smooth the flows." | On |
 
-- **Smallest cluster** (5 voxels): "Clusters of fewer voxels than this are not made into cells."
-- **Density cut** (0.0): "Where points count as crowded: the average density plus this many spreads."
-- **Density blur** (1.0): "How much the point density is blurred before clusters are found."
+The blurs remove stripes between slices, since each view's slices were predicted one at a time. Both are Gaussian with σ in voxels: across slices along the direction each view was cut in, within a slice along the other two. **Ignore flows below** is a probability from 0 to 1.
 
-**Size limits:** "Cells outside this size range are dropped by the final clean-up after the 3D build, which runs only while “Skip the size limits” is unticked."
+### Follow the flows
 
-- **Skip the size limits** (on), at the top of the group: "When ticked (the default), the final clean-up after the 3D build does not run, so the size limits below drop nothing. Untick it to apply them." While it is ticked, a grey note sits under it: "Size limits are off while this is ticked."
-- **Smallest cell** (200 voxels): "Cells with fewer voxels than this are dropped."
-- **Largest cell** (no limit): "Cells with more voxels than this are dropped."
-- **Largest vs typical** (10.0): "With the tick below: a cell larger than the average size plus this many spreads is dropped."
-- **Drop cells far from the typical size** (on): "Drop cells much larger than the typical cell, by the rule above."
+| Setting | What it does | Default |
+|---|---|---|
+| **Step fade** | "How fast each step shrinks as voxels follow the flows; higher suits long, thin cells." | 0.001 |
+| **Steps** | "How many steps each voxel takes along the flows." | 25 |
+| **Momentum** | "How much of the previous step each step keeps (0 to 1). Rarely changed." | 0.98 |
+| **Rescale the flows at each step** | "Set the flows back to unit length at every step." | On |
+| **Use several cores** | "Cut the volume into pieces and follow the flows on several cores at once." | On |
+| **Piece depth** | "The depth of the pieces the volume is cut into for several cores. Used only with Use several cores." | 128 |
+| **Piece height** | "The height of those pieces. Used only with Use several cores." | 256 |
+| **Piece width** | "The width of those pieces. Used only with Use several cores." | 256 |
+| **Piece overlap** | "How much neighbouring pieces overlap, as a fraction. Used only with Use several cores." | 0.25 |
 
-**With the defaults, the size limits drop nothing.** The final clean-up is skipped unless you untick Skip the size limits. Step 4 builds cells the same way.
+Each mask voxel moves along the flows, at most one voxel per step, until an object's voxels gather at its centre. 25 **Steps** reach the centre of an object about 50 voxels across; raise it for larger objects. **Momentum** mixes each step with the one before, and **Step fade** shortens step k by 1 / (1 + k × fade).
 
----
+The pieces are in voxels, Z × Y × X; each keeps only the voxels that start at least half the overlap inside it (16 along Z at the defaults).
 
-## Same settings in Step 4
+### Combine the probabilities
 
-Step 4's Segment section uses the same plain names, groups, help lines and defaults, and the same cell width in micrometres. Both steps' channel boxes count as Cellpose does (0: gray, then 1 for the first channel), so the same pick is the same channel in both. Two things differ in Step 3: the channel boxes name each code by its colour rather than by your layer names, and the batch size sits at the top of the settings here, while Step 4 keeps it under Advanced.
+| Setting | What it does | Default |
+|---|---|---|
+| **Neighbourhood size** | "The width, in voxels, of the window the local variance is measured in when the three views' probabilities are joined into 3D." | 25 |
+| **Balance between views** | "A small count added before pooling so no single view dominates; higher evens the views out more." | 0.50 |
+| **Smooth the joined mask** | "Blur the joined 3D cell mask before it is cut." | 0.8 |
+| **Threshold level** | "Which automatic cut level decides whether a voxel is a cell; 0 is the lowest, and it must be below Number of levels minus 1." | 1 |
+| **Number of levels** | "How many bands the automatic threshold splits the probabilities into; there is one fewer level to choose from." | 3 |
+| **Fixed cell threshold** | "Set the cell-or-not cut by hand, from 0 to 1. Auto uses the two levels above." | Auto |
+| **Lowest cell threshold** | "The automatic cut never goes below this." | 0.00 |
+| **Round the threshold down to 0.1** | "Round the automatic cut down to one decimal place." | On |
+
+The three views' probabilities are averaged voxel by voxel, with less weight for a view that flickers there. A view's weight is 1 / (its variance in a cube **Neighbourhood size** voxels wide + **Balance between views**); at 0.50 the weights differ by at most 1.5×. The blurred result is the [probability map](step3_terms.md#probability-map).
+
+The cut between object and background comes from the joined map itself: a multi-level [Otsu threshold](step3_terms.md#otsu-threshold) splits its values into **Number of levels** classes and cuts at boundary **Threshold level**, by default the upper of two. The cut is rounded down to one decimal (0.47 → 0.4) and kept at or above **Lowest cell threshold**.
+
+**Clean the mask** (always run, as part of Reconstruct)
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Remove specks smaller than** | "Pieces of the 3D mask with fewer voxels than this are removed." | 10,000 voxels; 100 under "EpiCycle defaults" with Cellpose's built-in nuclei model |
+| **Fill holes** | "Fill holes inside the 3D mask." | On |
+| **Close gaps** | "Close small gaps in the mask; the number is the radius of the tool, in voxels." | 1 |
+| **Grow the mask** | "Grow the mask outwards by this many voxels." | 1 |
+| **Shrink the mask** | "Shrink the mask by this many voxels after the steps above." | 0 |
+
+The steps run in this order: **Close gaps**, **Remove specks smaller than**, **Grow the mask**, **Fill holes**, **Shrink the mask**. Closing and growing use a ball of that radius, in voxels; for the specks, voxels that touch by a face or an edge are one piece.
+
+### Combine the flows
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Neighbourhood size** | "The width, in voxels, of the window the local variance is measured in when the three views' flows are joined into 3D." | 25 |
+| **Balance between views** | "A small count added before pooling so no single view dominates." | 0.50 |
+| **Smooth the 2D flows first** | "Blur each view's flows before they are joined." | 1.5 |
+| **Smooth the joined flows** | "Blur the 3D flows after they are joined. Not read by the installed u-Segment3D 0.1.1, so it has no effect." | 0.5 |
+
+Each flow direction is seen by two views (X by XY and XZ, Y by XY and YZ, Z by XZ and YZ), and each pair is joined like the probabilities. The installed u-Segment3D blurs the Z pair by 1 voxel whatever **Smooth the 2D flows first** says, and it does not read **Smooth the joined flows**.
+
+### Group into cells
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Smallest cluster** | "Drops clusters of this many voxels or fewer instead of making them into cells. Not read by the installed u-Segment3D 0.1.1, so it has no effect." | 5 voxels |
+| **Density cut** | "Where points count as crowded: the average density plus this many spreads." | 0.0 |
+| **Density blur** | "How much the point density is blurred before clusters are found." | 1.0 |
+
+Voxels whose flows end at the same place become one object. The end points are counted and blurred (σ = **Density blur** voxels), and places denser than the mean plus **Density cut** standard deviations become centres; the mean is over the joined mask, or the whole volume with **Use several cores** off. The installed u-Segment3D does not read **Smallest cluster**, so it changes nothing.
+
+### Size limits
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Skip the size limits** | "When ticked (the default), the final clean-up after the 3D build does not run, so the size limits below drop nothing. Untick it to apply them." | On |
+| **Smallest cell** | "Cells with fewer voxels than this are dropped." | 200 voxels |
+| **Largest cell** | "Cells with more voxels than this are dropped." | No limit |
+| **Largest vs typical** | "With the tick below: a cell larger than the average size plus this many spreads is dropped." | 10.0 |
+| **Drop cells far from the typical size** | "Drop cells much larger than the typical cell, by the rule above." | On |
+
+With **Skip the size limits** unticked, the clean-up drops objects under **Smallest cell** or over **Largest cell**, keeps each object's largest connected piece, then drops objects larger than the mean object volume plus **Largest vs typical** standard deviations. Sizes are in voxels: at 1 × 0.33 × 0.33 µm, 200 voxels is about 22 µm³.
+
+## Messages
+
+The lines these settings show, what each one means and what to do.
+
+| When you see it | What it means | What to do |
+|---|---|---|
+| "Pick the channel to segment." on the status line under the buttons | The run has no channel to segment yet. | Pick one in **Channel to segment**. |
+| "A built-in model does not say which channel it reads. After creating the run, pick the channel to segment in Settings." in the New Run window, under its built-in models | A built-in model names no channel. | Pick the channel once the run exists. |
+| "No voxel size — cell width falls back to pixels." in amber, under **Typical cell width** | The patch has no voxel size, so the width is read in pixels. | Give the patch a voxel size with **Set spacing…** in Session, or set the width to Auto. |
+| "Wound_patch_5.tiff: one channel, runs as 0: gray." on the status line under the buttons | The patch has one channel only. | Nothing: the patch runs as gray on its own. |
+
+## Problems
+
+What to check when a prediction or a reconstruction does not come out as expected.
+
+### Predict Selected is grey
+
+Read the status line under the buttons. If **Channel to segment** is empty, pick the channel that holds your stain. For the other reasons, see [the status line](step3_predict_reconstruct_patch_state.md#the-status-line-under-the-buttons) in the Patches guide.
+
+### The prediction looks like a smear
+
+The model probably read the wrong channel. Change **Channel to segment** and predict again.
+
+### Most nuclei are gone after Reconstruct
+
+**Remove specks smaller than**, under **Advanced** in Clean the mask, is probably 10,000 voxels. Lower it and reconstruct again.
+
+### Predict stops with “CUDA out of memory”
+
+The graphics card ran out of memory. **Batch size (slices at once)** does not reach Step 3's Predict, so lowering it does not help. Close other programs that use the graphics card, such as a second napari window, and predict again.
+
+### The size limits drop nothing
+
+**Skip the size limits** is ticked by default. Untick it to apply the limits.
+
+### The list says Custom though nothing changed
+
+The run was made before the choice was remembered. Pick a set in **Start from** once; the run keeps it from then on.
+
+### The channels changed with another model
+
+The run has no saved channels and has not predicted yet. Its channel drop-downs follow its model until you change a channel or predict.
+
+### Cellpose's flow and cellprob thresholds are missing
+
+They only shape Cellpose's own 2D masks. Reconstruct never reads those masks: it reads the cell probability and the flows. Flows are Cellpose's arrows, pointing each voxel towards the centre of its object. A grey note under the Even out brightness and Rescale ticks says so: "Outline tolerance and cell confidence are not used by the 3D build, so they are not shown."
+
+## Related
+
+The guides next to this one, and the Step 4 section that shares its settings.
+
+- [Patches](step3_predict_reconstruct_patch_state.md): the patch list, the buttons and the prediction window.
+- [Model](step3_predict_reconstruct_model_source.md): the two models these settings run.
+- [Session](step3_session.md): runs, and each patch's voxel size.
+- [Segment](step4_segment.md): Step 4's Segment section uses the same settings and defaults.
+- [Terms used in Step 3](step3_terms.md): what each word in these guides means.
+- Methods: Cellpose (Stringer et al., 2021); Cellpose 3 and its cyto3 model (Stringer and Pachitariu, 2025); u-Segment3D (Zhou et al., 2025); Otsu's threshold (Otsu, 1979).

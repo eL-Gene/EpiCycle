@@ -26,16 +26,16 @@ GUIDES_DIR = REPO_ROOT / "docs" / "guides"
 
 def test_3d_annotator_wires_help_buttons():
     """`Curation3DAnnotator._build_draw_group` must call help_button()
-    in two places: the patch row (top-of-panel) and the Refinement
-    section header.  Refinement Navigation deliberately is NOT wired —
+    in two places: the patch row (top-of-panel) and the Fill between
+    slices section header.  Refinement Navigation deliberately is NOT wired —
     `_focused_mode_group` is forced to zero size in 3D (line 801)
     because triage lives in the Label Navigator dock instead.
     """
     src = inspect.getsource(Curation3DAnnotator._build_draw_group)
-    # Two help_button calls — top section + Refinement header.
+    # Two help_button calls — top section + Fill between slices header.
     assert src.count("_help_button(") >= 2, (
         "3D annotator must wire at least two help buttons: one in the "
-        "top patch row, one inline with the Refinement header.  "
+        "top patch row, one inline with the Fill between slices header.  "
         f"Found {src.count('_help_button(')} calls."
     )
     # The two guides referenced by name.
@@ -43,7 +43,8 @@ def test_3d_annotator_wires_help_buttons():
         "Top patch row must reference annotator_3d_main.md"
     )
     assert "annotator_3d_refinement.md" in src, (
-        "Refinement section must reference annotator_3d_refinement.md"
+        "Fill between slices section must reference "
+        "annotator_3d_refinement.md"
     )
     # Negative: don't wire to the hidden focused_mode_group (same reason
     # as 2D — _focused_mode_group has setMaximumSize(0,0) in 3D).
@@ -86,7 +87,7 @@ def test_3d_guides_exist_on_disk():
     )
     assert refinement_guide.exists(), (
         f"Missing guide: {refinement_guide} — referenced by the "
-        "Refinement header ? button"
+        "Fill between slices header ? button"
     )
 
 
@@ -155,3 +156,113 @@ def test_3d_guides_are_non_trivial():
         assert content.startswith("#"), (
             f"{guide} must start with a top-level heading"
         )
+
+
+# --------------------------------------------------------------------------- #
+# The Label Navigator: its own `?` (it had none; its guide was unreachable)
+# --------------------------------------------------------------------------- #
+
+def test_the_navigator_wires_a_help_button_to_its_guide():
+    from napari_epicycle.annotator.curation_label_navigator import (
+        CurationLabelNavigator,
+    )
+    src = inspect.getsource(CurationLabelNavigator._build_ui)
+    assert "help_button(" in src
+    assert "annotator_3d_navigator.md" in src
+    assert (GUIDES_DIR / "annotator_3d_navigator.md").exists()
+
+
+def test_the_navigator_help_button_opens_the_card_window(monkeypatch):
+    """Built offscreen: the `?` sits in the header row, is parented, and
+    opens the navigator guide with the Step 3 crumb and the amber accent."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import pytest
+
+    pytest.importorskip("qtpy")
+    from qtpy.QtWidgets import QApplication, QPushButton
+
+    from napari_epicycle.annotator.curation_label_navigator import (
+        CurationLabelNavigator,
+    )
+    from napari_epicycle.ui_shell import theme
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    calls = []
+
+    def fake(parent, title, path, accent="#d4a843", **kw):
+        calls.append((parent, title, str(path), accent, kw))
+
+    monkeypatch.setattr(theme, "themed_help_dialog", fake)
+    nav = CurationLabelNavigator()
+    try:
+        btn = nav._help_btn
+        assert isinstance(btn, QPushButton)
+        assert btn.parent() is not None and nav.isAncestorOf(btn)
+        btn.click()
+        assert len(calls) == 1
+        parent, _title, path, accent, kw = calls[0]
+        assert path.endswith("annotator_3d_navigator.md")
+        assert accent == theme.PANEL_GOLD
+        assert kw == {"crumb": "Step 3 › 3D annotator"}
+        assert nav.isAncestorOf(parent) or parent is nav
+    finally:
+        nav.deleteLater()
+
+
+def test_the_interpolation_header_reads_fill_between_slices():
+    """The panel's interpolation section is titled for what it does, and
+    its `?` window and tooltip say the same words."""
+    src = inspect.getsource(Curation3DAnnotator._build_draw_group)
+    assert 'QLabel("Fill between slices")' in src
+    assert 'QLabel("Refinement")' not in src
+    assert 'tooltip="Help: Fill between slices"' in src
+    guide = (GUIDES_DIR / "annotator_3d_refinement.md").read_text(
+        encoding="utf-8")
+    assert guide.splitlines()[0] == "# Fill between slices — 3D Annotator"
+
+
+# --------------------------------------------------------------------------- #
+# The Advanced Features tabs: one window title and crumb form for all three
+# --------------------------------------------------------------------------- #
+
+def test_the_three_tab_question_marks_share_one_form(monkeypatch):
+    """Each tab's `?` opens its guide titled with the tab's header words
+    and the band's crumb naming the dock, the same form on every tab."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import pytest
+
+    pytest.importorskip("qtpy")
+    from qtpy.QtWidgets import QApplication, QLabel, QPushButton
+
+    from napari_epicycle.annotator.advanced_features_widget import (
+        AdvancedFeaturesWidget,
+    )
+    from napari_epicycle.ui_shell import theme
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    seen = []
+    monkeypatch.setattr(theme, "themed_help_dialog",
+                        lambda *a, **kw: seen.append((a, kw)))
+    w = AdvancedFeaturesWidget(mode="3d_curation")
+    try:
+        for tab, title, guide in (
+                ("Reshape", "Reshape an object", "annotator_3d_reshape.md"),
+                ("Add", "Add objects", "annotator_3d_add.md"),
+                ("Refine", "Refine one object", "annotator_3d_refine.md")):
+            page = w._panel_slots[tab]["page"]
+            btn, = [b for b in page.findChildren(QPushButton)
+                    if b.toolTip() == f"Help: {tab}"]
+            seen.clear()
+            btn.click()
+            (args, kw), = seen
+            assert args[1] == title, (tab, args[1])
+            assert title in [lb.text() for lb in page.findChildren(QLabel)]
+            assert Path(args[2]).name == guide
+            assert kw.get("crumb") == "Step 3 › Advanced Features", (tab, kw)
+    finally:
+        w.setParent(None)
+        w.deleteLater()

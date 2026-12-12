@@ -1,7 +1,7 @@
 """Phase 8f — themed Qt dialog for importing external 2D image/mask pairs.
 
 User flow:
-1. Click `[📥 Import External]` in Curation header
+1. Pick Manage ▾ → Import external pairs… in the Curation run row
 2. Folder picker → user picks source folder
 3. Suffix inputs: img + mask suffix (text fields with [Auto] suggest button)
 4. Live preview: count of detected pairs + orphans + sample basenames
@@ -19,14 +19,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QSize, Qt
 from qtpy.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -39,7 +39,106 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from napari_epicycle.ui_shell._dialog_kit import (
+    ICON_SIZE,
+    MiddleElidedLabel,
+    dialog_icon,
+    fit_scroll_dialog,
+    keep_on_screen,
+    make_scroll_body,
+)
+from napari_epicycle.ui_shell.theme import (
+    DIALOG_MARGINS,
+    DIALOG_PATH_STYLE,
+    DIALOG_SPACING,
+    DIALOG_TITLE_STYLE,
+    PANEL_ERROR_TEXT_COLOR,
+    PANEL_HELP_COLOR,
+    PANEL_HELP_STYLE,
+    PANEL_ROW_LABEL_STYLE,
+    PANEL_WARN_COLOR,
+    SECONDARY_BTN_STYLE,
+    STEP2_ACCENT,
+    _DIALOG_BTN_CANCEL,
+    _DIALOG_BTN_CONFIRM,
+    dialog_window_sheet,
+    list_style,
+    make_dialog_group,
+    mark_dialog_wrap,
+)
+
 from . import _import_external_pairs as _ext
+from ._switch_run_dialog import (
+    ERROR_ICON,
+    INFO_ICON,
+    WARN_ICON,
+    add_box_buttons,
+    add_box_line,
+    message_box,
+    run_box,
+)
+
+from .ui._step2_text import (  # the window's words
+    IMPORT_EXT_WINDOW_TITLE as WINDOW_TITLE,
+    IMPORT_EXT_NO_FOLDER as NO_FOLDER,
+    IMPORT_EXT_SUFFIXES_MUST_DIFFER as SUFFIXES_MUST_DIFFER,
+    IMPORT_EXT_AXIS_2D_HINT as AXIS_2D_HINT,
+    IMPORT_EXT_AXIS_3D_PICKED_2D as AXIS_3D_PICKED_2D,
+    IMPORT_EXT_AXIS_LOOKS_LAST as AXIS_LOOKS_LAST,
+    IMPORT_EXT_AXIS_LOOKS_FIRST as AXIS_LOOKS_FIRST,
+    IMPORT_EXT_AXIS_TOO_MANY as AXIS_TOO_MANY,
+    IMPORT_EXT_ORIENT_WINDOW_TITLE as ORIENT_WINDOW_TITLE,
+    IMPORT_EXT_ORIENT_TITLE as ORIENT_TITLE,
+    IMPORT_EXT_ORIENT_BODY as ORIENT_BODY,
+    IMPORT_EXT_ORIENT_WARN as ORIENT_WARN,
+    IMPORT_EXT_ORIENT_INFO as ORIENT_INFO,
+    IMPORT_EXT_ORIENT_CONFIRM as ORIENT_CONFIRM,
+)
+
+
+# ----------------------------------------------------------------------------
+# The look
+# ----------------------------------------------------------------------------
+
+#: the whole sheet of the window and its question
+DIALOG_SHEET = dialog_window_sheet(STEP2_ACCENT)
+#: the smallest the window gets: the title, a few rows and the buttons
+MIN_HEIGHT = 300
+#: the pair list shows about three cards
+PAIR_LIST_MIN_HEIGHT = 300
+#: the padding ``list_style`` gives each row (top / bottom, left / right):
+#: a card shown in a row is drawn inside it
+ROW_PAD = (3, 6)
+#: the icon on Browse...
+BROWSE_ICON = "fa5s.folder-open"
+#: a status line's look per kind: (icon, its colour, the words' colour;
+#: None = the line's plain style).  Any other kind is a plain line.
+_KIND_LOOK = {
+    "warn": (WARN_ICON, PANEL_WARN_COLOR, PANEL_WARN_COLOR),
+    "error": (ERROR_ICON, PANEL_ERROR_TEXT_COLOR, PANEL_ERROR_TEXT_COLOR),
+    "hint": (INFO_ICON, PANEL_HELP_COLOR, None),
+}
+
+
+def _set_icon_line(icon_lbl: QLabel, text_lbl: QLabel, kind: str,
+                   plain_style: str) -> None:
+    """Draw a status line as *kind*: "warn" / "error" in its colour with
+    its icon beside it, "hint" with the info icon; anything else ("info",
+    "plain") a plain line in *plain_style* with no icon."""
+    look = _KIND_LOOK.get(kind)
+    if look is None:
+        icon_lbl.clear()
+        icon_lbl.setVisible(False)
+        text_lbl.setStyleSheet(plain_style)
+        return
+    icon_name, icon_color, text_color = look
+    icon = dialog_icon(icon_name, icon_color)
+    if icon is not None:
+        icon_lbl.setPixmap(icon.pixmap(ICON_SIZE, ICON_SIZE))
+    icon_lbl.setVisible(True)
+    text_lbl.setStyleSheet(
+        plain_style if text_color is None else
+        f"color: {text_color}; font-size: 11px; background: transparent;")
 
 
 class ImportExternalPairsDialog(QDialog):
@@ -74,34 +173,47 @@ class ImportExternalPairsDialog(QDialog):
         self._suffix_debounce_timer.setSingleShot(True)
         self._suffix_debounce_timer.timeout.connect(self._rescan_pairs)
 
-        from napari_epicycle.ui_shell.theme import (
-            DIALOG_FORM_STYLE, _DIALOG_BTN_CANCEL, _DIALOG_BTN_CONFIRM,
-        )
         self._cancel_style = _DIALOG_BTN_CANCEL
         self._confirm_style = _DIALOG_BTN_CONFIRM
 
-        self.setWindowTitle("Import External Pairs")
-        self.setStyleSheet(DIALOG_FORM_STYLE)
-        self.setMinimumWidth(640)
-        self.setMinimumHeight(580)
+        self.setWindowTitle(WINDOW_TITLE)
+        self.setStyleSheet(DIALOG_SHEET)
+        # No fixed minimum width: the layout's own minimum keeps the
+        # "Source channel axis:" label beside its three choices.
+        self.setMinimumHeight(MIN_HEIGHT)
+        self.setSizeGripEnabled(True)
 
         self._build_ui()
         self._wire_signals()
         # Initial state — buttons disabled until folder picked
         self._update_import_state()
+        # Sized again at the first show, for the screen it opens on.
+        self._fitted_on_show = False
+        self._fit_to_screen()
 
     # ------------------------------------------------------------------
     # UI
     # ------------------------------------------------------------------
 
     def _build_ui(self):
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 16, 20, 16)
-        root.setSpacing(10)
+        # A fixed title row and a fixed button row; the form scrolls
+        # between them, so the window fits a short screen and Import /
+        # Cancel stay in view.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(*DIALOG_MARGINS)
+        outer.setSpacing(DIALOG_SPACING)
 
-        title = QLabel("Import External Pairs", parent=self)
-        title.setStyleSheet("font-weight: bold; font-size: 14px; color: #eeeeee;")
-        root.addWidget(title)
+        title = QLabel(WINDOW_TITLE, parent=self)
+        title.setStyleSheet(DIALOG_TITLE_STYLE)
+        # the window's ``?`` on its title row (its guide's how-to)
+        from ._step2_help import title_row_with_help
+        _title_row, self.help_btn = title_row_with_help(
+            self, title, "import_external")
+        outer.addLayout(_title_row)
+
+        self._body_scroll, body, root = make_scroll_body(self)
+        mark_dialog_wrap(self._body_scroll.viewport())
+        self._body = body
 
         # 2026-05-25 terminology sweep: prefer display_name + handle as parens.
         if self._active_display_name != self._active_run_id:
@@ -112,43 +224,44 @@ class ImportExternalPairsDialog(QDialog):
             f"Import 2D image+mask pairs from outside EpiCycle into run "
             f"{_target_str}.  Useful when you have curated "
             f"training data from another tool and want to reuse it here.",
-            parent=self,
+            parent=body,
         )
         subtitle.setWordWrap(True)
-        subtitle.setStyleSheet("color: #aaaaaa; font-size: 11px;")
+        subtitle.setStyleSheet(PANEL_HELP_STYLE)
         root.addWidget(subtitle)
 
-        # 2026-05-26 theming sweep: each major section wrapped in
-        # QGroupBox styled via DIALOG_FORM_STYLE at dialog level.
-        # Three logical groups: Source / Detected pairs / Target.
+        # Three groups: Source / Detected pairs / Target.
 
         # ===== Source (folder + pair convention + channel layout) =====
-        src_group = QGroupBox("Source", parent=self)
+        src_group = make_dialog_group("Source", parent=body)
         src_v = QVBoxLayout(src_group)
-        src_v.setContentsMargins(8, 14, 8, 8)
+        src_v.setContentsMargins(8, 12, 8, 8)
         src_v.setSpacing(6)
 
         folder_row = QHBoxLayout()
-        self._folder_label = QLabel("(no folder selected)", parent=src_group)
-        self._folder_label.setStyleSheet(
-            "color: #aaccee; font-size: 11px; "
-            "font-family: 'Courier New', monospace;"
-        )
-        self._folder_label.setWordWrap(True)
+        folder_row.setSpacing(6)
+        # the folder: the family's path text, cut in the middle when it is
+        # long (the whole path on hover), so it never widens the window
+        self._folder_label = MiddleElidedLabel(NO_FOLDER, parent=src_group)
+        self._folder_label.setStyleSheet(DIALOG_PATH_STYLE)
         folder_row.addWidget(self._folder_label, 1)
         self._browse_btn = QPushButton("Browse...", parent=src_group)
-        self._browse_btn.setStyleSheet(self._cancel_style)
+        self._browse_btn.setStyleSheet(SECONDARY_BTN_STYLE)
+        _folder_icon = dialog_icon(BROWSE_ICON)
+        if _folder_icon is not None:
+            self._browse_btn.setIcon(_folder_icon)
         folder_row.addWidget(self._browse_btn)
         src_v.addLayout(folder_row)
 
         conv_form = QFormLayout()
         conv_form.setSpacing(6)
         img_row = QHBoxLayout()
+        img_row.setSpacing(6)
         self._img_suffix_edit = QLineEdit("_img.tif", parent=src_group)
         self._img_suffix_edit.setPlaceholderText("e.g. _img.tif, _raw.tif, .tif")
         img_row.addWidget(self._img_suffix_edit, 1)
         self._auto_btn = QPushButton("Auto", parent=src_group)
-        self._auto_btn.setStyleSheet(self._cancel_style)
+        self._auto_btn.setStyleSheet(SECONDARY_BTN_STYLE)
         self._auto_btn.setToolTip(
             "Scan the source folder + suggest the most likely suffix "
             "convention based on what's there."
@@ -168,17 +281,16 @@ class ImportExternalPairsDialog(QDialog):
             parent=src_group,
         )
         conv_hint.setWordWrap(True)
-        conv_hint.setStyleSheet("color: #888888; font-size: 10px; font-style: italic;")
+        conv_hint.setStyleSheet(PANEL_HELP_STYLE)
         src_v.addWidget(conv_hint)
 
         # Channel layout (Phase 8f Tier 2 polish 2026-05-24) — channel-axis
-        # radio.  EpiCycle is channel-first per controller.py:449
-        # (n_channels = input_stack.shape[0]).
-        from qtpy.QtWidgets import QButtonGroup
+        # radio.  EpiCycle is channel-first (n_channels = shape[0]).
         ch_form = QFormLayout()
         ch_form.setSpacing(6)
         self._channel_axis_group = QButtonGroup(self)
         ch_axis_row = QHBoxLayout()
+        ch_axis_row.setContentsMargins(0, 0, 0, 0)
         self._channel_axis_first = QRadioButton(
             "Channels first (C, H, W)", parent=src_group
         )
@@ -210,8 +322,9 @@ class ImportExternalPairsDialog(QDialog):
             self._channel_axis_group.addButton(rb)
             ch_axis_row.addWidget(rb)
         ch_axis_row.addStretch(1)
-        ch_axis_widget = QWidget(parent=src_group)
-        ch_axis_widget.setStyleSheet("background: transparent;")
+        # an inert wrapper: named, so the dialog's ground shows through it
+        # and no unscoped rule reaches anything inside
+        ch_axis_widget = mark_dialog_wrap(QWidget(parent=src_group))
         ch_axis_widget.setLayout(ch_axis_row)
         ch_form.addRow("Source channel axis:", ch_axis_widget)
         src_v.addLayout(ch_form)
@@ -222,33 +335,65 @@ class ImportExternalPairsDialog(QDialog):
             parent=src_group,
         )
         ch_hint.setWordWrap(True)
-        ch_hint.setStyleSheet("color: #888888; font-size: 10px; font-style: italic;")
+        ch_hint.setStyleSheet(PANEL_HELP_STYLE)
         src_v.addWidget(ch_hint)
 
         root.addWidget(src_group)
 
         # ===== Detected pairs =====
-        pairs_group = QGroupBox("Detected pairs", parent=self)
+        pairs_group = make_dialog_group("Detected pairs", parent=body)
         pairs_v = QVBoxLayout(pairs_group)
-        pairs_v.setContentsMargins(8, 14, 8, 8)
+        pairs_v.setContentsMargins(8, 12, 8, 8)
         pairs_v.setSpacing(6)
 
+        # the scan's status line: an icon beside it when it warns
+        status_row = QHBoxLayout()
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.setSpacing(6)
+        self._status_icon = QLabel(parent=pairs_group)
+        self._status_icon.setFixedWidth(ICON_SIZE + 4)
+        self._status_icon.setStyleSheet(
+            "background: transparent; padding-top: 2px;")
+        self._status_icon.setAlignment(Qt.AlignmentFlag.AlignHCenter
+                                       | Qt.AlignmentFlag.AlignTop)
+        self._status_icon.setVisible(False)
+        status_row.addWidget(self._status_icon, 0, Qt.AlignmentFlag.AlignTop)
         self._preview_status = QLabel(
             "Pick a source folder to scan for pairs.", parent=pairs_group,
         )
-        self._preview_status.setStyleSheet("color: #aaccee; font-size: 11px;")
-        pairs_v.addWidget(self._preview_status)
+        self._preview_status.setWordWrap(True)
+        self._preview_status.setStyleSheet(PANEL_ROW_LABEL_STYLE)
+        status_row.addWidget(self._preview_status, 1)
+        pairs_v.addLayout(status_row)
+
+        # the channel-axis check of the first pair (hidden when it agrees)
+        axis_row = QHBoxLayout()
+        axis_row.setContentsMargins(0, 0, 0, 0)
+        axis_row.setSpacing(6)
+        self._axis_icon = QLabel(parent=pairs_group)
+        self._axis_icon.setFixedWidth(ICON_SIZE + 4)
+        self._axis_icon.setStyleSheet(
+            "background: transparent; padding-top: 2px;")
+        self._axis_icon.setAlignment(Qt.AlignmentFlag.AlignHCenter
+                                     | Qt.AlignmentFlag.AlignTop)
+        axis_row.addWidget(self._axis_icon, 0, Qt.AlignmentFlag.AlignTop)
+        self._axis_warning = QLabel("", parent=pairs_group)
+        self._axis_warning.setWordWrap(True)
+        axis_row.addWidget(self._axis_warning, 1)
+        self._axis_icon.setVisible(False)
+        self._axis_warning.setVisible(False)
+        pairs_v.addLayout(axis_row)
 
         # 2026-05-25 Group E: per-row checkboxes (parity with cherry-pick).
         select_row = QHBoxLayout()
+        select_row.setSpacing(6)
         self._select_all_btn = QPushButton("Select All", parent=pairs_group)
-        self._select_all_btn.setStyleSheet(self._cancel_style)
+        self._select_all_btn.setStyleSheet(SECONDARY_BTN_STYLE)
         self._select_none_btn = QPushButton("Select None", parent=pairs_group)
-        self._select_none_btn.setStyleSheet(self._cancel_style)
+        self._select_none_btn.setStyleSheet(SECONDARY_BTN_STYLE)
         self._selection_count_label = QLabel("0 selected", parent=pairs_group)
         self._selection_count_label.setStyleSheet(
-            "color: #aaccee; font-size: 11px; padding-left: 8px;"
-        )
+            PANEL_ROW_LABEL_STYLE + " padding-left: 8px;")
         select_row.addWidget(self._select_all_btn)
         select_row.addWidget(self._select_none_btn)
         select_row.addWidget(self._selection_count_label)
@@ -257,31 +402,20 @@ class ImportExternalPairsDialog(QDialog):
 
         self._pair_list = QListWidget(parent=pairs_group)
         self._pair_list.setSelectionMode(QListWidget.NoSelection)
-        self._pair_list.setMinimumHeight(300)
-        self._pair_list.setStyleSheet(
-            "QListWidget {"
-            "  background-color: rgba(255, 255, 255, 0.03);"
-            "  border: 1px solid rgba(255, 255, 255, 0.08);"
-            "  border-radius: 4px;"
-            "  padding: 2px;"
-            "}"
-            "QListWidget::item {"
-            "  border-bottom: 1px solid rgba(255, 255, 255, 0.04);"
-            "}"
-            "QListWidget::item:last { border-bottom: none; }"
-            "QListWidget::item:hover {"
-            "  background-color: rgba(255, 255, 255, 0.04);"
-            "}"
-        )
+        self._pair_list.setMinimumHeight(PAIR_LIST_MIN_HEIGHT)
+        self._pair_list.setStyleSheet(list_style(STEP2_ACCENT))
+        # the cards follow the list's width: a badge is never pushed out
+        self._pair_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._pair_list.setResizeMode(QListWidget.ResizeMode.Adjust)
         pairs_v.addWidget(self._pair_list)
         root.addWidget(pairs_group)
 
         # ===== Target =====
-        target_group = QGroupBox(
-            f"Target — '{self._active_run_id}'", parent=self,
+        target_group = make_dialog_group(
+            f"Target — '{self._active_run_id}'", parent=body,
         )
         target_form = QFormLayout(target_group)
-        target_form.setContentsMargins(8, 14, 8, 8)
+        target_form.setContentsMargins(8, 12, 8, 8)
         target_form.setSpacing(6)
 
         self._target_bucket_combo = QComboBox(parent=target_group)
@@ -325,8 +459,9 @@ class ImportExternalPairsDialog(QDialog):
 
         root.addStretch(1)
 
-        # ===== Buttons =====
+        # ===== Buttons (fixed, below the scrolling form) =====
         btn_row = QHBoxLayout()
+        btn_row.setSpacing(DIALOG_SPACING)
         btn_row.addStretch(1)
         self._cancel_btn = QPushButton("Cancel", parent=self)
         self._cancel_btn.setStyleSheet(self._cancel_style)
@@ -335,15 +470,87 @@ class ImportExternalPairsDialog(QDialog):
         self._import_btn.setDefault(True)
         btn_row.addWidget(self._cancel_btn)
         btn_row.addWidget(self._import_btn)
-        root.addLayout(btn_row)
 
-    def _section_label(self, text: str) -> QLabel:
-        lbl = QLabel(text, parent=self)
-        lbl.setStyleSheet(
-            "font-weight: bold; font-size: 12px; color: #d4a843; "
-            "padding-top: 4px;"
-        )
-        return lbl
+        outer.addWidget(self._body_scroll, 1)
+        outer.addLayout(btn_row)
+        # a style's min-width must never squeeze a word
+        for btn in (self._browse_btn, self._auto_btn, self._select_all_btn,
+                    self._select_none_btn, self._cancel_btn,
+                    self._import_btn):
+            btn.ensurePolished()
+            btn.setMinimumWidth(btn.sizeHint().width())
+        self._hold_form_width()
+
+    # ------------------------------------------------------------------
+    # The window's size
+    # ------------------------------------------------------------------
+
+    def showEvent(self, event):
+        """At the first show (every style has reached the form): hold the
+        form's width, size the window for the screen its PARENT is on (a
+        short second monitor sizes it, not the primary screen) and keep it
+        on that screen."""
+        super().showEvent(event)
+        if not getattr(self, "_fitted_on_show", True):
+            self._fitted_on_show = True
+            self._hold_form_width()
+            self._fit_to_screen()
+            self._widen_to_form()
+            keep_on_screen(self)
+
+    def _hold_form_width(self) -> None:
+        """The form never scrolls sideways: hold the scroll area at the
+        form's own minimum width plus its vertical bar."""
+        self._body.ensurePolished()
+        self._body_scroll.setMinimumWidth(
+            self._body.minimumSizeHint().width()
+            + self._body_scroll.verticalScrollBar().sizeHint().width()
+            + 2 * self._body_scroll.frameWidth())
+
+    def _widen_to_form(self) -> None:
+        """If the form's minimum is wider than the scroll area's viewport (a
+        styled scroll bar can be wider than its size hint), widen the window
+        by the difference: the form never scrolls sideways, so nothing may
+        be cut."""
+        try:
+            self.layout().activate()
+            short = (self._body.minimumSizeHint().width()
+                     - self._body_scroll.viewport().width())
+            if short > 0:
+                self._body_scroll.setMinimumWidth(
+                    self._body_scroll.minimumWidth() + short)
+                self.resize(self.width() + short, self.height())
+        except Exception:
+            pass
+
+    def _fit_to_screen(self) -> None:
+        """Open as tall as the whole form needs, but never taller than the
+        free height of the screen the window opens on (less its frame); the
+        form scrolls for the rest."""
+        fit_scroll_dialog(self, self._body_scroll, self._body,
+                          min_height=MIN_HEIGHT)
+
+    # ------------------------------------------------------------------
+    # The status lines
+    # ------------------------------------------------------------------
+
+    def _set_status(self, text: str, kind: str = "info") -> None:
+        """The scan's status line: *kind* "info" (plain), "warn" (amber,
+        a warning icon beside it) or "error" (red, an error icon)."""
+        self._preview_status.setText(text)
+        _set_icon_line(self._status_icon, self._preview_status, kind,
+                       PANEL_ROW_LABEL_STYLE)
+
+    def _set_axis_warning(self, kind: str, text: str) -> None:
+        """The channel-axis check of the first pair: hidden when *text* is
+        empty, else the words with an icon beside them."""
+        shown = bool(text)
+        self._axis_warning.setText(text)
+        self._axis_warning.setVisible(shown)
+        self._axis_icon.setVisible(shown)
+        if shown:
+            _set_icon_line(self._axis_icon, self._axis_warning, kind,
+                           PANEL_HELP_STYLE)
 
     # ------------------------------------------------------------------
     # Signals
@@ -357,7 +564,7 @@ class ImportExternalPairsDialog(QDialog):
         # Audit-fix 2026-05-24 (A): channel-axis radio change should
         # re-render thumbnails so the preview matches what'll be copied.
         self._channel_axis_group.buttonClicked.connect(
-            lambda *_: self._rescan_pairs() if self._current_folder else None
+            self._on_channel_axis_clicked
         )
         self._target_bucket_combo.currentTextChanged.connect(
             self._on_target_bucket_changed
@@ -369,6 +576,12 @@ class ImportExternalPairsDialog(QDialog):
         # populate loop, not a single itemChanged on the table.
         self._select_all_btn.clicked.connect(self._on_select_all)
         self._select_none_btn.clicked.connect(self._on_select_none)
+
+    def _on_channel_axis_clicked(self, *_args):
+        """A channel-axis choice re-reads the pairs (the thumbnails and
+        the axis check follow the choice); nothing to do with no folder."""
+        if self._current_folder:
+            self._rescan_pairs()
 
     def _iter_card_checkboxes(self):
         """Yield (item, checkbox) for every card in _pair_list."""
@@ -414,15 +627,12 @@ class ImportExternalPairsDialog(QDialog):
         if not folder:
             return
         self._current_folder = folder
-        self._folder_label.setText(folder)
-        self._folder_label.setToolTip(folder)
+        self._folder_label.set_full_text(folder)
         self._rescan_pairs()
 
     def _on_auto_clicked(self):
         if not self._current_folder:
-            self._preview_status.setText(
-                "Pick a source folder first, then click Auto."
-            )
+            self._set_status("Pick a source folder first, then click Auto.")
             return
         try:
             img_suf, mask_suf = _ext.suggest_pair_convention(self._current_folder)
@@ -430,7 +640,7 @@ class ImportExternalPairsDialog(QDialog):
             self._mask_suffix_edit.setText(mask_suf)
             # _on_suffix_changed will fire from setText and trigger rescan
         except Exception as e:
-            self._preview_status.setText(f"Auto-detect failed: {e}")
+            self._set_status(f"Auto-detect failed: {e}", "error")
 
     def _on_suffix_changed(self, _text: str):
         # 2026-05-25 Group G: route through the 300ms debounce timer so
@@ -484,17 +694,15 @@ class ImportExternalPairsDialog(QDialog):
         img_suf = self._img_suffix_edit.text().strip()
         mask_suf = self._mask_suffix_edit.text().strip()
         if not img_suf or not mask_suf:
-            self._preview_status.setText(
-                "Enter both image + mask suffixes."
-            )
+            self._set_status("Enter both image + mask suffixes.", "warn")
+            self._set_axis_warning("plain", "")
             self._pair_list.clear()
             self._current_pairs = []
             self._update_import_state()
             return
         if img_suf == mask_suf:
-            self._preview_status.setText(
-                "⚠ Image + mask suffixes must differ."
-            )
+            self._set_status(SUFFIXES_MUST_DIFFER, "warn")
+            self._set_axis_warning("plain", "")
             self._pair_list.clear()
             self._current_pairs = []
             self._update_import_state()
@@ -505,7 +713,8 @@ class ImportExternalPairsDialog(QDialog):
                 self._current_folder, img_suf, mask_suf,
             )
         except Exception as e:
-            self._preview_status.setText(f"Scan failed: {e}")
+            self._set_status(f"Scan failed: {e}", "error")
+            self._set_axis_warning("plain", "")
             self._pair_list.clear()
             self._current_pairs = []
             self._update_import_state()
@@ -519,24 +728,16 @@ class ImportExternalPairsDialog(QDialog):
             status_bits.append(f"{len(orphan_imgs)} orphan image(s)")
         if orphan_masks:
             status_bits.append(f"{len(orphan_masks)} orphan mask(s)")
-        self._preview_status.setText("   ·   ".join(status_bits))
+        self._set_status("   ·   ".join(status_bits))
 
         # Audit-fix 2026-05-24 (G): heuristic warning if the detected shape
         # of the first pair doesn't match the chosen channel-axis radio.
         # Prevents silent training-data corruption from a wrong axis pick.
+        # Shown on its own line under the status, with an icon beside it.
         if pairs:
-            axis_warning = self._check_axis_consistency(pairs[0]["img_path"])
-            if axis_warning:
-                self._preview_status.setText(
-                    self._preview_status.text() + "\n" + axis_warning
-                )
-                self._preview_status.setStyleSheet(
-                    "color: #d4a843; font-size: 11px; font-weight: bold;"
-                )
-            else:
-                self._preview_status.setStyleSheet(
-                    "color: #aaccee; font-size: 11px;"
-                )
+            self._set_axis_warning(*self._axis_check(pairs[0]["img_path"]))
+        else:
+            self._set_axis_warning("plain", "")
 
         # Populate list — 2026-05-25 Group G: NO row cap (was [:50] —
         # which silently dropped pairs 51+ from import despite showing
@@ -588,7 +789,8 @@ class ImportExternalPairsDialog(QDialog):
                 # external badge — they're not yet tagged with a workflow
                 # status (that happens post-import).  Soft-purple tint
                 # matches PAIR_STATUS_BADGE_COLORS["external"].
-                badge_color = PAIR_STATUS_BADGE_COLORS["external"]
+                badge_color = PAIR_STATUS_BADGE_COLORS.get(
+                    "external", PANEL_HELP_COLOR)
                 meta = f"{dims_str}"
 
                 card, checkbox = make_pair_card(
@@ -608,12 +810,12 @@ class ImportExternalPairsDialog(QDialog):
                 )
 
                 item = QListWidgetItem(self._pair_list)
-                item.setSizeHint(card.sizeHint())
                 # Stash the row index so _on_import_clicked can map
                 # back to self._current_pairs[i] without iterating cards.
                 item.setData(Qt.UserRole, row)
                 self._pair_list.addItem(item)
                 self._pair_list.setItemWidget(item, card)
+                _size_card_row(item, card)
 
                 # Progress feedback: only for large folders, every 25 rows
                 if n_pairs > _progress_threshold and (row + 1) % 25 == 0:
@@ -637,14 +839,21 @@ class ImportExternalPairsDialog(QDialog):
 
         Returns:
             Empty string if shape is consistent with selected axis.
-            Warning string otherwise (rendered amber in the preview).
+            Warning string otherwise (shown with an icon in the preview).
         """
+        return self._axis_check(img_path)[1]
+
+    def _axis_check(self, img_path: str):
+        """``(kind, sentence)`` for the first pair's shape against the
+        channel-axis choice: ``("plain", "")`` when they agree, ``("hint",
+        ...)`` for a 2D source (harmless either way), ``("warn", ...)`` for
+        a likely wrong pick."""
         try:
             import tifffile
             with tifffile.TiffFile(img_path) as tif:
                 shape = tif.pages[0].shape
         except Exception:
-            return ""
+            return "plain", ""
         if self._channel_axis_first.isChecked():
             chosen = "first"
         elif self._channel_axis_last.isChecked():
@@ -658,44 +867,27 @@ class ImportExternalPairsDialog(QDialog):
             # Mildly nudge user toward 2D radio if they picked first/last,
             # but don't block — 2D pass-through is harmless either way.
             if chosen == "first" or chosen == "last":
-                return (
-                    f"ℹ  Source is 2D ({tuple(shape)}) — consider picking "
-                    f"'2D / grayscale' for clarity (but 'Channels {chosen}' "
-                    f"will also work since there are no channels to "
-                    f"transpose)."
-                )
-            return ""
+                return "hint", AXIS_2D_HINT.format(shape=tuple(shape),
+                                                   chosen=chosen)
+            return "plain", ""
         if len(shape) == 3:
             if chosen == "none":
-                return (
-                    f"⚠  Source has 3 dims ({tuple(shape)}) but you picked "
-                    f"'2D / grayscale'.  Pick 'Channels first' or "
-                    f"'Channels last' depending on layout."
-                )
+                return "warn", AXIS_3D_PICKED_2D.format(shape=tuple(shape))
             # Smallest dim heuristic — channels usually 1-5, spatial much larger
             smallest = min(shape)
             smallest_idx = shape.index(smallest)
             # If chosen='first' but smallest is at index -1, likely mis-picked
             if chosen == "first" and smallest_idx == len(shape) - 1 and smallest <= 10:
-                return (
-                    f"⚠  Detected shape {tuple(shape)} — channels look "
-                    f"like the LAST axis (size {smallest}), but you picked "
-                    f"'Channels first'.  Check the radio above."
-                )
+                return "warn", AXIS_LOOKS_LAST.format(shape=tuple(shape),
+                                                      size=smallest)
             if chosen == "last" and smallest_idx == 0 and smallest <= 10:
-                return (
-                    f"⚠  Detected shape {tuple(shape)} — channels look "
-                    f"like the FIRST axis (size {smallest}), but you picked "
-                    f"'Channels last'.  Check the radio above."
-                )
-            return ""
+                return "warn", AXIS_LOOKS_FIRST.format(shape=tuple(shape),
+                                                       size=smallest)
+            return "plain", ""
         if len(shape) > 3:
-            return (
-                f"⚠  Source has {len(shape)} dimensions ({tuple(shape)}).  "
-                f"EpiCycle's 2D Cellpose pipeline expects 2D (H, W) or 3D "
-                f"(C, H, W) input.  Volumetric data may not import correctly."
-            )
-        return ""
+            return "warn", AXIS_TOO_MANY.format(n=len(shape),
+                                                shape=tuple(shape))
+        return "plain", ""
 
     def _read_dims(self, tiff_path: str) -> str:
         """Read tiff shape via header only (fast — no full image load).
@@ -797,10 +989,6 @@ class ImportExternalPairsDialog(QDialog):
         bucket, Cellpose trains on mis-oriented data with no recovery.
         This dialog forces the user to acknowledge the assumption.
         """
-        from napari_epicycle.ui_shell.theme import (
-            _DIALOG_STYLE, _DIALOG_BTN_CANCEL, _DIALOG_BTN_CONFIRM,
-        )
-
         if str(target_bucket).lower() == "lateral":
             assumed_view = "XY"
             warn_kind = "lateral (XY) slices"
@@ -817,90 +1005,41 @@ class ImportExternalPairsDialog(QDialog):
             wrong_kind = "XY"
             view_explanation = "axial (XZ/YZ pooled)"
 
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Confirm Orientation")
-        dlg.setStyleSheet(_DIALOG_STYLE)
-        dlg.setMinimumWidth(480)
-
-        layout = QVBoxLayout(dlg)
-        layout.setContentsMargins(20, 16, 20, 16)
-        layout.setSpacing(10)
-
-        title = QLabel(
-            f"Confirm orientation: importing as {warn_kind}",
-            parent=dlg,
-        )
-        title.setStyleSheet(
-            "font-weight: bold; font-size: 14px; color: #d4a843;"
-        )
-        title.setWordWrap(True)
-        layout.addWidget(title)
-
-        msg = QLabel(
-            f"You're importing {n_pairs} pair(s) into the "
-            f"'{target_bucket}' bucket.  EpiCycle will tag them as "
-            f"<b>{view_explanation}</b> slices (per the locked view "
-            f"routing: lateral=XY, axial=XZ/YZ pooled).",
-            parent=dlg,
-        )
-        msg.setWordWrap(True)
-        msg.setTextFormat(Qt.RichText)
-        msg.setStyleSheet("color: #dddddd; font-size: 11px; padding: 4px 0;")
-        layout.addWidget(msg)
-
-        warn = QLabel(
-            f"⚠  If these pairs are actually <b>{wrong_kind}</b> slices, "
-            f"Cellpose will train on mis-oriented data with no warning "
-            f"and the resulting model will be broken.  There is no "
-            f"automatic recovery — you'd have to discard the round and "
-            f"retrain from scratch.",
-            parent=dlg,
-        )
-        warn.setWordWrap(True)
-        warn.setTextFormat(Qt.RichText)
-        warn.setStyleSheet(
-            "color: #e57373; font-size: 11px; padding: 4px 0;"
-        )
-        layout.addWidget(warn)
-
-        info = QLabel(
-            f"Click Confirm only if you're certain these are "
-            f"{assumed_view} slices.",
-            parent=dlg,
-        )
-        info.setWordWrap(True)
-        info.setStyleSheet(
-            "color: #888888; font-size: 10px; font-style: italic; "
-            "padding-top: 6px;"
-        )
-        layout.addWidget(info)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
-        cancel_btn = QPushButton("Cancel", parent=dlg)
-        cancel_btn.setStyleSheet(_DIALOG_BTN_CANCEL)
+        dlg, lay = message_box(self, ORIENT_WINDOW_TITLE,
+                               ORIENT_TITLE.format(kind=warn_kind),
+                               icon=WARN_ICON, min_width=480)
+        add_box_line(dlg, lay, ORIENT_BODY.format(
+            n=n_pairs, bucket=target_bucket, view=view_explanation),
+            rich=True)
+        add_box_line(dlg, lay, ORIENT_WARN.format(wrong=wrong_kind),
+                     style=(f"color: {PANEL_ERROR_TEXT_COLOR}; "
+                            "font-size: 11px; background: transparent;"),
+                     icon=ERROR_ICON, icon_color=PANEL_ERROR_TEXT_COLOR,
+                     rich=True)
+        add_box_line(dlg, lay, ORIENT_INFO.format(view=assumed_view),
+                     style=PANEL_HELP_STYLE)
         # 2026-05-25 audit-2 H2 fix: Cancel is the safe default so
         # pressing Enter on a half-read dialog does NOT trigger the
-        # destructive import action.  Previously confirm_btn was
-        # setDefault(True), which silently turned Enter into "yes, run
-        # Cellpose on the mis-oriented slices".
-        cancel_btn.setDefault(True)
-        cancel_btn.setAutoDefault(True)
-        cancel_btn.clicked.connect(dlg.reject)
-        btn_row.addWidget(cancel_btn)
-        confirm_btn = QPushButton(
-            f"Confirm — these are {view_explanation} slices", parent=dlg,
-        )
-        confirm_btn.setStyleSheet(_DIALOG_BTN_CONFIRM)
-        confirm_btn.setAutoDefault(False)
-        confirm_btn.clicked.connect(dlg.accept)
-        btn_row.addWidget(confirm_btn)
-        layout.addLayout(btn_row)
-
-        return dlg.exec_() == QDialog.Accepted
+        # import of mis-oriented slices.
+        add_box_buttons(dlg, lay, [
+            ("Cancel", _DIALOG_BTN_CANCEL, False),
+            (ORIENT_CONFIRM.format(view=view_explanation),
+             _DIALOG_BTN_CONFIRM, True),
+        ], default=0)
+        return run_box(dlg)
 
     def get_result(self) -> Optional[dict]:
         return self._result
+
+
+def _size_card_row(item, card) -> None:
+    """Give a pair card's row the card's size, measured in its final
+    fonts: the row asks only for the card's minimum width (the list gives
+    it the viewport's width, so the badge stays inside the list), and is
+    as tall as the card plus the list style's row padding."""
+    card.ensurePolished()
+    item.setSizeHint(QSize(card.minimumSizeHint().width() + 2 * ROW_PAD[1],
+                           card.sizeHint().height() + 2 * ROW_PAD[0]))
 
 
 __all__ = ["ImportExternalPairsDialog"]

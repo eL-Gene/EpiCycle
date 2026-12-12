@@ -49,6 +49,7 @@ from napari_epicycle.annotator._isolation_bracket import (
     biggest_first,
     restore_target,
 )
+import functools
 import itertools as _itertools
 import time as _time
 from collections import deque
@@ -71,6 +72,29 @@ def _defer_to_event_loop(fn):
 
     QTimer.singleShot(0, fn)
 
+
+
+def _nav_is_open(nav) -> bool:
+    """True when the Label Navigator exists AND is on screen.
+
+    napari's X on the navigator's dock hides the widget without closing
+    it, so a reference that is alive is not enough: a hidden navigator
+    counts as not open, and a right-click opens it again.  A navigator
+    without ``isVisible`` (a test fake) counts as open.
+    """
+    if nav is None or getattr(nav, "_destroyed", False):
+        return False
+    try:
+        from qtpy import sip as _sip
+
+        if _sip.isdeleted(nav):
+            return False
+    except Exception:  # noqa: BLE001 -- not a sip object
+        pass
+    try:
+        return bool(getattr(nav, "isVisible", lambda: True)())
+    except RuntimeError:
+        return False
 
 
 def _nav_has_row(nav, label_id) -> bool:
@@ -798,7 +822,7 @@ def _add_outline_filter(on: bool) -> None:
 REFINE_CONTOUR_PUSH_BELOW_GATE = (
     "Nothing moved. 'Push outward' is {push:g} and the Edge gate is "
     "{gate:.2f} \u2014 below \u00b1{gate:.2f} the push does nothing "
-    "anywhere. Lower the gate on the Advanced card, or push harder."
+    "anywhere. Lower Edge gate under Advanced, or push harder."
 )
 REFINE_CONTOUR_AT_LIMIT = (
     "Nothing moved: every move the outline tried went further than "
@@ -814,6 +838,10 @@ REFINE_NOTHING_TO_SHOW = "Nothing to show - the object is unchanged."
 
 #: The gate's channel refusal, in S1 and in Preview's tooltip.
 REFINE_PICK_CHANNEL = "Pick a channel first."
+
+#: Clear Edits refused while a Reshape result waits for Accept or Discard
+#: (the Refinement guide's Messages table quotes it)
+CLEAR_EDITS_RESHAPE_OPEN = "Use Discard to leave the Reshape result."
 
 #: ...and its no-object refusal (B3 audit LOW): Preview is
 #: greyed until an object is selected, the reason in S1 and the tooltip.
@@ -2553,7 +2581,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         # 2026-06-01: top-section `?` help button (mirrors 2D HITL pattern).
         # Covers panel-level basics: hotkeys, patch switching, scroll step,
         # tools section overview.  Per-section deep-dive lives on the
-        # "Refinement" header below; Label Navigator + Advanced Features
+        # "Fill between slices" header below; Label Navigator + Advanced Features
         # docks have their own help in their own widgets (follow-up).
         patch_row.addWidget(_help_button(
             self,
@@ -2629,7 +2657,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         self._slice_step_sb.setMaximumWidth(55)
         self._slice_step_sb.setStyleSheet(INPUT_STYLE)
         self._slice_step_sb.setToolTip(
-            "Arrow key scroll step (slices per key press) for all subviewers"
+            "Arrow key scroll step (slices per key press) for the three side views"
         )
         step_row.addWidget(self._slice_step_sb)
         step_row.addStretch(1)
@@ -2645,14 +2673,14 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         _divider1.setMaximumHeight(8)
         layout.addWidget(_divider1)
 
-        # --- Interpolation / Refinement section ---
+        # --- Interpolation section ("Fill between slices") ---
         # 2026-06-01: header wrapped in QHBoxLayout so the `?` help
         # button sits inline-right with the section title.  Mirrors the
         # main panel `?` pattern.
         _interp_header_row = QHBoxLayout()
         _interp_header_row.setContentsMargins(0, 0, 0, 0)
         _interp_header_row.setSpacing(4)
-        _interp_header = QLabel("Refinement")
+        _interp_header = QLabel("Fill between slices")
         _interp_header.setStyleSheet(SECTION_HEADER_STYLE)
         _interp_header_row.addWidget(_interp_header)
         _interp_header_row.addStretch(1)
@@ -2661,15 +2689,15 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
             guide_path=str(
                 _ANNOTATOR_GUIDES_DIR / "annotator_3d_refinement.md"
             ),
-            title="Refinement (SDF Interpolation) — 3D Annotator",
-            tooltip="Help: Refinement",
+            title="Fill between slices — 3D Annotator",
+            tooltip="Help: Fill between slices",
         ))
         layout.addLayout(_interp_header_row)
 
         interp_desc = QLabel(
-            "Draw on 2+ slices with the same label, then Preview to fill "
-            "gaps via SDF interpolation. Accept to keep, Reject to undo, "
-            "or Refine Further to fine-tune with the Refine tab."
+            "Draw one label on two or more slices of one 2D view. Preview "
+            "fills the slices between. Accept keeps the fill; Reject takes "
+            "it back."
         )
         interp_desc.setStyleSheet(DIM_LABEL_STYLE)
         interp_desc.setWordWrap(True)
@@ -2684,19 +2712,20 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         # styling for consistency across the refinement workflow.
         self._interpolate_btn = QPushButton("Preview")
         self._interpolate_btn.setToolTip(
-            "Fill intermediate slices using SDF contour interpolation"
+            "Fill the slices between the ones you drew, for the selected "
+            "label."
         )
         self._interpolate_btn.setStyleSheet(PRIMARY_BTN_STYLE_TEAL)
         layout.addWidget(self._interpolate_btn)
 
         self._accept_interp_btn = QPushButton("Accept")
         self._accept_interp_btn.setToolTip(
-            "Keep the interpolated result and advance to the next label"
+            "Keep the fill. The brush then moves to an unused label number."
         )
         self._accept_interp_btn.setStyleSheet(PRIMARY_BTN_STYLE_GREEN)
         self._reject_interp_btn = QPushButton("Reject")
         self._reject_interp_btn.setToolTip(
-            "Undo interpolation and restore the original volume"
+            "Take back the fill. The slices you drew stay."
         )
         self._reject_interp_btn.setStyleSheet(DESTRUCTIVE_BTN_STYLE)
         self._accept_interp_btn.setEnabled(False)
@@ -2709,7 +2738,8 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
 
         self._interp_refine_btn = QPushButton("Refine Further...")
         self._interp_refine_btn.setToolTip(
-            "Accept interpolation and refine this label immediately"
+            "Touch up the fill on the Refine tab. Its Accept keeps both; "
+            "Discard takes both back."
         )
         self._interp_refine_btn.setStyleSheet(PRIMARY_BTN_STYLE_CYAN)
         self._interp_refine_btn.setEnabled(False)
@@ -2722,8 +2752,8 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
 
         self._clear_edits_btn = QPushButton("Clear Edits")
         self._clear_edits_btn.setToolTip(
-            "Undo all drawn corrections and restore the label to its "
-            "original shape before you started drawing"
+            "Take back every stroke on this label since you selected it. "
+            "Its earlier shape comes back."
         )
         self._clear_edits_btn.setStyleSheet(SECONDARY_BTN_STYLE)
         _enable_if_alive(getattr(self, "_clear_edits_btn", None), False)
@@ -5744,8 +5774,9 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
 
         Lifecycle:
           - ``self._is_closing`` False
-          - ``self._navigator_widget`` present
-          - User-facing toggle on the navigator is checked
+          - User-facing toggle on the navigator is checked (a navigator
+            never opened, or hidden by its dock's X, does not block: the
+            click opens it, and a new one's toggle starts ticked)
 
         Refinement-op (centralized via RefinementOpState):
           - ``self._refine_state.any_op_active`` False
@@ -5772,9 +5803,9 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         if getattr(self, "_is_closing", False):
             return False
         nav = getattr(self, "_navigator_widget", None)
-        if nav is None:
-            return False
-        if not getattr(nav, "is_right_click_select_enabled", lambda: True)():
+        if _nav_is_open(nav) and not getattr(
+            nav, "is_right_click_select_enabled", lambda: True
+        )():
             return False
         refine_state = getattr(self, "_refine_state", None)
         if refine_state is not None:
@@ -5922,10 +5953,9 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
                 if getattr(self, "_is_closing", False):
                     reasons.append("annotator closing")
                 nav_w = getattr(self, "_navigator_widget", None)
-                if nav_w is None:
-                    reasons.append("no navigator widget")
-                elif not getattr(nav_w, "is_right_click_select_enabled",
-                                  lambda: True)():
+                if _nav_is_open(nav_w) and not getattr(
+                        nav_w, "is_right_click_select_enabled",
+                        lambda: True)():
                     reasons.append("toggle off")
                 rs = getattr(self, "_refine_state", None)
                 if rs is not None and (self.staged_kinds() or rs.any_op_active):
@@ -6008,9 +6038,15 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
                 )
                 return
             nav = getattr(self, "_navigator_widget", None)
-            if nav is None:
-                print("[RC-WHY]   -> NO NAVIGATOR (late check)", flush=True)
-                return
+            # A navigator never opened, or hidden by its dock's X, is opened
+            # by the deferred select below (out of the mouse dispatch), then
+            # the select runs -- never into a table nobody can see.
+            _open_nav_first = not _nav_is_open(nav)
+            if _open_nav_first:
+                print(
+                    "[RC-WHY]   -> navigator not open: it opens first",
+                    flush=True,
+                )
             # Check if the label is in the navigator's filter view.
             # If not, select_label silently no-ops and the user thinks
             # "right-click did nothing".  Predict it here.
@@ -6108,7 +6144,58 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
                     _click_point = (int(idx[2]), int(idx[1]), int(idx[0]))
 
             def _fire_select(label_id=label_id, token=_token, layer=layer,
-                             click_point=_click_point):
+                             click_point=_click_point,
+                             open_nav_first=_open_nav_first):
+                if open_nav_first:
+                    # Open the never-opened navigator now, then select one
+                    # turn later so its first table rebuild (also queued
+                    # for the next turn) lands before the row is looked up.
+                    if token != getattr(self, "_rclick_select_token", token):
+                        return
+                    if getattr(self, "_is_closing", False):
+                        return
+                    try:
+                        from qtpy import sip as _sip
+
+                        if _sip.isdeleted(self):
+                            return
+                    except Exception:  # noqa: BLE001 -- not a sip object
+                        pass
+                    # the click-time gate again: an op may have started
+                    if not self._right_click_navigate_allowed(layer):
+                        _crumb(
+                            f"select_label skipped-gate label={label_id} "
+                            f"token={token} (before the navigator opened)"
+                        )
+                        return
+                    if not _nav_is_open(
+                            getattr(self, "_navigator_widget", None)):
+                        opener = getattr(self, "_open_label_navigator", None)
+                        if opener is None:
+                            return
+                        try:
+                            opener()
+                        except Exception as _exc:
+                            print(
+                                f"[RC-WHY]   navigator open raised: {_exc!r}",
+                                flush=True,
+                            )
+                            return
+                        if not _nav_is_open(
+                                getattr(self, "_navigator_widget", None)):
+                            _crumb(
+                                f"select_label skipped-not-open "
+                                f"label={label_id} token={token}"
+                            )
+                            return
+                        _crumb(
+                            f"select_label navigator-opened label={label_id} "
+                            f"token={token}"
+                        )
+                    _defer_to_event_loop(
+                        functools.partial(_fire_select, open_nav_first=False)
+                    )
+                    return
                 if not self._rclick_select_alive(token, label_id):
                     return
                 nav_now = getattr(self, "_navigator_widget", None)
@@ -8415,7 +8502,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         watershed — that only happens on an explicit Preview click (keeps box
         tuning snappy; the live watershed was the lag the user hit).
 
-        Any change that is not Whole patch itself (a Numbers… slider, S /
+        Any change that is not Whole patch itself (a Size & position… slider, S /
         M / L) makes a whole-patch box an ordinary box again; on Cells that
         box is shrunk to the Cells limit and S1 says so (``clamped``: the
         caller -- S / M / L -- already shrank it)."""
@@ -8423,7 +8510,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
             return
         if self._add_refuse_busy("box change"):
             b = self._add_box
-            if b is not None:     # put the Numbers... sliders back
+            if b is not None:     # put the Size & position... sliders back
                 self._push_add_ui(box_center=(b.cz, b.cy, b.cx),
                                   box_size=(b.sz, b.sy, b.sx))
             return
@@ -8444,7 +8531,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
                     n, AP.ADD_LEAVE_WHOLE_CONFIRM_ONE,
                     AP.ADD_LEAVE_WHOLE_CONFIRM)):
                 b = self._add_box
-                if b is not None:     # put the Numbers... sliders back
+                if b is not None:     # put the Size & position... sliders back
                     self._push_add_ui(box_center=(b.cz, b.cy, b.cx),
                                       box_size=(b.sz, b.sy, b.sx))
                 return
@@ -8492,7 +8579,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         self._schedule_add_histogram()  # debounced; intensity only, no watershed
         if left_cells_whole and clamped:
             b = self._add_box
-            # the Numbers... sliders show the box it became
+            # the Size & position... sliders show the box it became
             self._push_add_ui(box_center=(b.cz, b.cy, b.cx),
                               box_size=(b.sz, b.sy, b.sx))
         if gone or (left_cells_whole and clamped):
@@ -10003,7 +10090,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         and left S1 on "Reading that run's objects…" for good.  Anywhere
         runs on boxes only in this version: on a whole patch the box stays
         the whole patch, Preview is grey and S1 says so (only S, M, L or a
-        Numbers... slider make it a box again)."""
+        Size & position... slider make it a box again)."""
         from packages.epicycle_annotator import add_preview as AP
 
         if self._add_refuse_busy("look-for change"):
@@ -11023,7 +11110,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         # the last Preview's marks on the markers go (the markers are kept)
         self._add_drop_marks()
         # a whole patch stays whole across a preset switch (only S, M, L or
-        # a Numbers... slider make it a box again); a preset that cannot
+        # a Size & position... slider make it a box again); a preset that cannot
         # fill it here greys Preview and S1 says why
         if getattr(self, "_add_running", False):
             self._add_run_guide_reset()
@@ -11098,7 +11185,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         self._add_save_setting("dark_outside", bool(checked))
 
     def _on_add_numbers(self):
-        """Numbers... opens the six sliders; refused while busy."""
+        """Size & position... opens the six sliders; refused while busy."""
         if self._add_refuse_busy("numbers"):
             return False
         return True
@@ -11159,7 +11246,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
     def _add_resume_review(self) -> None:
         """Close box in a box opened by "+ Add another": this box's own
         work goes (its markers, side callbacks, walls, outline layer and
-        Numbers…; nothing was added in it) and the session's review comes
+        Size & position…; nothing was added in it) and the session's review comes
         back -- Undo all still takes back every Accept.  A Clear made in
         this box stays (the main Undo takes it back, once the box is
         closed).  Mirrors the teardown of an Accept into REVIEW."""
@@ -11532,7 +11619,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
         return True, ""
 
     def _close_add_numbers(self) -> None:
-        """Numbers... is closed at every Add exit."""
+        """Size & position... is closed at every Add exit."""
         adv = self._get_advanced_features_widget()
         if adv is not None and hasattr(adv, "close_add_numbers"):
             try:
@@ -19439,9 +19526,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
             )
             return
         if self._split_running:
-            self._interp_status_label.setText(
-                "Use Discard to exit split mode."
-            )
+            self._interp_status_label.setText(CLEAR_EDITS_RESHAPE_OPEN)
             return
         if self._smooth_running:
             self._interp_status_label.setText(
@@ -20476,8 +20561,8 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
 
             if not has_slices:
                 self._interp_status_label.setText(
-                    f"Label {selected_label}: need \u2265 2 annotated slices "
-                    f"in one orientation."
+                    f"Label {selected_label}: draw it on two slices of one "
+                    f"2D view first."
                 )
                 return
 
@@ -20500,7 +20585,8 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
             )
 
             self._interp_status_label.setText(
-                f"Label {selected_label}: {total} slice(s) interpolated."
+                f"Label {selected_label}: {total} slices filled. Accept, "
+                f"Reject or Refine Further."
             )
 
             # Enable Accept/Reject/Refine Further.
@@ -21240,9 +21326,9 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
             detect_enabled=True,
             detect_visible=False,
             status_text=(
-                f"Painting marker 1 (label {next_label}). "
-                "Paint inside the object in the 2D side views, then Add "
-                "marker.  Or press {} to place them for you.".format(
+                "Painting marker 1. Paint a small blob inside the first "
+                "part, in a side view, then press Add marker. Or press {} "
+                "to place them for you.".format(
                     self._marker_finder_name())
             ),
         )
@@ -28965,7 +29051,7 @@ class Curation3DAnnotator(NativeMultiviewAnnotator):
                 status_text=f"Object {label_id} - put back as it was.",
             )
             self._interp_status_label.setText(
-                "Refine rejected. Volume restored to pre-interpolation state."
+                "Fill and refine taken back. The slices you drew stay."
             )
             _enable_if_alive(getattr(self, "_clear_edits_btn", None), self._draw_snapshot is not None)
             self._restore_ready_to_draw_state()

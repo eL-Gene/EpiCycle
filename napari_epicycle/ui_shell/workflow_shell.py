@@ -836,31 +836,74 @@ class _StatusCard(QWidget):
         self._labels["status"].setText(status_line)
 
 
+#: the dock's title, and its entry in napari's Window menu
+HISTORY_DOCK_TITLE = "EpiCycle Session History"
+#: the caption over the list (drawn in capitals)
+HISTORY_CAPTION = "What you did this session, newest first"
+HISTORY_CAPTION_TIP = (
+    "Each line is a step you opened or a button you pressed, with the "
+    "time.  It starts hidden: open or hide it from napari's Window menu."
+)
+HISTORY_CLEAR_TIP = "Empty this list.  Nothing in your workspace changes."
+
+
 class _HistoryDrawer(QWidget):
+    """The session history list: one line per step opened or button
+    pressed, newest first.  Hidden by default (see
+    ``EpiCycleWorkflowShell._ensure_aux_docks_attached``); its look follows
+    the active step's accent (``set_accent``)."""
+
     def __init__(self) -> None:
         super().__init__()
+        from .theme import AMBER
+
+        self._accent = AMBER
         self._build_ui()
 
     def _build_ui(self) -> None:
+        from .theme import SECONDARY_BTN_STYLE, list_style, panel_card_header
+
         root = QVBoxLayout(self)
+        root.setContentsMargins(6, 4, 6, 4)
+        root.setSpacing(4)
         toolbar = QHBoxLayout()
 
-        title = QLabel("Run + Artifact History")
-        title.setStyleSheet("font-weight: bold;")
+        title = panel_card_header(HISTORY_CAPTION, parent=self)
+        title.setToolTip(HISTORY_CAPTION_TIP)
+        self.caption_label = title
         self.clear_button = QPushButton("Clear")
+        self.clear_button.setStyleSheet(SECONDARY_BTN_STYLE)
+        self.clear_button.setToolTip(HISTORY_CLEAR_TIP)
 
         toolbar.addWidget(title)
         toolbar.addStretch(1)
         toolbar.addWidget(self.clear_button)
 
         self.history_list = QListWidget()
+        # no maximum: the list takes the room the dock gives it (the dock
+        # itself is capped), so its last row is not cut short
         self.history_list.setMinimumHeight(70)
-        self.history_list.setMaximumHeight(110)
+        self.history_list.setStyleSheet(list_style(self._accent))
 
         root.addLayout(toolbar)
         root.addWidget(self.history_list)
 
         self.clear_button.clicked.connect(self.history_list.clear)
+
+    def set_accent(self, accent: str) -> None:
+        """Paint the list's selection in the active step's *accent*."""
+        from .theme import list_style
+
+        accent = str(accent or "")
+        if not (accent.startswith("#") and len(accent) == 7):
+            return
+        if accent == self._accent:
+            return
+        self._accent = accent
+        try:
+            self.history_list.setStyleSheet(list_style(accent))
+        except RuntimeError:
+            pass
 
     def add_event(self, message: str) -> None:
         timestamp = datetime.now().strftime("%H:%M:%S")
@@ -922,7 +965,7 @@ class EpiCycleWorkflowShell(QWidget):
         #: ("" otherwise): the banner and the sidebar say "opening" for it.
         self._opening_workspace = ""
         self._sidebar_dock_name = "EpiCycle Workflow Sidebar"
-        self._history_dock_name = "EpiCycle Run + Artifact History"
+        self._history_dock_name = HISTORY_DOCK_TITLE
         self._sidebar_container: Optional[QWidget] = None
         self._sidebar_dock = None
         self._history_dock = None
@@ -1129,17 +1172,10 @@ class EpiCycleWorkflowShell(QWidget):
         self._cleanup_duplicate_docks(self._sidebar_dock_name)
         self._cleanup_duplicate_docks(self._history_dock_name)
         self._attach_sidebar_dock()
-        self._attach_history_dock()
-
-        host_dock = self._find_host_dock()
-        history_dock = self._resolve_history_dock()
-        if host_dock is not None and history_dock is not None and host_dock is not history_dock:
-            self._place_history_below_host(host_dock, history_dock)
-            self._set_default_history_split(host_dock, history_dock)
-            self._aux_docks_ready = True
-        else:
-            # no retries; showEvent + next user open keeps behavior deterministic.
-            self._aux_docks_ready = True
+        self._place_history_dock()
+        # no retries; showEvent + next user open keeps behavior deterministic.
+        self._aux_docks_ready = True
+        self._hook_history_window_menu()
 
         # Defer sidebar reorder so napari's own docks are fully settled first.
         if self._sidebar_dock is not None:
@@ -1293,19 +1329,20 @@ class EpiCycleWorkflowShell(QWidget):
         except Exception:
             return
 
-    def _attach_history_dock(self) -> None:
+    def _attach_history_dock(self) -> bool:
+        """Dock the session history; True when this call made the dock.
+
+        A dock that is already there keeps whatever the user left it at
+        (shown or hidden); a new one starts HIDDEN -- its place below the
+        step panel is set first, so napari's Window menu entry opens it
+        there (``_place_history_dock``)."""
         window = getattr(self.viewer, "window", None)
         if window is None:
-            return
+            return False
         existing = self._resolve_history_dock()
         if existing is not None:
             self._history_dock = existing
-            try:
-                if hasattr(existing, "show"):
-                    existing.show()
-            except Exception:
-                pass
-            return
+            return False
         try:
             self._history_dock = window.add_dock_widget(
                 self.history_drawer,
@@ -1319,6 +1356,68 @@ class EpiCycleWorkflowShell(QWidget):
                     self._history_dock.setMaximumHeight(170)
         except Exception:
             self._history_dock = None
+        return self._history_dock is not None
+
+    def _place_history_dock(self) -> None:
+        """Attach the history dock below the step panel; a new one hidden."""
+        created = self._attach_history_dock()
+        host_dock = self._find_host_dock()
+        history_dock = self._resolve_history_dock()
+        if host_dock is not None and history_dock is not None and host_dock is not history_dock:
+            self._place_history_below_host(host_dock, history_dock)
+            self._set_default_history_split(host_dock, history_dock)
+        if created:
+            dock = history_dock if history_dock is not None else self._history_dock
+            try:
+                if dock is not None and hasattr(dock, "hide"):
+                    dock.hide()
+            except Exception:
+                pass
+
+    def _history_window_menu(self):
+        """napari's Window menu, or None (a fake window in tests)."""
+        window = getattr(self.viewer, "window", None)
+        menu = getattr(window, "window_menu", None)
+        if menu is None or not hasattr(menu, "aboutToShow"):
+            return None
+        return menu
+
+    def _hook_history_window_menu(self) -> None:
+        """Put the history dock's show / hide entry in napari's Window menu,
+        and put it back each time the menu opens: napari rebuilds that menu
+        when its registry changes, and the dock's own X deletes the dock
+        (its entry with it), so the entry is checked on every opening."""
+        menu = self._history_window_menu()
+        if menu is None:
+            return
+        if not getattr(self, "_history_menu_hooked", False):
+            try:
+                menu.aboutToShow.connect(self._ensure_history_menu_entry)
+                self._history_menu_hooked = True
+            except Exception:
+                return
+        self._ensure_history_menu_entry()
+
+    def _ensure_history_menu_entry(self) -> None:
+        if getattr(self, "_closing", False):
+            return
+        menu = self._history_window_menu()
+        if menu is None:
+            return
+        dock = self._resolve_history_dock()
+        if dock is None:
+            # closed with its X: dock it again, hidden, in its place
+            self._place_history_dock()
+            dock = self._resolve_history_dock()
+        if dock is None or not hasattr(dock, "toggleViewAction"):
+            return
+        try:
+            action = dock.toggleViewAction()
+            action.setText(self._history_dock_name)
+            if action not in menu.actions():
+                menu.addAction(action)
+        except RuntimeError:
+            pass
 
     def _find_host_dock(self):
         """Find the QDockWidget that contains this shell widget."""
@@ -1784,6 +1883,8 @@ class EpiCycleWorkflowShell(QWidget):
         # Re-render the banner now that adopt + enter have had their say.
         self._refresh_step_guidance(step_id)
 
+        self.history_drawer.set_accent(
+            self._step_section_color.get(step_id, ""))
         self.history_drawer.add_event(f"Opened step: {step.title}")
         self.refresh_global_state()
 
@@ -2594,28 +2695,30 @@ class EpiCycleWorkflowShell(QWidget):
         self._wire_button_history()
 
     def _wire_button_history(self) -> None:
+        # One line per press, in the words on the button (the line records
+        # the press, not that the run went through).
         button_events = [
-            ("project_setup", "extract_roi", "ROI extraction triggered"),
-            ("project_setup", "save_reviewed_roi", "ROI export triggered"),
-            ("roi_hitl_2d", "update_and_train_button", "HITL training triggered"),
+            ("project_setup", "extract_roi", "Pressed Extract checked"),
+            ("project_setup", "save_reviewed_roi", "Pressed Export checked → Library"),
+            ("roi_hitl_2d", "update_and_train_button", "Pressed Train"),
             # ("roi_hitl_2d", "run_cross_round_benchmark_button", ...) — removed
             # 2026-09-07: the Benchmarking panel is behind ComingSoonOverlay and
             # the button is unwired + disabled, so logging "Round benchmark
             # triggered" would have been a lie.
-            ("roi_hitl_2d", "finalize_labels_button", "HITL label finalize triggered"),
-            ("reconstruct_curate_3d", "segment_button", "Predict All patches triggered"),
-            ("reconstruct_curate_3d", "prediction_pause_btn", "Prediction pause requested"),
-            ("reconstruct_curate_3d", "run_reconstruction_btn", "Reconstruct All patches triggered"),
-            ("reconstruct_curate_3d", "reconstruction_pause_btn", "Reconstruction pause requested"),
-            ("reconstruct_curate_3d", "finalize_labels_button", "Reconstruction finalize triggered"),
-            ("reconstruct_curate_3d", "extract_features_btn", "QC feature extraction triggered"),
-            ("reconstruct_curate_3d", "extract_all_features_btn", "QC feature extraction (all patches) triggered"),
-            ("reconstruct_curate_3d", "apply_threshold_btn", "QC threshold filter applied"),
-            ("reconstruct_curate_3d", "save_qc_csv_btn", "QC CSV export triggered"),
-            ("reconstruct_curate_3d", "extract_training_pairs_btn", "Training pair extraction triggered"),
-            ("reconstruct_curate_3d", "launch_refinement_btn", "Model refinement training triggered"),
-            ("finalize_model", "finalize_btn", "Final model pack generation triggered"),
-            ("whole_tissue", "generate_job_btn", "Whole tissue job generation triggered"),
+            ("roi_hitl_2d", "finalize_labels_button", "Pressed Finalize Labels"),
+            ("reconstruct_curate_3d", "segment_button", "Pressed Predict Selected"),
+            ("reconstruct_curate_3d", "run_reconstruction_btn", "Pressed Reconstruct Selected"),
+            # Predict and Reconstruct share one Cancel button: one line.
+            ("reconstruct_curate_3d", "prediction_pause_btn", "Pressed Cancel (Predict / Reconstruct)"),
+            ("reconstruct_curate_3d", "finalize_labels_button", "Pressed Finalize Labels"),
+            ("reconstruct_curate_3d", "extract_features_btn", "Pressed Extract (QC features, this patch)"),
+            ("reconstruct_curate_3d", "extract_all_features_btn", "Pressed Extract All (QC features, every patch)"),
+            ("reconstruct_curate_3d", "apply_threshold_btn", "Pressed Apply Filter (QC)"),
+            ("reconstruct_curate_3d", "save_qc_csv_btn", "Pressed the QC CSV export"),
+            ("reconstruct_curate_3d", "extract_training_pairs_btn", "Pressed Extract Training Pairs"),
+            ("reconstruct_curate_3d", "launch_refinement_btn", "Pressed Start Training (model refinement)"),
+            ("finalize_model", "finalize_btn", "Pressed Finalize Model Pack"),
+            ("whole_tissue", "generate_job_btn", "Pressed Generate / Run"),
         ]
 
         for step_id, attr, message in button_events:

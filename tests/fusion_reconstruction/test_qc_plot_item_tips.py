@@ -198,3 +198,64 @@ def test_a_bad_tooltip_template_never_breaks_the_load():
             _PLOT_TEXTS["COLOUR_BY_TIPS"]["Patch"])
     finally:
         w.deleteLater()
+
+
+#: the four sentences that state what qc_features computes (the old ones
+#: showed the cube of sphericity, a convex-hull denominator, and the
+#: inertia ratios without the square root / with the wrong eigenvalues)
+FORMULA_TIPS = {
+    "true_sphericity": (
+        "The surface area of a sphere with the same volume divided by the "
+        "object's surface area, π^(1/3)·(6V)^(2/3)/SA: 1.0 for a perfect "
+        "sphere, lower for an irregular shape."),
+    "roughness": (
+        "The object's surface area divided by that of a sphere with the "
+        "same volume (the inverse of true sphericity): 1.0 for a smooth "
+        "sphere, higher for a bumpier or less round shape."),
+    "inertia_elongation": (
+        "The square root of the largest over the smallest inertia "
+        "eigenvalue, √(I₀/I₂): 1.0 for a sphere, higher for a more "
+        "elongated shape."),
+    "inertia_flatness": (
+        "The square root of the middle over the largest inertia eigenvalue, "
+        "√(I₁/I₀): 1.0 for a sphere or a rod, lower (down to about 0.71) "
+        "for a flatter, more disc-like shape."),
+}
+
+
+@pytest.mark.parametrize("col", sorted(FORMULA_TIPS))
+def test_the_formula_tooltips_state_what_is_computed(col):
+    from napari_epicycle.segmentation.analysis_widget import (
+        _FEATURE_DESCRIPTIONS,
+    )
+    assert _FEATURE_DESCRIPTIONS[col] == FORMULA_TIPS[col]
+
+
+def test_the_formula_tooltips_agree_with_the_computed_values():
+    """A sphere-ish blob and a rod: the numbers the sentences promise."""
+    from napari_epicycle.fusion_reconstruction.qc_features import (
+        compute_surface_features, extract_features,
+    )
+    z, y, x = np.mgrid[:21, :21, :41]
+    ball = ((z - 10) ** 2 + (y - 10) ** 2 + (x - 20) ** 2) <= 81
+    rod = (((z - 10) ** 2 + (y - 10) ** 2) <= 9) & (abs(x - 20) <= 18)
+    for lab, mask in ((1, ball), (2, rod)):
+        vol = mask.astype(np.int32) * lab
+        df = compute_surface_features(vol, extract_features(vol))
+        r = df.iloc[0]
+        assert r["roughness"] == pytest.approx(1.0 / r["true_sphericity"])
+        if lab == 1:
+            assert r["inertia_elongation"] == pytest.approx(1.0, abs=0.05)
+            assert r["inertia_flatness"] == pytest.approx(1.0, abs=0.05)
+        else:
+            assert r["inertia_elongation"] > 3.0
+            assert r["inertia_flatness"] > 0.95
+
+
+def test_the_step4_feature_reference_keeps_no_second_copy_of_the_formulas():
+    """Step 4's What is measured? opens the Workbench guide, whose Features
+    tab links to the feature catalogue: the formulas live in the catalogue
+    only, so Step 4 keeps no page of its own that could drift from it."""
+    from napari_epicycle.segmentation import controller
+
+    assert not hasattr(controller, "_FEATURE_REFERENCE_HTML")

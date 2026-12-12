@@ -498,7 +498,11 @@ def detect_sample_range_all_channels(img_data):
     z_start : int
         The minimum Z-slice index with signal across any channel
     z_end : int
-        The maximum Z-slice index with signal across any channel
+        One PAST the maximum Z-slice index with signal across any channel,
+        so ``[z_start, z_end)`` is half-open: the same meaning as the
+        Z-truncate pair everywhere else (the band, the spin boxes, and the
+        Trim crop ``data[z0:z1]``).  ``z_end - z_start`` is the number of
+        slices with signal, and ``z_end`` is at most the stack depth.
     """
     z_ranges = []
     for c in range(img_data.shape[0]):
@@ -519,7 +523,9 @@ def detect_sample_range_all_channels(img_data):
 
     # basically take the union basically
     z_start = min(z[0] for z in z_ranges)
-    z_end   = max(z[1] for z in z_ranges)
+    # the per-channel ends are the LAST signal slice (inclusive); +1 makes
+    # the pair half-open so a Trim of [z_start, z_end) keeps that slice
+    z_end   = max(z[1] for z in z_ranges) + 1
 
     return z_start, z_end
 

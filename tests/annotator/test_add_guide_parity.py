@@ -172,7 +172,7 @@ def _page_words(widget):
     words = set()
     for cls in (QLabel, QAbstractButton):
         for w in root.findChildren(cls):
-            t = _norm(w.text())
+            t = _norm(w.text().replace("&&", "&"))   # a doubled & is one &
             if not t or len(t) > 40 or "<" in t:
                 continue
             if t.startswith(("▸", "▾")):      # a chevron's elided summary

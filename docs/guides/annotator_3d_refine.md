@@ -1,813 +1,645 @@
 # Refining the shape of one object
 
-This tool fixes the shape of an object that is already there: it smooths a
-staircased surface, slides an outline onto the edge the image shows, fills a
-hollow core, grows into a gap. It works on **one object at a time** —
-whichever object is selected in the 3D view or the Label Navigator — and **no
-other object ever loses a voxel**.
+<!-- quick card | fix-one-objects-shape -->
+**Fix one object's shape**
 
-Nothing is written to disk here. The change lives in the session until you
-press **Save curation**, and one **Undo** takes it back.
+> When the shape of one of your objects (cells, nuclei, whatever you segmented) is wrong, fix it here.
 
----
+1. Click the object's row in the Label Navigator, the floating table of
+   objects. **Selected**, near the top of this tab, shows its number.
+2. Pick from the **Method** list what fits the fault.
+3. A **Channel** row appears? Pick the stain the method should read.
+4. Press **Preview**: the object takes its new shape in the 3D view and the
+   three side views (XY, XZ, YZ).
+5. **Accept** keeps the new shape; **Discard** restores the old one.
 
-## The quick version
+Tip: **Save Curation**, under **Curate** in the Step 3 panel, saves to file. **Undo**, beside it, takes an Accept back until you change patch or run.
 
-1. Select the object.
-2. Choose a **Method**.
-3. If the method reads a channel, pick the **Channel** — and tick any
-   preparation steps you need.
-4. Press **Preview**. You see the result on every slice.
-5. **Accept** keeps it. **Discard** puts the object back as it was.
+Related: [Which method for which problem](#which-method-for-which-problem) · [Reshape](annotator_3d_reshape.md) · [Add](annotator_3d_add.md)
+<!-- /quick -->
 
-You can run several methods in a row on the same object — smooth it, then fill
-its holes, then settle it onto the wall — and accept the lot at once. See
-[Running several steps in a row](#running-several-steps-in-a-row).
+<!-- quick card | smooth-a-staircase -->
+**Smooth a staircase**
 
----
+> An object drawn or filled in slice by slice has a staircase down its sides. Smooth rounds it off.
 
-## Which method for which problem
+1. Select the object in the Label Navigator. Set **Method** to
+   **Smooth (signed distance)**.
+2. Raise **Blur through depth**: the outline evens out from one slice to the
+   next, and the steps go.
+3. Raise **Blur within a slice**: the outline rounds off inside each slice,
+   and jagged corners go.
+4. Press **Preview**: the new shape shows in every view.
+5. Look at the XZ or YZ view, which cut through depth: the sides should run
+   smooth. Press **Accept**, or **Discard**.
+
+Tip: A big blur can wipe out a thin object: **Accept** then reads **Delete object N**, N being its number. Press **Discard** and lower the blur.
+
+Related: [Settings: Smooth](#smooth-signed-distance) · [Chain several steps](#chain-several-steps)
+<!-- /quick -->
+
+<!-- quick card | settle-onto-the-wall -->
+**Settle onto the wall**
+
+> Settle moves an outline just off the membrane onto the wall the tool finds in your membrane stain.
+
+1. Select the object in the Label Navigator. Set **Method** to
+   **Settle onto the wall signal**.
+2. Pick your membrane stain in **Channel**. Leave **Wall type** on
+   **Membrane sheets**.
+3. Set **Edge may move**: the furthest, in microns, the outline may go.
+4. Press **Preview**: outline facing background, where no object is, slides
+   onto the wall. Outline touching a neighbour stays: Settle trades voxels
+   only with background.
+5. **Result**, under the settings, gives the share of outline facing
+   background: only that part could move.
+
+Tip: Brightness differs inside and out, but no wall shows? Use **Active contour** (a sliding outline) with **Inside vs outside brightness**.
+
+Related: [Channel settings](#channel-and-preparation) · [Nothing moved](#nothing-moved)
+<!-- /quick -->
+
+<!-- quick card | chain-several-steps -->
+**Chain several steps**
+
+> Some objects need two fixes, say a smooth then a hole fill. One Accept keeps them all.
+
+1. Pick a **Method** and press **Preview**. It now reads
+   **Preview again**.
+2. Pick the next **Method** and press **Preview again**. It works on the
+   new shape.
+3. The status line counts the steps. **Accept** now reads **Accept (n)**,
+   n steps.
+4. To keep the chain as a recipe, a saved chain of steps: open **Recipes**,
+   beside **Preview**. Pick its Save item and type a name.
+5. Press **Accept (n)** to keep every step, or **Discard** to undo them all.
+
+Tip: Save before Accept; afterwards the steps cannot be saved. A recipe reads the tab's **Channel** when it runs.
+
+![Chain three steps, save a recipe: Accept (3) keeps all.](media/annotator-refine-chain.gif 'rec:41718cf3')
+
+Related: [Run a recipe on many objects](#run-a-recipe-on-many-objects) · [Smooth a staircase](#smooth-a-staircase)
+<!-- /quick -->
+
+<!-- quick card | run-a-recipe-on-many-objects -->
+**Run a recipe on many objects**
+
+> Run one saved recipe on many objects at once.
+
+1. In the QC plot, draw a lasso around the objects' dots. Press
+   **⚙ Batch Refine…** in the Label Navigator.
+2. In its window, pick your recipe under **Refine-tab recipe**. If a step
+   reads a stain, pick its **Channel**.
+3. After a lasso the window starts on **Plot selection (N)**, else on
+   **All active (N)**. For a QC tier pick **By tier**.
+4. Press **Preview on object 149** (the navigator's selected object), look,
+   then press **Reject**.
+5. Press **Run on N objects**. Check a few in the views, then press **Accept**,
+   or **Reject** to restore them all.
+
+Tip: **Reject** here is the tab's **Discard**. **Undo** takes the whole batch back.
+
+![Lasso, Batch Refine…, a recipe, Run, Accept.](media/annotator-refine-batch.gif 'rec:5923529f')
+
+Related: [Chain several steps](#chain-several-steps) · [Tiers](annotator_3d_navigator.md#marks-and-deletes) · [Problems](#problems)
+<!-- /quick -->
+
+<!-- quick card | nothing-moved -->
+**Fix a preview that moves nothing**
+
+> When a Preview changes nothing, the status line near the top of the tab says why.
+
+1. Read the reason the status line gives after Nothing moved.
+2. Settle: check in the side views that some outline faces background, the
+   only part it moves.
+3. **Active contour**: amber No effect line under **Push outward**? Raise the
+   push, or lower **Edge gate**, the level it must beat.
+4. The reason says every move went past **Edge may move**? Raise it, then
+   press **Preview** again.
+5. **Flood Fill**: scroll the side views until the crosshair sits in a closed
+   gap touching the object.
+
+Tip: Cannot press **Preview**? The status line names what is missing: an object, or a **Channel**. **Edge gate** is in **Advanced**, at the tab's bottom.
+
+Related: [Problems](#problems) · [Settings](#settings)
+<!-- /quick -->
+
+<!-- clip for the how-to Run a recipe on many objects (optional): annotator-refine-batch.gif | Lasso in the plot, Batch Refine, Plot selection, pick the recipe, Run. -->
+
+## How Refine works
+
+Refine fixes the shape of one of your objects (cells, nuclei, whatever
+you segmented) that is already in the patch. No other object ever loses a
+voxel: every method writes only into empty voxels and the object's own.
+
+The tab is split into subsections, top to bottom:
+
+- The status line, at the top under the one-line description, beside a
+  coloured dot. It always says what happened last, or what is missing.
+- **Object.** Its **Selected** row shows the object's number and size.
+  Select the object first: click its row in the Label Navigator, the
+  floating table of objects. Or right-click it in a side view.
+- **Method.** Pick from the **Method** list; the grey line under it says
+  what the method does. The method's settings follow. **Active contour**
+  and **Settle onto the wall signal** also show **Channel**: the stain they
+  read.
+- **Result.** It opens under the method's settings after a Preview, and
+  says what changed. A red line in it is a warning.
+- **Advanced**, the last row of the tab's scrolling part: settings you
+  rarely need. Click it to open it.
+
+Below the scrolling part, **Preview** stays in place, with **Stop** and
+**Recipes** beside it. Under them are **Accept** and **Discard**.
+
+The side views are the three slice views of the annotator: XY, and XZ and
+YZ, which cut through depth.
+
+**Preview** changes the object in the patch at once. The new shape shows
+in the 3D view and the side views. **Accept** keeps it and gives the
+object the QC tier *curated*. A QC tier is the triage mark set in the
+Label Navigator: curated, good, review, bad or garbage. See
+[Marks and deletes](annotator_3d_navigator.md#marks-and-deletes).
+**Discard** puts the object back as it was before the first Preview.
+Before any Preview that button reads **Cancel**, and is grey.
+
+**Active contour** and Settle take a few seconds. While they work, **Stop**
+shows beside **Preview**: it puts the object back as it was before the
+first step.
+
+Nothing is saved to file until **Save Curation**, under **Curate** in the
+Step 3 panel. **Undo**, beside it, takes an Accept back. It works until you
+open another patch or run, or leave Step 3: Step 3 empties it then.
+
+**Units.** A setting shown in µm is converted axis by axis with the
+patch's [voxel size](step3_terms.md#voxel-size). So it spans the same
+distance in depth as across. On a stack of 2 µm slices with 0.5 µm pixels,
+2 µm is one slice deep and four pixels wide. A setting counted in voxels is
+not converted, so on that stack it reaches four times further in depth than
+across. Without a voxel size, the µm settings count voxels too, and
+**Result** says so.
+
+### Which method for which problem
 
 | What is wrong with the object | Try |
 |---|---|
-| A staircase from being drawn slice by slice | **Smooth** |
-| The outline sits inside or outside a wall you can see in the image | **Settle** (fast), or **Active contour → Snap to edges** |
-| The inside is dim and only the shell is bright, so there is no clean edge | **Active contour → Inside vs outside brightness** |
-| Uniformly a little too big or too small | **Dilate/Erode** |
-| An open top or bottom the reconstruction left a gap in | **Guided Grow** (needs the probability map) |
-| A hollow core, or holes after interpolation | **Fill Holes** |
-| One pocket of empty space inside or against the object | **Flood Fill** |
-| It is two objects glued together | Not this tab — the **Reshape** tab cuts |
-
----
-
-## The panel, top to bottom
-
-- Above everything, one sentence with a chevron: *Fixes the shape of the
-  object you have selected — one object at a time. No other object ever loses
-  a voxel, and nothing is final until you press Accept.* Click it and a
-  short explanation of the seven methods opens underneath. ("Final", not
-  "written": while a result is staged it is already in the volume — Accept
-  keeps it, Discard takes it out again.)
-- **Status** — one line with a coloured dot: which object, what has been done
-  to it so far, and how many steps are staged.
-- **Object** — *Selected* shows the object this will act on and how big it is.
-  There is no Start button and no dropdown: the tool follows your selection.
-- **Method** — the *Method* picker, a sentence about the chosen method, and
-  only that method's settings. Hover over a method in the open list to read
-  what it does before you pick it. For the methods that read an image, the
-  *Channel* picker and **Prepare the channel first** sit here too.
-- **Preview** — pinned just above the two buttons at the bottom, so it is
-  reachable however long the settings are. While Active contour or Settle
-  runs, **Stop** appears beside it, and underneath are a progress bar and one
-  grey line saying what the tool is doing now. **Recipes**, at the end of the
-  same row, saves and runs saved chains (see *Saving a chain as a recipe*).
-  The strip never changes height.
-- **Result** — appears once something is staged: what changed, in the words of
-  the method that did it, the steps so far, any warning, and **Show what the
-  tool sees**.
-- **Advanced** — the settings you rarely need, at the very bottom.
-- **Accept / Discard** — the two buttons at the bottom, which never move. With
-  nothing staged the second one reads **Cancel**.
-
-Closing this window with its **X** only hides it: a staged step stays staged,
-in the volume, until you Accept or Discard it, and **Advanced Features...** in
-the annotator brings the same page back.
-
----
-
-## The seven methods
-
-Four of the seven never look at the image: **Smooth**, **Dilate/Erode**,
-**Fill Holes** and **Flood Fill** only change the shape. **Guided Grow** reads
-the reconstruction's probability map, not a channel. **Active contour** and
-**Settle** read the channel you pick — except when their *Wall type* is one of
-the shape types or the probability map, which need no channel at all (the
-channel picker then disappears).
-
-### Smooth (signed distance)
-
-Rounds the object off. It turns the object into a distance field — a
-picture of how far each voxel is from the outline — blurs that, and cuts it
-again at the halfway line. This is the one that takes the
-slice-by-slice staircase out of a hand-drawn object.
-
-- **Blur through depth** — how far the shape is blurred from slice to slice.
-  Raise it to take out a staircase.
-- **Blur within a slice** — how far it is blurred inside each slice. Raise it
-  to round off jagged edges; lower it to keep fine detail.
-
-Both are counted in **voxels, not microns**. The grey line under them says
-what they come to on this patch — on coarse depth one voxel can be several
-microns, so a small number is a long way. A big enough blur on a thin object
-can remove it completely (see
-[When a step removes the whole object](#when-a-step-removes-the-whole-object)).
-
-- **Keep the object in one piece** — if the blur would cut the object apart, a
-  thin core along its middle is kept to hold it together. Leave it on.
-  **Either way only the biggest piece is kept afterwards** — so an object that
-  was already in several pieces before you pressed Preview loses all but the
-  biggest one, whatever this says.
-
-### Active contour
-
-Slides the outline onto what the image shows. It has two **Mode**s:
-
-- **Snap to edges** moves the outline until it sits on a wall. It reads the
-  wall picture made from the *Wall type* you choose (see
-  [Wall types](#wall-types)).
-- **Inside vs outside brightness** needs no visible edge. It compares a band
-  just inside the outline with a band just outside, and gives each voxel in
-  that band to the side it looks more like. Use it when the inside of the
-  object is fainter than its shell. It reads the prepared channel directly, so
-  *Wall type* is hidden in this mode — and *Local contrast* is offered.
-
-The settings, in the order they appear:
-
-- **Orientation** — *3D* moves the whole outline at once. *XY*, *XZ* or *YZ*
-  **trace some slices in that plane and fill in the rest**, which is far
-  quicker (see [Slice by slice](#slice-by-slice)).
-- **Slices** (a plane orientation only) — which slices are traced: *A share of
-  the slices* (the **Share**, 25 % by default), *A fixed number of slices*
-  (**Slices traced**, 12 by default), or *Every slice (slowest)*.
-- **Edge may move** — a hard limit, in **microns**, in both directions: no
-  point of the outline ends up further than this from where it started, out
-  or in. If the outline reaches it, the result block says so.
-- **Steps** — how many steps the outline takes. More lets it travel further,
-  up to the limit.
-- **Push outward** (Snap to edges only) — pushes the outline out (+) or pulls
-  it in (−) where there is no wall. The grey line under it is **live**: it
-  says where the push will act, or, in amber, **"No effect at this setting"**
-  when the push is not bigger than the *Edge gate* — before you press Preview.
-  At 0 the outline follows the walls alone.
-- **Weight inside** / **Weight outside** (Inside vs outside brightness only) —
-  raise *Weight inside* to make the object **smaller** (a voxel has to look
-  more like the inside to stay in); raise *Weight outside* to make it
-  **bigger**. Both start at 1.
-
-A plane orientation takes a few seconds on an ordinary object; *3D* takes ten
-seconds or more, because every step moves the whole outline in every direction
-at once.
-
-#### Slice by slice
-
-With *XY*, *XZ* or *YZ*, the tool traces the chosen slices one at a time, then
-fills in the slices between them the way interpolation does, and joins the
-result into one smooth 3D shape. The first and last slice the object is on are
-always traced, so the ends cannot grow a cap. At most 60 slices are traced.
-
-While it runs the bar counts: *"Plane 4 of 11 — about 1 s left"*. Afterwards
-the result block says what was traced and what was filled in, because those
-are not the same evidence: *"Traced 11 of 44 slices and filled in the other
-33."* A traced slice that comes out **empty** is not taken as the shape — the
-object's own slice stands in for it — and the line counts it apart, so the
-three numbers add up to the object's slices: *"Traced 9 of 52 slices; 4 more
-came out empty and were kept as they were; the other 39 were filled in."*
-
-### Dilate/Erode
-
-Grows the object (+) or shrinks it (−) by a fixed **Radius**, in voxels.
-Growing only ever fills empty voxels, never a neighbour's. Shrinking can remove
-a thin object completely. The grey line under it says what the radius comes to
-in microns on this patch (in *XY* it gives only the across-a-slice number,
-because XY never moves through depth).
-
-**Orientation**: *3D* works in every direction; *XY*, *XZ* or *YZ* works
-within that plane only — each slice is changed on its own.
-
-### Guided Grow
-
-Grows the object outward into empty voxels the reconstruction's probability
-map says belong to an object.
-
-- **Max radius** — how many voxels it may grow out from the outline, one step
-  at a time. At most 15, which is how much room the tool looks at around the
-  object.
-- **Confidence needed** — how sure the reconstruction must have been about a
-  voxel before it may be taken, from 0 to 1 across the range seen around this
-  object. Lower takes more.
-- **Orientation** — *3D* grows in every direction; a plane grows within that
-  plane only, each slice on its own.
-
-It needs the probability map. **On a patch without one, Guided Grow is greyed
-in the method list before you ever click it**, and its own text says why:
-*"Guided Grow (needs a probability map)"*. It never falls back to anything
-else.
-
-### Fill Holes
-
-Closes cavities inside the object. **Orientation** decides what counts as a
-hole: *3D* fills only a cavity sealed on every side; *XY*, *XZ* or *YZ* fills
-any hole sealed within one slice — even one that is open above or below — so a
-plane fills **more**, not less.
-
-### Flood Fill
-
-Gives the object a gap of empty space under the crosshair. Put the crosshair
-in the gap first — **on or next to this object** — using the three views, then
-press Preview. *3D* takes the whole gap; a plane takes only the part of it on
-the crosshair's slice.
-
-It fills a gap **in this object**, never open background, and refuses in plain
-words when the click is somewhere else:
-
-- the empty space at the crosshair does not touch the object — *"The empty
-  space at the crosshair does not touch this object."*;
-- it runs on past the region around the object, i.e. it is open background
-  rather than a gap — *"... it is open background, not a gap in it."*;
-- the crosshair is outside the region around the object altogether — *"Put
-  the crosshair on or next to this object."*
-
-**Max size** is the second check, a safety limit in voxels: a gap bigger than
-this is refused too.
-
-### Settle onto the wall signal
-
-Moves the outline onto the nearest wall, and no further than you allow.
-
-- **Wall type** — what counts as a wall (see [Wall types](#wall-types)).
-- **Solve with** — how hard the new edge is (see
-  [Solve with](#solve-with--how-the-new-edge-is-placed)).
-- **Edge may move** — how far the outline may move, in **microns**, in or out.
-- **Steps** — how long the diffused edge is allowed to spread. The other two
-  ignore it.
-
-Two things about Settle are worth knowing before you use it:
-
-- **Neighbouring objects take part.** The gap between two objects is divided
-  on the wall signal rather than swallowed by whichever object is settling —
-  and **no other object ever loses a voxel**.
-- **An edge that already touches a neighbour does not move.** Settle only
-  moves edges that face background. The result block leads with the share of
-  this object's border that does — *"38 % of this object's border faces
-  background; the rest touches neighbours and was left alone."* — because that
-  number decides whether the tool can do anything at all, and you cannot guess
-  it by looking. When the outline stopped on a wall rather than at the limit,
-  it says that too.
-- **Use a wall type from the channel, or the probability map.** The two shape
-  types (*Pinch points*, *Between the spines*) are for splitting. Their
-  picture is built from the object alone — Pinch points is bright everywhere
-  outside the object — so with the default *Sharp edge* the outline simply
-  grows to the limit (+75 % on a round object, measured). The tool does not
-  forbid it, but an amber line under *Wall type* says so while one is chosen:
-  *"Shape-based walls are for splitting. For Settle, pick a channel wall type
-  or the probability map, or with the default solver the outline will grow to
-  the limit."*
-
-### Solve with — how the new edge is placed
-
-Settle floods out from three places at once — the core of this object, the
-core of every neighbour, and the background — and the new edge is where they
-meet on the wall picture. The three solvers differ in how that meeting is
-decided:
-
-- **Sharp edge** (the default) puts the edge on the highest wall between them.
-  Fast, and the one to start with.
-- **Soft edge** walks probabilities out from the same places, so the edge eases
-  onto a faint wall instead of snapping to the nearest strong one. It ignores
-  *Balance*.
-- **Diffused edge** starts from the sharp edge, then lets the labels spread for
-  *Steps* rounds, held to where they started by *Hold the outline*. It needs
-  the u-Segment3D package; without it the item is greyed and the reason is
-  written under the picker.
-
----
-
-## Wall types
-
-Active contour's *Snap to edges* and Settle read the same **Wall type** picker,
-under the channel. Each one makes a picture that is bright where the tool
-thinks a wall is. Hover over a type in the open list for a sentence about it.
-
-- **Membrane sheets** (the default) — local contrast, blur, then a filter that
-  picks out thin bright sheets.
-- **Membrane sheets plus shape** — mostly the membrane sheets, with the
-  object's own shape as a tie-breaker.
-- **Intensity edges** — bright where the brightness changes fastest.
-- **Raw brightness** — the channel after local contrast, with no ridge filter.
-- **Vessel ridges** and **Thin-faint ridges** — local contrast, then one of
-  two other ridge filters, for rounded walls and for weak, thin walls.
-- **Pinch points (shape)** and **Between the spines** — the object's own
-  shape, not the image. No channel is needed. Meant for splitting on the
-  Reshape tab; under Settle they let the outline grow to the limit (see
-  [Settle](#settle-onto-the-wall-signal)).
-- **Probability map (from the reconstruction)** — the reconstruction's own
-  map, bright where it was least sure this was one object. No channel is
-  needed; the channel picker is replaced by a line saying so.
-
----
-
-## One channel, prepared once
-
-The whole tab reads **one** channel picker. It appears only while the chosen
-method will actually read a channel, and is hidden otherwise — asking for a
-channel a method will not read is no better than guessing one.
-
-**Prepare the channel first** holds the same five steps the Reshape tab uses:
-**Local contrast**, **Even out depth**, **Remove haze**, **Lift dim signal**
-and **Despeckle**. They always run in the same order, whichever you tick, and
-the chevron's title lists what is ticked.
-
-**Local contrast** is offered — and ticked by default — only for *Inside vs
-outside brightness*. Whenever the tool is looking for walls (Snap to edges,
-Settle) it is hidden, and the card says *"Local contrast is not used when the
-tool is looking for walls."*: the wall step applies its own, and a second one
-would flatten the very contrast it looks for.
-
-If the layer named in the picker is gone (renamed, removed) the picker goes
-**blank and stays blank**, and **Preview is greyed with the reason**
-(*"Pick a channel first."*). It never quietly works on the first image it can
-find. The picker starts blank the first time you open the dock on a patch; pick one. After that it remembers your choice by name, and if that layer is renamed or removed it goes blank again and the tool says so.
-
----
-
-## How far things may move
-
-Every **new** number on this tab is in **microns**: both *Edge may move*
-settings, Active contour's *Blur* and *Smooth the join*. The numbers that were
-already here — Smooth's two blurs and the Dilate/Erode radius — stay in
-**voxels**, because changing them would change every result you have had so
-far, and a grey line says what they come to in microns on this patch. Guided
-Grow's *Max radius* is in voxels too.
-
-If the patch has no voxel size the panel can work out, the micron read-outs
-are **not shown at all** and the result block says *"Voxel size unknown"*. A
-micron number worked out from a guess is worse than none.
-
----
-
-## While it runs, and Stop
-
-**Active contour and Settle run in the background**, so the window stays alive
-and the 3D view still turns while they work. The grey line under the bar says
-what they are doing — *"Building the wall picture..."*, *"Sliding the
-outline..."*, *"Plane 4 of 11 — about 1 s left"*, *"Settling the outline onto
-the wall..."*. You cannot draw in the side views until it finishes: the
-object's region is copied when the run starts, so anything painted in between
-would be overwritten when the answer lands. The other five methods take a
-blink.
-
-**Stop** stops, and puts the object back as it was before the first step. It
-is honest about how quickly that happens:
-
-- A plane orientation of Active contour stops **between two slices** —
-  almost at once.
-- A *3D* run and Settle **cannot be interrupted** once they have started. The
-  bar keeps going and the line reads *"Stopping..."* until the run really
-  ends; Preview stays greyed for that time, so a second run cannot start on
-  top of the first. If you close the annotator during one, the window can
-  pause for up to three seconds while the tool lets go of it.
-
-Either way the object is not changed. **Stop in the middle of several steps
-puts the object back to how it was before the first step**, not just before
-the last one — the status line reads *"Stopped. The object is unchanged."*
-
----
-
-## Running several steps in a row
-
-**Any method can follow any other**, in any order, with any settings. After a
-Preview, change the method (or the settings) and press **Preview again**: the
-new step works on the staged result. The result card shows the steps so far —
-*"Smooth -> Dilate/Erode -> Fill holes"* — the status line says *"3 steps
-staged"*, and Accept reads **Accept (3)**. Accept writes them all; **Discard
-puts the object back as it was before the first step.**
-
-Changing the method while a result is staged does **not** throw it away:
-Accept stays live for it, and Preview stays live to add the next step. If a
-later step needs more room around the object than the first one set aside (a
-wider *Edge may move*, say), the region simply grows — Discard still puts the
-whole larger region back exactly.
-
-Preview says no in only four cases:
-
-- **a run is still going** — *"Still working - wait, or press Stop."*;
-- **the chosen method needs a channel and none is picked** — Preview is greyed
-  with the reason;
-- **a different object is selected** — *"Chaining needs the same object.
-  Accept or Discard first."*;
-- **no object is selected at all** — Preview is greyed and the status line
-  says *"Select an object first."* (with nothing staged).
-
-A step that changes nothing, or that cannot run (Guided Grow on a patch with no
-probability map, say), leaves the earlier steps staged and says so.
-
----
-
-## Saving a chain as a recipe
-
-When a chain works well on one object, keep it. With the steps staged, open
-**Recipes** (the button at the end of the Preview row) and choose **Save the 3
-staged steps as…**, then give it a name of up to 40 characters. Recipes are
-kept in the workspace's Step 3 folder (`refine_chain_recipes.json`), for every
-patch and every run. **A recipe remembers the methods and their settings — not
-the object, the patch or the channel.** Batch Refine can run these recipes on
-many objects at once (see *Running it on many objects*, below); its own
-**Saved steps** list is a different file, and the two never mix. The name box suggests the chain itself (*"Smooth -> Dilate/Erode ->
-Fill Holes"*). A name that is already taken — capital letters or not — asks
-first: *"Replace the saved recipe 'tidy' (Smooth -> Settle) with these 3
-steps?"* with **Replace** and **Cancel**.
-
-To use one, select another object and pick the recipe from **Recipes**. It
-presses Preview for you, one step after another, and stops with the steps
-staged — **Accept** and **Discard** work as for a chain you built by hand. If
-steps are already staged on that object, you are asked first: *"Add 'tidy' (3
-steps) after the 2 steps already staged on object 149? Discard would then undo
-all 5."* with **Add** and **Cancel**.
-
-- **The channel is the one picked on this page.** If a step needs one and none
-  is picked, the recipe is greyed in the menu with the reason, and it does not
-  start.
-- While it runs, **Preview, Accept and Discard are greyed** and the line under
-  Preview counts the steps and names the recipe — *"2/3 · Dilate/Erode —
-  'tidy'"*. The status line says *"Running a recipe (3 steps) on object
-  149."* and then what each step is doing. **Stop** stays available for the
-  whole run, between steps too.
-- **If a step moves nothing or cannot run, the recipe stops there.** The steps
-  before it stay staged, the status line keeps that step's own sentence, and
-  the line under Preview says where it stopped — *"Stopped at 2/3 · Fill
-  Holes — 'tidy'"*. A step that leaves nothing of the object stops the recipe too,
-  with the result staged and **Delete object N** on the button, exactly as a
-  step you ran by hand would.
-- **Stop puts the object back as it was before the first staged step** —
-  including steps that were staged before you ran the recipe.
-- Settings in microns mean the same microns on every patch; settings in
-  voxels mean the same voxels. The **voxel size** is how many microns one
-  voxel spans along each axis — the patch's physical scale, set in QC
-  Settings. A recipe saved on a patch with a voxel size does not run on one
-  without (and the other way round): its micron settings would give a
-  different shape. The status line says which, and what to do.
-- **Flood Fill cannot go in a recipe**: it fills from where the crosshair is.
-  With a Flood Fill step staged, Save is greyed and says so.
-- **Load into the panel** sets the controls to the recipe's first step without
-  running anything. **Delete** removes a recipe for everyone using this
-  workspace, after asking (**Delete** or **Keep it**).
-- Every greyed line in the menu says why in its own text — a recipe that needs
-  a probability map this patch does not have, u-Segment3D that is not
-  installed, a different object staged, a run already going.
-- If the recipes file cannot be read, the menu says *"The recipes file could
-  not be read."* and Save is refused, so the file is left exactly as it is for
-  you to look at. To start over, move or rename
-  `artifacts/step3/refine_chain_recipes.json` in the workspace folder.
-
----
-
-## Running it on many objects
-
-The Recipes menu runs a recipe on one object. To run it on many objects at
-once — every object you lassoed in the QC plot, say — use **Batch Refine**:
-the **⚙ Batch Refine…** button in the Label Navigator's side bar, or
-**Refine all ▸** on the Add tab after adding cells.
-
-1. **Pick the recipe.** At the top of the RECIPE section, choose it under
-   **Refine-tab recipe** — every recipe saved on this tab is listed with its
-   steps (*"tidy — Smooth -> Settle"*). The steps then appear one per line in
-   this page's own words (*"2. Settle — walls: Membrane sheets; preparation:
-   Remove haze"*). The step builder underneath
-   is hidden, and **Recent**, **Saved steps** and **Save recipe…** are greyed:
-   *"The steps are the Refine recipe's. Pick “none” above to build steps
-   here."* A recipe that cannot be read is greyed in the list, and its text
-   says so.
-2. **Pick the channel**, if a step reads one. A recipe does not store its
-   channel, so a **Channel** row appears. It starts on the channel picked on
-   this page when that layer is in the list; otherwise it is blank, and Run
-   stays greyed until you pick one.
-3. **Pick the objects** (TARGET):
-   - **All active (N)** — every object in the patch.
-   - **Selected (N)** — the objects selected in the navigator. Opened from
-     Add's **Refine all ▸**, this one reads **Added this session (N)** and is
-     already ticked.
-   - **Plot selection (N)** — the points the QC plot shows highlighted
-     **right now**: a lasso, a click, a category. It follows the plot, and a
-     click on a navigator row repaints the plot too, so one navigator click
-     makes it *"Plot selection (1)"*. It works with the navigator closed.
-     Opened from the navigator with points highlighted in the plot, it starts
-     ticked. With nothing highlighted, the line under the targets says
-     *"→ Lasso or click points in the QC plot first"*; on a patch whose QC
-     features were never extracted, *"→ No QC plot for this patch yet —
-     extract QC features first."*; and when the plot shows a different patch,
-     *"→ The QC plot shows another patch — open this patch's plot first."*
-   - **By tier** — every object in the tiers you tick.
-4. **Preview on object N** runs the recipe on the one object selected in the
-   viewer or the navigator (with none selected it reads *"Preview on one
-   object"* and is greyed: *"Select one object in the viewer or the navigator
-   to preview on."*). **Run on N objects** runs it on the whole target. Either
-   way the result is staged: **Accept** keeps all of it as ONE step the main
-   Undo takes back; **Reject** puts every object back exactly as it was.
-
-**Keep original QC tier (don't mark curated)**, a tick at the foot of the
-recipe section, is off to start. Off, every refined object is moved to the
-*curated* tier. Ticked, each object stays in the tier it had (good, review
-and so on). Either way its measurements are marked out of date; run
-Recalculate QC to refresh them.
-
-While it runs, the status line says what it is doing: *"Preparing — copying
-the labels and finding 40 objects…"* (the bar just moves), then *"Refining
-object 3 of 40 · about 50 s left"* (the time left appears once two objects
-are done and two seconds have passed), then *"Writing 40 objects into the
-volume…"*. A staged result says *"Review the result, then Accept or
-Reject."*
-
-**Each object is refined exactly as this page would refine it on its own** —
-the same region around it, grown the same way from step to step — so a
-recipe that gives a good shape here gives the same shape in a batch. Every
-object is worked out against the patch as it was before the batch started;
-where two new shapes want the same voxel, the object with the lower number
-keeps it.
-
-### What a batch refuses, and why
-
-The reason is written in amber under the recipe rows, and the buttons it
-refuses are greyed. Nothing is copied and nothing starts.
-
-- **A Settle step using Diffused edge** — *"Step 2 (Settle) uses Diffused
-  edge, which needs too much memory to run on many objects at once. Save a
-  copy of the recipe with Sharp edge or Soft edge on the Refine tab."*
-- **An Active contour in 3D on more than 20 objects** — *"Step 1 (Active
-  contour) works in 3D, about 15–25 s per object — at most 20 objects in one
-  batch. Pick fewer, or save the recipe with Orientation XY."* Only Run is
-  refused (the line starts *"Run: "*); **Preview** on one object still works.
-- **A recipe too large for memory** — a batch may use up to 8 GB, and works on
-  at most two objects at a time: *"The largest object here would need about
-  … GB (2 at a time) — more than a batch may use (8.0 GB). Pick smaller
-  objects, or save the recipe with a smaller Edge may move."* Ordinary
-  recipes come nowhere near it; a very large *Edge may move* on a fine voxel
-  size can.
-- **A probability map or a channel that is not this patch's size** (a map
-  made before a downsample, say) — *"The probability map does not match this
-  patch's size (it may be from before a downsample), so steps that read it
-  cannot run here."* / *"The channel does not match this patch's size, so
-  steps that read it cannot run here. Pick another channel."*
-- The same things the Recipes menu refuses: a step that needs a channel when
-  none is picked, a step that needs a probability map the patch does not
-  have, and a recipe saved with a voxel size on a patch without one (or the
-  other way round).
-
-### How each object ends
-
-- **A step that moves nothing is skipped, and the next step runs.** This is
-  the one place a batch differs from this page on purpose: a *Fill Holes →
-  Smooth* recipe still smooths the objects that had no holes.
-- **A step that cannot run stops that object, and it keeps the steps before
-  it** — as on this page. The summary says *"2 objects stopped part-way: step
-  2 (Active contour) could not run on them, so they keep the steps before it
-  (details in the console): 8, 22"*; at step 1, *"… left unchanged: step 1
-  (…) could not run on them"*. The console has each object's own reason.
-- **Settle next to neighbours on every side.** Settle moves an object's edge
-  into background, so an object with no background left around it has
-  nothing to settle into. It counts as stopped — its earlier steps are kept —
-  and the summary says so plainly: *"3 objects already touching their
-  neighbours everywhere, so Settle had nothing to move; their earlier steps
-  were kept: …"*
-- **A step that would leave an object with no voxels keeps none of its
-  steps**: *"2 objects unchanged — a step would have removed all of their
-  voxels, so none of their steps were kept: 14, 57"*. A batch never deletes
-  an object. (On this page the same step stages the empty result with
-  **Delete object N** on the button; in a batch there is no one to ask.)
-- An object that is no longer in the patch when the batch runs is listed as
-  *"… no longer in the volume"*.
-
-### Cancel, and "still finishing"
-
-**Cancel** stops the run and writes nothing. Smooth, Dilate/Erode, Fill Holes
-and Guided Grow stop between objects, and an Active contour between planes.
-**Settle cannot stop halfway through an object**: *"Cancelling… a Settle step
-cannot stop halfway; the objects already started finish and are thrown
-away."* Until they finish, Run and Preview wait — *"2 objects from the
-stopped batch are still finishing — Run is available again in a few
-seconds."* — and come back by themselves. Quitting napari at that moment
-also waits for them (at most one object's time each).
-
-### Good to know
-
-- **The count is taken when the dialog opens.** An object you paint, or bring
-  back with Undo, while the dialog is open is not in the *"→ Will process …"*
-  line — but **Run looks again** and includes it. One you delete meanwhile is
-  still counted, and simply not run.
-- **One Batch Refine at a time.** The navigator button, while the dialog is
-  running or holding a staged result, just brings it to the front; Add's
-  **Refine all ▸** says *"Batch Refine is already open — Accept, Reject or
-  Cancel it there first."* The other refusals name themselves: *"The last
-  batch is still stopping — try again in a moment."*, *"Step 3 is busy with
-  another job — try again when it finishes."*, *"Accept or Discard the change
-  on screen first."* From the navigator they come in a small notice; from
-  **Refine all ▸**, in the Add status line.
-- Running a Refine recipe in Batch Refine never changes the recipes file, and
-  never changes Batch Refine's own **Recent** or **Saved steps** lists or the
-  steps it pre-loads next time.
-
----
-
-## When nothing moves
-
-A Preview that changes nothing says **why**, in its own sentence — never a
-generic one. For example:
-
-- Settle, flush with its neighbours: *"Nothing moved: this object's outline
-  already touches its neighbours everywhere, and Settle only moves edges that
-  face background."*
-- Settle, already on its wall: *"Nothing moved: the wall signal already runs
-  along this object's outline."*
-- Active contour, when the push is too small: *"Nothing moved. 'Push outward'
-  is 0.2 and the Edge gate is 0.30 — below ±0.30 the push does nothing
-  anywhere. Lower the gate on the Advanced card, or push harder."*
-- Active contour, when every move went past the limit: *"… further than
-  3.0 um, so all were undone. Raise 'Edge may move'."*
-- Active contour, when every move was into a neighbour: *"Nothing moved: every
-  move the outline tried was into a neighbouring object, and no other object
-  ever loses a voxel."*
-- Fill Holes: *"Nothing moved: this object has no enclosed cavity."*
-- Flood Fill: one of its three sentences about where the crosshair is (see
-  [Flood Fill](#flood-fill)).
-
----
-
-## When a step removes the whole object
-
-Some methods can legitimately leave nothing: a big blur on a thin remnant, an
-erode on something two voxels wide. When that happens:
-
-- the status line turns amber and says *nothing is left of it*;
-- the result block turns red and spells out what Accept would do. After
-  Smooth it also names **how thick the object was** and **the knob that did
-  it** — *"The object is 3 slices thick."* and *"lower 'Blur through depth',
-  or press Discard"*;
-- the primary button reads **Delete object N** instead of Accept, and it
-  **stays enabled** — deleting is sometimes exactly what you wanted;
-- the object is **held in the navigator list** until you Accept or Discard, so
-  it does not look as though it has already gone.
-
-**Settle is the exception**: it refuses outright, changes nothing, and tells
-you to lower *Edge may move*.
-
----
-
-## Show what the tool sees
-
-When the staged step built a wall picture — Settle, or Active contour in
-*Snap to edges* — the result card offers **Show what the tool sees**. Ticking
-it adds the wall picture as a layer over the object, so you can see why the
-outline went where it did. The line under the tick says what bright means for
-the wall type **that step used** — turning the *Wall type* picker afterwards
-does not relabel a picture that has not changed.
-
-When there is nothing to show, the tick is **greyed and the reason is written
-where the legend goes** — *"This method does not use a wall picture."*, or,
-after a step with no picture of its own (a Smooth after a Settle, say), *"The
-last step does not use a wall picture, so there is nothing to show."*
-
-The layer is temporary: it is never offered as a channel, it does not shift the
-`a`/`s`/`d`/`f` keys, and it is removed at Accept, at Discard, on the next
-Preview, on a patch switch and when the annotator closes.
-
----
-
-## Advanced
-
-At the bottom of the scroll. What you see depends on the method.
-
-For **Settle**:
-
-- **Hold the outline** — *Diffused edge* only: how firmly the outline is held
-  where it started. 1 would hold it exactly; 0 would let it dissolve.
-- **Balance** — *Sharp* and *Diffused edge* only: pulls the new outline toward
-  a rounder shape. Leave it at 0 unless the result grows a spike.
-
-For **Active contour**:
-
-- **Edge gate** (Snap to edges) — the push only acts where there is no wall,
-  and this decides how faint a wall has to be. With the push at or below the
-  gate it does nothing anywhere — the line under *Push outward* says so. Lower
-  it if *Push outward* seems to do nothing.
-- **Blur** (Snap to edges) — how much the channel is blurred before walls are
-  measured, in **microns**, so it blurs the same distance through depth as
-  across. Only *Membrane sheets*, *Membrane sheets plus shape* and *Intensity
-  edges* use it; the other wall types ignore it.
-- **Edge sharpness** (Snap to edges) — how hard the outline brakes on a wall.
-  Higher stops it dead at a faint wall; lower lets it slide past one.
-- **Smooth the join** (a plane orientation) — how smoothly the traced slices
-  are joined back into one 3D shape, in **microns**, with what that comes to
-  in voxels on this patch beside it.
-
-On every method: **Show the probability map** shows the reconstruction's
-confidence around the selected object, in the 3D view and the three side views
-— brighter is more sure — with a colour picker beside it. It is for looking
-only and changes nothing. With no object selected, or on a patch with no
-probability map, the tick comes straight back off and an amber line under it
-says which.
-
----
+| A staircase from slice-by-slice drawing | **Smooth** |
+| The outline sits off a wall you can see | **Settle** (fast), or **Active contour → Snap to edges** |
+| A dim inside with a bright shell | **Active contour → Inside vs outside brightness** |
+| A little too big or too small all over | **Dilate/Erode** |
+| An open top or bottom | **Guided Grow** (needs the probability map) |
+| A hollow core, or holes | **Fill Holes** |
+| One pocket of empty space against it | **Flood Fill** |
+| Two objects glued together | The **Reshape** tab |
+
+## Fix one object's shape
+
+Select the object, pick a method, preview, then keep or drop the result.
+
+1. Click the object's row in the Label Navigator, or right-click it in a
+   side view. The **Selected** row shows its number.
+2. Pick a **Method** from the table above.
+3. A **Channel** row appears? Pick the stain the method should read.
+4. Press **Preview**. The object takes its new shape in every view, and the
+   button now reads **Preview again**.
+5. Press **Accept** to keep the new shape, or **Discard** to restore the old
+   one.
+
+**Check the result.** **Result** names the method and counts the
+voxels that changed. Read any red line there before **Accept**.
+
+**If it goes wrong:** [Nothing moved](#nothing-moved) ·
+[Object gone](#a-step-removed-the-whole-object)
+
+## Smooth a staircase
+
+An object drawn or filled in slice by slice has a staircase down its
+sides. Smooth rounds it off.
+
+Smooth works on the object's
+[signed-distance map](step3_terms.md#signed-distance-map): for every
+voxel, its distance to the outline, one sign inside, the other outside. It
+blurs that map with a Gaussian. The new outline is where the blurred map
+crosses zero, so a step one slice high is evened out over several slices.
+**Blur through depth** sets the blur across slices, **Blur within a slice**
+along Y and X. Both count voxels, and the voxel size is never read. With
+slices far apart, a small blur through depth reaches far. On 2 µm slices
+with 0.5 µm pixels, the defaults blur 6 µm through depth and 0.75 µm
+within a slice.
+
+1. Select the object in the Label Navigator. Set **Method** to
+   **Smooth (signed distance)**.
+2. Raise **Blur through depth** to take out the steps. It starts at 3.0,
+   twice the blur within a slice, because the staircase runs through
+   depth.
+3. Raise **Blur within a slice** to round off jagged corners. It starts at
+   1.5.
+4. Press **Preview**, then **Accept**.
+
+**Keep the object in one piece**, on by default, guards a thin waist. If
+the blur would cut the object into more pieces than it had, its 3D
+skeleton is added back to join the halves. The skeleton is the
+one-voxel-thin line along the object's middle, widened here by one voxel.
+It can also bring back thin spurs where the skeleton branches. Whatever the
+tick, loose specks left after the blur are dropped, and only the biggest
+connected piece stays. So an object that was already in two pieces keeps
+only the larger one.
+
+**Check the result.** In the XZ and YZ views, the sides run smooth through
+depth.
+
+**If it goes wrong:** [Object gone](#a-step-removed-the-whole-object)
+
+## Settle onto the wall
+
+Settle moves the outline onto the nearest wall, no further than you allow.
+A wall is the membrane line the tool finds in your membrane stain.
+
+1. Select the object in the Label Navigator. Set **Method** to **Settle onto
+   the wall signal**.
+2. Pick your membrane stain in **Channel**. Leave **Wall type** on
+   **Membrane sheets**: its picture peaks on the membrane itself. Intensity
+   edges peaks on the membrane's two flanks, so the outline would stop
+   beside it.
+3. Set **Edge may move**: how far, in microns, the outline may go, in or
+   out. It starts at 2.0, a working default.
+4. Press **Preview**, then **Accept**.
+5. Brightness differs inside and out, but no wall shows? Use **Active
+   contour** with **Inside vs outside brightness**.
+
+**How it decides.** Settle re-decides a band around the outline. The band
+reaches **Edge may move** on each side of the outline. Outside the band,
+three kinds of [marker](step3_terms.md#marker) stay fixed: the object's
+core, each neighbour's core and the background. Inside it, the solver
+picked in **Solve with** shares the band out between those markers, on the
+[wall picture](step3_terms.md#wall-picture). **Sharp edge (default)** is a
+[watershed](step3_terms.md#watershed). **Soft edge** is a
+[random walker](step3_terms.md#random-walker), which eases onto a faint
+wall. **Diffused edge (needs u-Segment3D)** is u-Segment3D's label
+diffusion, started from the watershed. With the watershed, a flood rises
+from every marker at once. Two floods meet on the highest wall between
+them, and that is where the new outline sits.
+
+Only outline that faces background moves: background is where no object
+is. The object takes band voxels that were background, and gives up only
+those the background won. Settle trades voxels with background only, never
+with another object. So where two objects touch, their shared outline
+stays where it is. That keeps the tab's rule that no other object loses a
+voxel. Then only the piece or pieces still touching the starting object
+stay.
+
+Where background lies between this object and a neighbour, the tool grows
+the neighbour too, in its working copy. The two meet on the wall in that
+gap, and this object takes only its side. Only this object is changed.
+
+**Check the result.** **Result** gives the share of the outline
+facing background: only that part could move. A red line there
+says when the outline reached the **Edge may move** limit.
+
+**If it goes wrong:** [Grew too big](#settle-made-the-object-much-bigger) ·
+[Nothing moved](#nothing-moved)
+
+## Slide the outline onto an edge
+
+The outline slides, a voxel per step, onto an edge in the image. This is
+**Active contour**, an [active contour](step3_terms.md#active-contour) with
+two modes.
+
+1. Select the object in the Label Navigator. Set **Method** to **Active
+   contour**, and pick the stain in **Channel**.
+2. Pick **Mode**: **Snap to edges** for a wall you can see, **Inside vs
+   outside brightness** for a dim inside with a bright shell.
+3. Set **Edge may move**, in microns. It starts at 3.0, a working default.
+4. Leave **Orientation** on **3D**, or pick a plane for a quicker run.
+5. Press **Preview**, then **Accept**.
+
+**Snap to edges** slides the outline until it rests on the strongest wall
+nearby. It is a morphological geodesic active contour on the wall picture.
+Each step also smooths the outline twice, so it stays round rather than
+following noise. **Push outward** adds a balloon force, a steady push that
+inflates (+) or deflates (−) the outline. The push acts only away from
+walls, where the wall picture is fainter than **Edge gate** allows for that
+push. So it stops at any wall strong enough to cross that level. A push no
+bigger than the gate acts nowhere. The formulas are in
+[Advanced](#advanced).
+
+**Inside vs outside brightness** is morphological Chan-Vese, and needs no
+wall. In a band **Edge may move** wide on each side of the outline, it
+takes the mean brightness inside the object and outside it. A voxel at the
+outline joins whichever side its brightness is closer to; the two Weights
+tip the balance. See [Active contour](step3_terms.md#active-contour). The
+band matters: on a membrane stain the whole inside is as dark as the
+background. Without the band, the bright rim would count as the object.
+
+Both modes then apply two rules. The outline never takes a neighbour's
+voxel. And no voxel may end up further than **Edge may move** from the
+starting outline, in or out: one that does is put back. The limit is in
+microns, but each step moves the outline about one voxel. So on deep slices
+the outline reaches the **Edge may move** limit in fewer steps through
+depth than across. **Steps** caps the number of steps; the limit then
+trims the result.
+
+In a plane (**XY**, **XZ** or **YZ**), the contour runs in 2D on a sample
+of slices, picked in **Slices**. The object between them is rebuilt as
+[Fill between slices](annotator_3d_refinement.md#how-the-fill-works)
+rebuilds it, by blending the signed-distance maps of each traced pair. The
+rebuilt shape is then smoothed through the traced slices by **Smooth the
+join**, and both rules are applied again. A traced slice that comes out
+empty keeps the object's own outline there. **Stop** acts between two
+slices; a 3D run stops only when it ends.
+
+**Check the result.** **Result** counts the voxels that moved out and in,
+and gives the average and the largest move in microns.
+
+**If it goes wrong:** [Nothing moved](#nothing-moved)
+
+## Chain several steps
+
+Any method can follow any other on the same object. One **Accept** keeps
+every step.
+
+1. Pick a **Method** and press **Preview**.
+2. Pick the next **Method**, adjust its settings, and press **Preview
+   again**. It works on the shape the last step left.
+3. Repeat as needed. The status line counts the steps, and **Accept** reads
+   **Accept (3)** for three.
+4. To reuse the chain, save it as a recipe before you accept. Open
+   **Recipes**, choose **Save the 3 staged steps as…** and type a name.
+5. Press **Accept (3)** to keep every step, or **Discard** to undo them
+   all.
+
+A recipe is a saved chain of steps: the methods and their settings. It
+keeps no channel: when it runs, it reads the **Channel** set on the tab.
+**Flood Fill** cannot go in a recipe: it works from the crosshair, which
+moves.
+
+A recipe also records whether the patch had a voxel size. With one, its
+micron settings, such as **Edge may move**, are real microns. Without one,
+the same numbers count voxels. So a recipe runs only on patches like the
+one it was saved on, with or without a voxel size.
+
+A step that changes nothing is not added; the steps before it stay. Select
+another object and press **Preview**, and the status line asks you to
+**Accept** or **Discard** first.
+
+To run a recipe, select an object, open **Recipes** and click the recipe's
+name. Each step runs as a Preview would. The line under **Preview** shows
+how far it has got. Then press **Accept (3)** or **Discard**. If you have
+already previewed steps on this object, the recipe's steps go after them,
+once you confirm. **Load into the panel** puts a recipe's first step on
+the tab without running it.
+
+**Check the result.** **Result** lists the steps in order, joined
+by arrows.
+
+**If it goes wrong:** [Recipe stopped](#a-recipe-stopped-early)
+
+## Run a recipe on many objects
+
+**Batch Refine** runs one recipe, saved on this tab, on many objects at
+once.
+
+1. In the QC plot, draw a lasso around the objects' dots. Then press
+   **⚙ Batch Refine…** in the Label Navigator: the Batch Refine window
+   opens.
+2. Pick the recipe under **Refine-tab recipe**. If a step reads a stain,
+   pick it under **Channel**.
+3. The window starts on **All active (N)**: every object now in the patch.
+   For your lasso, pick **Plot selection (N)**. **Selected (N)** takes the
+   navigator's selection, **By tier** one or more QC tiers.
+4. Press **Preview on object 149** to try the recipe on the object selected
+   in the navigator, 149 here. Look at it, then press **Reject**.
+5. Press **Run on N objects**. Check a few in the views, then press
+   **Accept**, or **Reject** to put every one back.
+
+This window says **Reject** where the Refine tab says **Discard**: same
+act, two windows. Refined objects get the QC tier *curated*, unless **Keep
+original QC tier (don't mark curated)** is ticked. The whole batch is one
+change: **Undo**, beside **Save Curation**, takes it all back.
+
+**Check the result.** The window's summary counts the objects and voxels
+changed. It names any object that stopped part-way.
+
+**If it goes wrong:** [Messages](#messages)
 
 ## Accept, and undoing it
 
-**Accept** keeps the staged shape. Nothing more is written at that moment —
-the shape is already in the volume from the Preview — but it stops being
-provisional: the object is released, the side views unlock, and the change
-becomes one entry in the curation history. It only ever changes **this
-object and empty space**, never a neighbour's voxel.
+Accept keeps the previewed shape; **Undo** beside **Save Curation** reverses it.
 
-**One Undo reverses the whole chain.** However many steps were staged when you
-pressed Accept, they went in as one change, so one **Undo** puts the object
-back as it was before the first step.
+- While a step runs, or waits for **Accept** or **Discard**, saving,
+  switching run or patch and painting are locked; Preview refuses another
+  object.
+- **Stop** puts the object back as it was before the first step.
+- A *3D* Active contour and Settle stop only when they finish.
 
-Nothing reaches disk until **Save curation**.
+## Settings
 
-While a step is running or staged, these are locked, because the staged shape
-is already in the volume and has not been decided on:
+Each setting, its unit, its method, its default.
 
-- **Save curation**, **Commit Triage**, **a run switch** and **switching
-  patch**;
-- drawing in the side views (Discard would silently undo it);
-- choosing a different object to refine (the staged one is held).
+µm settings follow the voxel size and voxel settings do not: see Units in
+[How Refine works](#how-refine-works).
 
----
+### Smooth (signed distance)
 
-## Things worth knowing
+| Setting | What it does | Default | When to change |
+|---|---|---|---|
+| **Blur through depth** | The Gaussian's σ across slices, on the signed-distance map, in voxels. For the same blur in µm on every axis: **Blur within a slice** × the pixel size ÷ the slice step. | 3.0 | Staircase left: raise. |
+| **Blur within a slice** | The Gaussian's σ along Y and X, in voxels. | 1.5 | Jagged corners: raise. Fine detail lost: lower. |
+| **Keep the object in one piece** | If the blur splits the object, its skeleton, widened by one voxel, joins the pieces. Only the biggest piece is kept either way. | on | Off lets the blur cut a thin bridge; the smaller side goes. |
 
-- While a step is **running or staged**, **Save curation**, **a run switch**
-  and **switching patch** are unavailable. The staged shape is already in the
-  volume, and saving it would write a shape you have not accepted — Accept or
-  Discard first.
-- While a result is staged the side views are locked: anything you painted
-  would be silently undone by Discard.
-- Refine will not run while a Reshape session or a Batch Refine is open —
-  finish that first. The status line says which.
+### Active contour
 
----
+| Setting | What it does | Default | When to change |
+|---|---|---|---|
+| **Mode** | **Snap to edges**: geodesic active contour on the wall picture. **Inside vs outside brightness**: Chan-Vese on the prepared channel. | Snap to edges | Dim inside, no clean wall. |
+| **Orientation** | *3D* runs once on the whole region. A plane traces a sample of slices in 2D and rebuilds the rest. | 3D | Quicker, or Stop between slices: a plane. |
+| **Slices**, **Share**, **Slices traced** | Which slices a plane traces, evenly spread, first and last always in: a share (never fewer than 5), a fixed number, or every slice. At most 60. | 25 % | Rough rebuild between slices: raise. |
+| **Edge may move** | A limit on both sides, in µm: no voxel ends up further than this from the starting outline, out or in. Also the width of the Chan-Vese band. | 3.0 µm | Wall further out: raise. |
+| **Steps** | The number of contour steps, each about one voxel. | 100 | Stops short: raise. |
+| **Push outward** | The balloon force: + inflates, − deflates, 0 follows the edges only. Acts only where g is above **Edge gate** ÷ the size of the push. | 0 | Stuck inside: raise. |
+| **Weight inside**, **Weight outside** | Chan-Vese's λ₁ and λ₂. A voxel at the outline joins the inside when λ₁ × (its brightness − the inside mean)² is less than λ₂ × (its brightness − the outside mean)². Raise **Weight inside** to shrink the object, **Weight outside** to grow it. | 1.0 | Wrong size. |
 
-## Troubleshooting
+### Dilate/Erode, Guided Grow, Fill Holes, Flood Fill
 
-**A recipe is greyed in the Recipes menu.** Its line says why: no channel
-picked, no probability map on this patch, u-Segment3D not installed, or a
-voxel size that this patch has and the recipe's did not (or the other way
-round). With nothing selected, or a different object staged, every recipe is
-greyed and the first line of the menu says which.
+| Setting | What it does | Default | When to change |
+|---|---|---|---|
+| **Radius** | Dilate/Erode: steps of one voxel to the 6 face neighbours (3D) or the 4 in the plane, + to grow, − to shrink. In voxels. Growth fills only empty voxels. | 2 | As needed. |
+| **Orientation** | *3D*, or one plane, each slice changed on its own. | 3D | Fill Holes: a plane also fills a hole open above or below. |
+| **Max radius** | Guided Grow: the most one-voxel growth steps, in voxels. At most 15, the margin of the region read. | 5 | Gap still open: raise. |
+| **Confidence needed** | Guided Grow: the probability map, rescaled from 0 to 1 over the region around the object; a voxel must reach this to be taken. | 0.50 | Too little grows: lower. |
+| **Max size** | Flood Fill: a safety limit on the gap, in voxels. The gap must also touch the object and stay inside the region read. | 50,000 | Refused as too big: raise. |
 
-**A recipe stopped early.** The line under Preview says at which step; the
-status line keeps that step's own reason. The steps before it are still staged
-— Accept them, or Discard.
+### Settle onto the wall signal
 
-**Preview is greyed.** Read the status line — a greyed button shows no
-tooltip. Either no object is selected (*"Select an object first."*), or the
-method needs a channel and none is picked (*"Pick a channel first."*).
+| Setting | What it does | Default | When to change |
+|---|---|---|---|
+| **Wall type** | Which wall picture the band is split on (see below). The probability map needs no channel. | Membrane sheets | No membrane stain: Probability map. |
+| **Solve with** | How the band is shared out between the markers: see How it decides in [Settle onto the wall](#settle-onto-the-wall). | Sharp edge | Faint wall: Soft edge. |
+| **Edge may move** | The band's half-width, in µm on each side of the outline. | 2.0 µm | Wall further out: raise. |
+| **Steps** | Diffused edge: the number of label-diffusion rounds. | 10 | Rarely. |
 
-**Active contour's push does nothing.** Read the grey line under *Push
-outward* — if it says *No effect at this setting*, push harder or lower the
-*Edge gate* on the Advanced card.
+### The wall picture
 
-**Inside vs outside brightness makes the object too big (or too small).**
-Raise *Weight inside* to shrink it, or *Weight outside* to grow it.
+Active contour's Snap mode and Settle read a wall picture: a map from 0
+to 1, bright where a wall is. **Wall type** picks how it is made.
 
-**Smooth deleted a thin object.** Discard, then lower *Blur through depth* —
-the red block says how thick the object was.
+- **Membrane sheets**: [CLAHE](step3_terms.md#clahe) slice by slice, a
+  Gaussian blur, then the Sato [ridge filter](step3_terms.md#ridge-filters),
+  averaged half and half with the blurred channel. Bright on the membrane
+  itself.
+- **Membrane sheets plus shape**: 0.6 × Membrane sheets + 0.4 × Pinch
+  points, so the object's shape backs up a faint wall.
+- **Intensity edges**: CLAHE, then the gradient magnitude, which is bright
+  where brightness changes fastest: on both flanks of a thin membrane.
+- **Raw brightness**: the channel after CLAHE, with no filter.
+- **Vessel ridges**: CLAHE, then the Frangi filter, for rounded,
+  tube-like walls.
+- **Thin-faint ridges**: CLAHE, then the Meijering filter, for weak thin
+  walls.
+- **Probability map (from the reconstruction)**: one minus the
+  reconstruction's probability, rescaled: bright where it was least sure.
+- **Pinch points (shape)** and **Between the spines**: the object's own
+  shape, through its [distance transform](step3_terms.md#euclidean-distance-transform)
+  or its distance from its skeleton. They read no channel, and give Settle
+  nothing to stop on.
 
-**Settle did nothing.** Read the status line: it says whether the object is
-flush with its neighbours or already sits on its wall. If only a small share
-of the border faces background, there is little Settle is allowed to move. A
-wider *Edge may move* only helps when the wall is further out than the limit —
-the result says which one stopped it.
+The blur is **Blur** in **Advanced** for Active contour, and one pixel's
+width for Settle. The ridge filters look at scales of 1 to 9 voxels (Sato,
+1 and 2), not microns. So on deep slices the filter looks four times
+further in depth than across, on 2 µm slices with 0.5 µm pixels.
 
-**Settle made the object much bigger.** Check *Wall type*: a shape type
-(*Pinch points*, *Between the spines*) has no wall outside the object, so the
-outline grows to *Edge may move*. The amber line under the picker says so.
-Discard, and pick a wall type from the channel or the probability map.
+### Channel and preparation
 
-**Flood Fill says the empty space does not touch this object, or is open
-background.** The crosshair is on the wrong spot. Move it into the gap itself,
-against the object, in the side views, and Preview again.
+| Setting | What it does | Default | When to change |
+|---|---|---|---|
+| **Channel** | The image read. Remembered by name. | blank | Always, when shown. |
+| **Prepare the channel first** | Always in this order: **Even out depth** scales each slice so its mean matches the brightest slice. **Remove haze** subtracts a smooth background, slice by slice (a white top-hat with a disk of radius 15 pixels, like ImageJ's rolling ball). **Lift dim signal** takes a square root (gamma 0.5). **Despeckle** is a median filter, 2 voxels wide. **Local contrast** is CLAHE slice by slice, for the brightness mode only: a wall picture runs its own. | none | Deep slices dim. |
 
-**Dilate +10 twice gave the same as +20.** That is right: when a later step
-needs more room than the first step set aside, the region around the object
-grows, so chained steps are never cut off at its edge.
+### Advanced
 
-**Stop did not stop at once.** A *3D* Active contour and Settle cannot be
-interrupted once they have started; the strip reads *"Stopping..."* until they
-end. A plane orientation stops between two slices.
+| Setting | What it does | Default | When to change |
+|---|---|---|---|
+| **Hold the outline** | Diffused edge: u-Segment3D's clamp, how much of each voxel's starting label is put back at every diffusion round. 1 holds it exactly; 0 lets it dissolve. | 0.50 | Dissolves: raise. |
+| **Balance** | Sharp and Diffused edge: the watershed's compactness, which pulls toward a rounder shape over following the wall. Soft edge ignores it. | 0 | Spikes: raise. |
+| **Edge gate** | Snap: the push acts only where g, the edge-stopping value, is above the gate ÷ the size of the push. g is near 0.01 on a strong wall and near 1 on background. | 0.30 | No push: lower. |
+| **Blur** | Snap with Membrane sheets (plus shape) or Intensity edges: the Gaussian's σ on the channel before the walls are measured, in µm. | 2.0 µm | Noisy walls: raise. |
+| **Edge sharpness** | Snap: the wall picture E, from 0 to 1, becomes the edge-stopping value g = 1 / (1 + k·E²), with k this setting. The outline settles where g is lowest. Higher stops it harder at a faint wall. At 100, background stays near 1 and a strong wall drops near 0.01, so any **Edge gate** between 0 and 1 tells them apart. | 100 | Slides past: raise. |
+| **Smooth the join** | A plane: the Gaussian's σ, in µm along the axis the slices are stacked on, on the rebuilt object's distance map. | 1.5 µm | Ridges: raise. |
+| **Show the probability map** | Shows the map around the object, in every view. | off | Rarely. |
+| **Show what the tool sees** | In **Result**: adds the wall picture the last step read, as a layer. | off | To see why. |
 
-**The side views will not let me paint.** A result is staged (or a run is
-going). Accept or Discard first.
+## Messages
 
-**Show what the tool sees is grey.** The line where the legend goes says why:
-nothing is staged, the method uses no wall picture, or the last step of the
-chain used none.
+The lines the tab shows, what each one means and what to do. Numbers vary; the words do not.
 
-**The probability map will not show.** Read the amber line under its tick: no
-object is selected, or this patch has no probability map.
+| When you see it | What it means | What to do |
+|---|---|---|
+| "Select an object first." (Preview) | No object is selected. | — |
+| "Pick a channel first." (Preview) | The method reads a stain, and no **Channel** is picked. | — |
+| "Still working - wait, or press Stop." (Preview) | A step is still running. | Wait. |
+| "Chaining needs the same object. Accept or Discard first." (Preview) | The previewed steps belong to another object. | — |
+| "Stopped. The object is unchanged." (Stop) | Stop ended the step; nothing changed. | — |
+| "Voxel size unknown - these numbers are in voxels, not microns." (Result) | The patch has no voxel size. | Set it in Step 3. |
+| "38 % of this object's border faces background; the rest touches neighbours and was left alone." (Settle) | Only that share of the outline could move. | — |
+| "Shape-based walls are for splitting. For Settle, pick a channel wall type or the probability map, or with the default solver the outline will grow to the limit." (Wall type) | A shape wall type gives Settle nothing to stop on. | — |
+| "Local contrast is not used when the tool is looking for walls." (Prepare) | That preparation is skipped for walls: the wall picture runs its own. | — |
+| "Guided Grow (needs a probability map)" (Method list) | The patch has no probability map. | — |
+| "Nothing moved. The empty space at the crosshair does not touch this object." (Flood Fill) | The empty space at the crosshair is not next to the object. | Move the crosshair. |
+| "Nothing moved. The crosshair is outside the region around this object. Put the crosshair on or next to this object." (Flood Fill) | The crosshair is too far from the object. | — |
+| "Nothing moved. The empty space at the crosshair runs out past the region around this object, so it is open background, not a gap in it." (Flood Fill) | The space at the crosshair is open background. | — |
+| "Nothing moved: the blur was too small to change this object's shape at all." (Smooth) | The blur is too small to change the shape. | — |
+| "Nothing moved: the outline is already where the image puts it." (Contour) | The outline already fits the image. | — |
+| "Nothing moved: this object is boxed in by its neighbours on every side." (Dilate/Erode) | Neighbours touch the object on every side. | — |
+| "Nothing moved: no neighbouring voxel is above the probability threshold. Lower it, or raise 'Max radius'." (Guided Grow) | No voxel next to the object passes the threshold. | — |
+| "Nothing moved: this object has no enclosed cavity." (Fill Holes) | The object has no hole. | — |
+| "Nothing moved: there is no empty space connected to the crosshair, or it is bigger than 'Max size'." (Flood Fill) | No closed gap sits at the crosshair. | — |
+| "Nothing moved: this object's outline already touches its neighbours everywhere, and Settle only moves edges that face background." (Settle) | No part of the outline faces background. | — |
+| "Nothing moved: the wall signal already runs along this object's outline." (Settle) | The outline already sits on the wall. | — |
+| "Nothing moved. 'Push outward' is 0.2 and the Edge gate is 0.30 — below ±0.30 the push does nothing anywhere. Lower Edge gate under Advanced, or push harder." (Contour) | The push is below **Edge gate**. | — |
+| "Nothing moved: every move the outline tried went further than 3.0 um, so all were undone. Raise 'Edge may move'." (Contour) | Every move went past **Edge may move**. | — |
+| "Nothing moved: every move the outline tried was into a neighbouring object, and no other object ever loses a voxel." (Contour) | Every move ran into a neighbour. | — |
+| "Object 149 - nothing is left of it" (Status line) | The step would empty the object. | — |
+| "This removes the whole object. Nothing would be left of object 149. The object is 3 slices thick. Accept only if that is what you want - otherwise lower 'Blur through depth', or press Discard." then "Object 149 is held until you Accept or Discard, so it has not left the list yet." (Result) | **Accept** would delete the object. | — |
+| "This method does not use a wall picture." (Wall picture) | The method reads no wall. | — |
+| "The last step does not use a wall picture, so there is nothing to show." (Wall picture) | The last step read no wall. | — |
+| "Replace the saved recipe 'tidy' (Smooth -> Settle) with these 3 steps?" (Recipes) | A recipe of that name exists. | — |
+| "Add 'tidy' (3 steps) after the 2 steps already staged on object 149? Discard would then undo all 5." (Recipes) | Steps are already previewed on the object. | — |
+| "Stopped at 2/3 · Fill Holes — 'tidy'" (Recipes) | The recipe stopped at that step; the steps before it stay, waiting for Accept or Discard. | Accept or Discard. |
+| "The recipes file could not be read." (Recipes) | The saved recipes file is damaged. | Move the file aside. |
+| "→ Lasso or click points in the QC plot first" (Batch) | Nothing is selected on the plot. | — |
+| "→ No QC plot for this patch yet — extract QC features first." (Batch) | The patch has no QC plot yet. | — |
+| "→ The QC plot shows another patch — open this patch's plot first." (Batch) | The plot belongs to another patch. | — |
+| "Select one object in the viewer or the navigator to preview on." (Batch) | No object is picked for the preview. | — |
+| "Review the result, then Accept or Reject." (Batch) | The batch ran and waits for you. | — |
+| "Step 2 (Settle) uses Diffused edge, which needs too much memory to run on many objects at once. Save a copy of the recipe with Sharp edge or Soft edge on the Refine tab." (Batch) | That step needs too much memory for a batch. | — |
+| "Step 1 (Active contour) works in 3D, about 15–25 s per object — at most 20 objects in one batch. Pick fewer, or save the recipe with Orientation XY." (Batch) | A 3D contour batch takes at most 20 objects. | — |
+| "The probability map does not match this patch's size (it may be from before a downsample), so steps that read it cannot run here." (Batch) | The map was made at another size. | — |
+| "The channel does not match this patch's size, so steps that read it cannot run here. Pick another channel." (Batch) | The channel has another size than the patch. | — |
+| "Cancelling… a Settle step cannot stop halfway; the objects already started finish and are thrown away." (Batch) | Settle steps already started finish first. | Wait. |
+| "Batch Refine is already open — Accept, Reject or Cancel it there first." (Batch) | Another batch is open. | — |
+| "The last batch is still stopping — try again in a moment." (Batch) | The last batch is still stopping. | Wait. |
+| "Step 3 is busy with another job — try again when it finishes." (Batch) | Another Step 3 job is running. | Wait. |
+| "Accept or Discard the change on screen first." (Batch) | A change on the tab waits for you. | — |
 
-**Guided Grow is greyed in the list.** This patch has no probability map from
-the reconstruction; the item's own text says so. Dilate/Erode or Settle work
-without one.
+## Problems
 
-**Where did Guided Grow's "Image" and "Both" sources go?** Retired. Growing
-into voxels that looked like the object's interior took about 82 % of the
-region on membrane data and leaked straight out of an open top; Guided Grow
-reads the probability map only.
+What to do when the tab's own line is not enough.
 
-**Where did the "Image weight" knob go?** Retired. It did nothing at all on a
-patch without a probability map, which is most patches. To steer the outline
-by the reconstruction's confidence now, pick *Probability map* as the *Wall
-type*.
+### Nothing moved
 
-**Where did the image picker on each method go?** There is one **Channel**
-picker for the whole tab now, with one **Prepare the channel first** list, and
-it appears only for a method that reads a channel.
+A Preview that changes nothing leaves the object as it was. The status line
+says why, in a sentence that starts Nothing moved.
+
+- **Settle onto the wall signal** moves only outline that faces background.
+  An object touched by neighbours all round has nothing to move.
+- **Active contour**: is the line under **Push outward** amber, starting No
+  effect? Then the push does not beat **Edge gate**. Raise **Push outward**,
+  or lower **Edge gate** in **Advanced**.
+- **Edge gate** is the level the push must beat before it acts at all. A
+  push no bigger than the gate acts nowhere. The formula is under
+  [Advanced](#advanced).
+- Every move went past **Edge may move**, so all were undone. Raise it.
+- **Flood Fill** fills the empty space at the crosshair. Scroll the side
+  views until the crosshair sits in that space. It must touch the object
+  and be closed in on every side.
+- In a chain, only that step is dropped. The steps before it stay.
+
+The table above lists every reason.
+
+### A step removed the whole object
+
+A step can leave nothing of the object, most often a big blur on a thin
+one. As a rule of thumb, keep **Blur through depth** under about half the
+object's depth in slices. The object is not deleted yet: **Accept** reads
+**Delete object N**, N being its number. A red line in **Result**
+says so. To keep the object, press **Discard**, then lower the blur or the
+radius. Settle never empties an object: it changes nothing instead.
+
+### Preview cannot be pressed
+
+**Preview** stays grey until it can run, and the status line says what is
+missing. With no object selected, it reads "Select an object first." When
+the method reads a stain and no **Channel** is picked, it reads "Pick a
+channel first." While a step or a recipe runs, **Preview** waits: press
+**Stop** to end it. Hovering over a grey button shows nothing, so read the
+status line.
+
+### Settle made the object much bigger
+
+**Wall type** is a shape type. Its picture is bright everywhere outside
+the object, so the watershed finds no wall in the band and the outline
+runs to **Edge may move**. Pick a channel type or the probability map.
+
+### A recipe stopped early
+
+The line under **Preview** says where. The steps before it stay, waiting
+for **Accept** or **Discard**.
+
+## Related
+
+The other tools that change an object, and the window that runs a recipe on many.
+
+- [Reshaping an object](annotator_3d_reshape.md): cut one object into several.
+- [Fill between slices](annotator_3d_refinement.md): draw a few slices and fill the ones between.
+- [Adding many objects](annotator_3d_add.md): fill empty space with new objects.
+- [Label Navigator](annotator_3d_navigator.md): pick the object, and open **⚙ Batch Refine…**.
+- [Terms used in Step 3](step3_terms.md): what each word in these guides means.

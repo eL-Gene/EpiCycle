@@ -36,7 +36,7 @@ from ...ui_shell._stack_row_delegate import (
     StackListWidget, StackRowDelegate, list_cap_px)
 from ...ui_shell.theme import (
     DIM_LABEL_STYLE, PANEL_CARD_BG, PANEL_CARD_BORDER, PANEL_CHIP_CHECKED_BG,
-    PANEL_CHIP_CHECKED_BORDER, PANEL_COLHEAD_STYLE, PANEL_GOLD,
+    PANEL_CHIP_CHECKED_BORDER, PANEL_COLHEAD_STYLE, PANEL_GOLD, STEP2_ACCENT,
     PANEL_SLICES_HEADER_STYLE, PANEL_VALUE_STYLE, PANEL_ZERO_COLOR)
 from . import _step2_text as T
 
@@ -52,7 +52,7 @@ ROW_PALETTE = {
     "chk_mark": QColor("#1d1e24"),
     "warn": QColor("#e6c26a"),
 }
-ROW_ACCENT = PANEL_GOLD
+ROW_ACCENT = STEP2_ACCENT
 #: the property the training lock sets on a list so the painter dims its rows
 LOCK_PROPERTY = "step2Locked"
 #: the key-burst wait before Up / Down load the patch (D18)

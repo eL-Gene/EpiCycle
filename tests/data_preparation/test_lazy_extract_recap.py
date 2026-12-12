@@ -1100,7 +1100,7 @@ class TestDeletePatch:
 
     def test_delete_removes_file_registry_stage_and_sig(
             self, app, tmp_path, monkeypatch):
-        from qtpy.QtWidgets import QMessageBox
+        from napari_epicycle.ui_shell import theme
         from napari_epicycle.data_preparation._paths import step1_patches_dir
         from napari_epicycle.data_preparation._state import load_state
 
@@ -1112,8 +1112,8 @@ class TestDeletePatch:
         assert name in ctl.extracted_patches
         assert box_signature(box.tolist()) in ctl._committed_box_sigs
 
-        monkeypatch.setattr(QMessageBox, "question",
-                            lambda *a, **k: QMessageBox.Yes)   # confirm
+        monkeypatch.setattr(theme, "themed_question",
+                            lambda *a, **k: True)              # confirm
         ctl._on_delete_patch(name)
 
         assert not tiff.exists() and not side.exists()   # files gone
@@ -1123,13 +1123,13 @@ class TestDeletePatch:
         assert box_signature(box.tolist()) not in ctl._committed_box_sigs  # sig freed
 
     def test_delete_declined_keeps_everything(self, app, tmp_path, monkeypatch):
-        from qtpy.QtWidgets import QMessageBox
+        from napari_epicycle.ui_shell import theme
         from napari_epicycle.data_preparation._paths import step1_patches_dir
 
         ctl, ws, _box_used = self._extract_one(app, tmp_path, "del2")
         name = "kidney_patch_1"
-        monkeypatch.setattr(QMessageBox, "question",
-                            lambda *a, **k: QMessageBox.No)    # decline
+        monkeypatch.setattr(theme, "themed_question",
+                            lambda *a, **k: False)             # decline
         ctl._on_delete_patch(name)
 
         assert (step1_patches_dir(ws) / f"{name}.tiff").exists()   # nothing removed
@@ -1304,7 +1304,6 @@ class TestTrimFlow:
     def test_trim_shrinks_disk_and_stage_absolute_range(
             self, app, tmp_path, monkeypatch):
         import json
-        from qtpy.QtWidgets import QMessageBox
         from napari_epicycle.data_preparation._paths import step1_patches_dir
         from napari_epicycle.data_preparation.logic import (
             extract_patches_from_shapes,
@@ -1328,8 +1327,9 @@ class TestTrimFlow:
 
         # Choose Z [2, 6] (current-patch coords), confirm Yes, trim.
         ctl.selected_z_range = (2, 6)
-        monkeypatch.setattr(QMessageBox, "question",
-                            lambda *a, **k: QMessageBox.Yes)
+        from napari_epicycle.ui_shell import theme
+        monkeypatch.setattr(theme, "themed_question",
+                            lambda *a, **k: True)               # Yes
         ctl._on_set_zrange_clicked()
         _drive_trim(ctl, app)
 
@@ -1361,7 +1361,6 @@ class TestTrimFlow:
 
     def test_trim_declined_changes_nothing(self, app, tmp_path, monkeypatch):
         import json
-        from qtpy.QtWidgets import QMessageBox
         from napari_epicycle.data_preparation._paths import step1_patches_dir
 
         ctl, ws, arr, box = self._extract_one(app, tmp_path, "trimno")
@@ -1375,8 +1374,9 @@ class TestTrimFlow:
         before_stage = ctl.extracted_patches[name]["data"].shape
 
         ctl.selected_z_range = (2, 6)
-        monkeypatch.setattr(QMessageBox, "question",
-                            lambda *a, **k: QMessageBox.No)     # decline
+        from napari_epicycle.ui_shell import theme
+        monkeypatch.setattr(theme, "themed_question",
+                            lambda *a, **k: False)              # decline
         ctl._on_set_zrange_clicked()
 
         # Nothing launched, nothing changed on disk or in the stage.
@@ -1402,16 +1402,16 @@ class TestTrimFlow:
 
     def test_hard_guard_blocks_reentry_while_running(
             self, app, tmp_path, monkeypatch):
-        from qtpy.QtWidgets import QMessageBox
         out = tmp_path / "ws_guard"
         out.mkdir()
         ctl = _extract_controller(app, None, None, {}, {}, [], str(out))
         _seed_trim_state(ctl)
         ctl._trim_running = True                 # a trim is already in flight
         called = []
+        from napari_epicycle.ui_shell import theme
         monkeypatch.setattr(
-            QMessageBox, "question",
-            lambda *a, **k: (called.append(1), QMessageBox.Yes)[1])
+            theme, "themed_question",
+            lambda *a, **k: (called.append(1), True)[1])
         ctl.widget.extracted_roi_list.addItem("kidney_patch_1")
         ctl.widget.extracted_roi_list.setCurrentRow(0)
         ctl.selected_z_range = (2, 6)
@@ -1523,12 +1523,12 @@ class TestTrimFlow:
         _seed_trim_state(ctl)
         ctl._trim_running = True
         ctl._set_export_status = lambda *a, **k: None
-        from qtpy.QtWidgets import QMessageBox
+        from napari_epicycle.ui_shell import theme
         shown = {"n": 0}
         monkeypatch.setattr(
-            QMessageBox, "question",
+            theme, "themed_question",
             lambda *a, **k: shown.__setitem__("n", shown["n"] + 1) or
-            QMessageBox.No)
+            False)
         ctl._on_delete_patch("p")
         assert shown["n"] == 0                    # guarded out before the confirm
 

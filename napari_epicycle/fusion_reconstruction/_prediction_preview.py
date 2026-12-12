@@ -16,6 +16,10 @@ Everything here runs on the window's worker thread:
 * :func:`read_header` reads a ``.npy`` file's shape from its header (a
   ``with open()`` block), so a patch above ``PRED_MAX_VOXELS`` is refused
   before any array is read;
+* :func:`load_pass` reads both maps of one pass (:func:`load_map` each),
+  :func:`load_all` the six maps of the three passes for "All three" (the
+  headers first, under the lower ``PRED_ALL_MAX_VOXELS``; the reads one
+  after the other); :func:`load_view` picks one by the window's tab;
 * :func:`load_map` reads ONE file fully into memory (never mapped: a mapped
   file cannot be replaced or moved on Windows while the window is open) and
   keeps it -- the probability as an 8-bit volume through the fixed
@@ -29,13 +33,12 @@ Everything here runs on the window's worker thread:
   the codes say.  The brightness is stretched once for the whole patch
   (1-99 %), not slice by slice as Cellpose normalises.
 
-The main thread only cuts one plane per pane (:func:`plane`,
-:func:`flow_plane`), thins it to about twice the pane's size
-(:func:`thin`: a step through the rows and columns, so a slider move costs
-the same at any patch size) and colours it (:func:`render_prob`,
-:func:`render_flow` -- the flow angle per drawn plane --,
-:func:`render_image`); every picture is a C-contiguous
-``uint8 (rows, cols, 3)`` array.
+The main thread only cuts one plane per picture (:func:`plane`,
+:func:`flow_plane`), thins it to about twice the drawn size and colours it
+(:func:`render_prob`, :func:`render_flow` -- the flow angle per drawn
+plane --, :func:`render_composite`: every channel the model was given in
+its own colour, named by :func:`input_channels`); every picture is a
+C-contiguous ``uint8 (rows, cols, 3)`` array.
 """
 from __future__ import annotations
 
@@ -50,12 +53,16 @@ from . import _step3_pr_text as T
 
 #: the passes, in the window's order
 PASSES = ("xy", "xz", "yz")
+#: the window's tabs: one pass, or "all" (the three passes at once)
+VIEWS = PASSES + ("all",)
 #: the two maps of a pass (the file names' last word)
 KINDS = ("probs", "flows")
 #: the probability's fixed colour range (Cellpose logits)
 PRED_PROB_LIMITS = (-6.0, 6.0)
 #: the largest patch the window reads (Z x Y x X)
 PRED_MAX_VOXELS = 200_000_000
+#: the largest patch "All three" reads (its six maps are held at once)
+PRED_ALL_MAX_VOXELS = 60_000_000
 #: the slider's axis per pass: the plane follows the pass
 SLIDER_AXIS = {"xy": "z", "xz": "y", "yz": "x"}
 _PLANE_AXIS = {"xy": 0, "xz": 1, "yz": 2}
@@ -66,20 +73,32 @@ _SAMPLE_STEP = 4
 
 
 class PreviewTooLarge(ValueError):
-    """The patch has more than ``PRED_MAX_VOXELS`` voxels; ``shape`` is its
-    Z, Y, X."""
+    """The patch has more voxels than the tab *view* reads
+    (``PRED_MAX_VOXELS`` for one pass, ``PRED_ALL_MAX_VOXELS`` for "All
+    three"); ``shape`` is its Z, Y, X."""
 
-    def __init__(self, shape):
+    def __init__(self, shape, view: str = "xy"):
         super().__init__(tuple(shape))
         self.shape = tuple(int(v) for v in tuple(shape)[-3:])
+        self.view = str(view)
+        self.limit = view_limit(self.view)
 
 
-def too_large_sentence(shape) -> str:
-    """The refusal, with the patch's size and the limit."""
+def view_limit(view: str) -> int:
+    """The most voxels a tab reads: fewer for "All three", which holds its
+    six maps at once."""
+    return PRED_ALL_MAX_VOXELS if view == "all" else PRED_MAX_VOXELS
+
+
+def too_large_sentence(shape, view: str = "xy") -> str:
+    """The refusal of the tab *view*, with the patch's size and that tab's
+    limit."""
     z, y, x = (tuple(int(v) for v in tuple(shape)[-3:]) + (0, 0, 0))[:3]
-    return T.S3_PRED_TOO_LARGE.format(
+    template = T.S3_PRED_TOO_LARGE_ALL if view == "all" \
+        else T.S3_PRED_TOO_LARGE
+    return template.format(
         size=f"{z} × {y} × {x}",
-        limit=f"{PRED_MAX_VOXELS // 1_000_000:,}")
+        limit=f"{view_limit(view) // 1_000_000:,}")
 
 
 # ── files ──────────────────────────────────────────────────────────────────
@@ -111,9 +130,10 @@ def voxels(shape: Sequence[int]) -> int:
     return int(math.prod(dims)) if dims else 0
 
 
-def check_size(shape: Sequence[int]) -> None:
-    if voxels(shape) > PRED_MAX_VOXELS:
-        raise PreviewTooLarge(tuple(shape))
+def check_size(shape: Sequence[int], view: str = "xy") -> None:
+    """Refuse a patch over the tab *view*'s limit (before any array)."""
+    if voxels(shape) > view_limit(view):
+        raise PreviewTooLarge(tuple(shape), view)
 
 
 def _load_full(path) -> np.ndarray:
@@ -192,6 +212,63 @@ def load_map(cache_dir, stem: str, pass_: str, kind: str) -> Dict[str, Any]:
         out["comps"] = arr
         out["lo"], out["hi"] = flow_bounds(arr)
     return out
+
+
+def view_passes(view: str) -> Tuple[str, ...]:
+    """The passes a tab shows: one, or all three for ``"all"``."""
+    if view == "all":
+        return PASSES
+    if view not in PASSES:
+        raise ValueError(f"unknown view: {view!r}")
+    return (view,)
+
+
+def check_view(cache_dir, stem: str, view: str) -> Tuple[int, int, int]:
+    """Every header the tab will read, before any array: the size limit
+    (the lower one for "All three").  Returns the patch's Z, Y, X."""
+    shape = None
+    for pass_ in view_passes(view):
+        for kind in KINDS:
+            head = read_header(map_path(cache_dir, stem, pass_, kind))
+            check_size(head, view)
+            shape = shape or tuple(int(v) for v in head[-3:])
+    return shape
+
+
+def load_pass(cache_dir, stem: str, pass_: str) -> Dict[str, Any]:
+    """Both maps of one pass: ``{"pass", "shape", "prob", "comps", "lo",
+    "hi"}`` (the probability as an 8-bit volume, the flows as stored).
+    Both headers are read before either array."""
+    check_view(cache_dir, stem, pass_)
+    prob = load_map(cache_dir, stem, pass_, "probs")
+    flows = load_map(cache_dir, stem, pass_, "flows")
+    if tuple(prob["shape"]) != tuple(flows["shape"]):
+        raise ValueError(f"the {pass_} maps differ in shape: "
+                         f"{prob['shape']} and {flows['shape']}")
+    return {"pass": pass_, "shape": tuple(prob["shape"]),
+            "prob": prob["prob"], "comps": flows["comps"],
+            "lo": flows["lo"], "hi": flows["hi"]}
+
+
+def load_all(cache_dir, stem: str) -> Dict[str, Any]:
+    """"All three": the six maps, the headers first (under
+    ``PRED_ALL_MAX_VOXELS``), then one pass after another.
+    ``{"pass": "all", "shape", "passes": {pass: load_pass(...)}}``."""
+    check_view(cache_dir, stem, "all")
+    passes = {}
+    for pass_ in PASSES:
+        passes[pass_] = load_pass(cache_dir, stem, pass_)
+    shapes = {tuple(m["shape"]) for m in passes.values()}
+    if len(shapes) != 1:
+        raise ValueError(f"the passes differ in shape: {sorted(shapes)}")
+    return {"pass": "all", "shape": shapes.pop(), "passes": passes}
+
+
+def load_view(cache_dir, stem: str, view: str) -> Dict[str, Any]:
+    """What one tab reads: :func:`load_pass` or :func:`load_all`."""
+    if view == "all":
+        return load_all(cache_dir, stem)
+    return load_pass(cache_dir, stem, view)
 
 
 # ── what the model saw ─────────────────────────────────────────────────────
@@ -329,13 +406,29 @@ def _model_name(manifest: Dict[str, Any]) -> str:
     return short
 
 
+def _diameter(manifest: Dict[str, Any], seg) -> Optional[float]:
+    """The diameter Cellpose was given, in pixels (``diameter_px``, else
+    the config's ``diameter``); ``None`` when none was (0 / absent)."""
+    for value in (manifest.get("diameter_px"),
+                  seg.get("diameter") if isinstance(seg, dict) else None):
+        try:
+            d = float(value)
+        except (TypeError, ValueError):
+            continue
+        if d > 0 and math.isfinite(d):
+            return d
+    return None
+
+
 def recorded(manifest: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """``{"codes", "axes", "one_channel"}`` from a prediction manifest
-    (``None`` codes / axes when there is none, or when the manifest records
-    the channel to segment as blank: ``channels: null``).  A manifest
-    without the ``one_channel`` key ran on every channel it was asked to."""
+    """``{"codes", "axes", "one_channel", "diameter_px"}`` from a
+    prediction manifest (``None`` codes / axes when there is none, or when
+    the manifest records the channel to segment as blank:
+    ``channels: null``).  A manifest without the ``one_channel`` key ran on
+    every channel it was asked to."""
     if not isinstance(manifest, dict):
-        return {"codes": None, "axes": None, "one_channel": False}
+        return {"codes": None, "axes": None, "one_channel": False,
+                "diameter_px": None}
     seg = manifest.get("seg_config") or {}
     codes = seg.get("channels") if isinstance(seg, dict) else None
     if not isinstance(codes, (list, tuple)) or len(codes) < 2:
@@ -343,7 +436,8 @@ def recorded(manifest: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     axes = manifest.get("axes")
     return {"codes": None if codes is None else list(codes),
             "axes": axes if isinstance(axes, str) else None,
-            "one_channel": manifest.get("one_channel") is True}
+            "one_channel": manifest.get("one_channel") is True,
+            "diameter_px": _diameter(manifest, seg)}
 
 
 def window_lines(manifest: Optional[Dict[str, Any]], run: str) -> Dict[str, str]:
@@ -396,16 +490,16 @@ def left_caption(image: Optional[Dict[str, Any]]) -> str:
 
 
 def load_open(cache_dir, stem: str, stack_path, manifest_path,
-              run: str, pass_: str = "xy", kind: str = "probs",
+              run: str, view: str = "xy",
               resolve: Optional[Callable] = None) -> Dict[str, Any]:
-    """The window's first read: the size limit (the chosen map's header),
-    the manifest, the patch rebuilt as the model saw it and the chosen map.
-    ``{"lines", "image", "caption", "map", "shape", "shape_changed"}``;
-    a patch whose shape no longer matches its prediction keeps the map only
-    (``image`` None, ``shape_changed`` True)."""
+    """The window's first read: the size limit (every header the tab
+    reads), the manifest, the patch rebuilt as the model saw it and the
+    tab's maps (:func:`load_view`).  ``{"lines", "image", "caption",
+    "map", "shape", "shape_changed", "diameter_px"}``; a patch whose shape
+    no longer matches its prediction keeps the maps only (``image`` None,
+    ``shape_changed`` True)."""
     from . import _step3_manifests as S
-    first = map_path(cache_dir, stem, pass_, kind)
-    check_size(read_header(first))
+    check_view(cache_dir, stem, view)
     manifest = S.read_prediction_manifest(manifest_path)
     rec = recorded(manifest)
     try:
@@ -416,14 +510,15 @@ def load_open(cache_dir, stem: str, stack_path, manifest_path,
         print(f"[STEP3-PRED] {stem}: the patch no longer reads as predicted "
               f"({exc})")
         image = None
-    the_map = load_map(cache_dir, stem, pass_, kind)
+    the_map = load_view(cache_dir, stem, view)
     changed = image is None or (
         tuple(image["shape"]) != tuple(the_map["shape"]))
     if changed:
         image = None
     return {"lines": window_lines(manifest, run), "image": image,
             "caption": left_caption(image), "map": the_map,
-            "shape": tuple(the_map["shape"]), "shape_changed": changed}
+            "shape": tuple(the_map["shape"]), "shape_changed": changed,
+            "diameter_px": rec.get("diameter_px")}
 
 
 # ── planes and pictures (main thread) ──────────────────────────────────────
@@ -499,6 +594,88 @@ def render_flow(down: np.ndarray, across: np.ndarray, lo: float,
     rgb[..., 2] = np.clip(mag * (np.cos(angles + 4 * np.pi / 3) + 1), 0,
                           255).astype("uint8")
     return rgb
+
+
+#: each channel's colour in the composite and on its chip: the colour its
+#: Cellpose code names (1 red, 2 green, 3 blue), whatever its role; grey
+#: for a one-channel image and for code 0 (every channel averaged)
+CHANNEL_GREY = (255, 255, 255)
+CHANNEL_RED = (255, 0, 0)
+CHANNEL_GREEN = (0, 255, 0)
+CHANNEL_BLUE = (0, 0, 255)
+CODE_COLOURS = {1: CHANNEL_RED, 2: CHANNEL_GREEN, 3: CHANNEL_BLUE}
+
+
+def chip_name(item: str) -> str:
+    """A channel box's item as a chip names it: "1: red" -> "1 red"."""
+    return str(item).replace(": ", " ", 1)
+
+
+def code_colour(code) -> Tuple[int, int, int]:
+    """The colour a Cellpose channel code names (grey for any other)."""
+    try:
+        return CODE_COLOURS.get(int(code), CHANNEL_GREY)
+    except (TypeError, ValueError):
+        return CHANNEL_GREY
+
+
+def input_channels(image: Optional[Dict[str, Any]]) -> list:
+    """Every channel the model was given, in its order: ``[(name, (r, g,
+    b), key, tip), ...]`` -- each drawn in the colour its code names, *key*
+    the image's volume (``"seg"`` / ``"helper"``), *tip* its role in the
+    channel boxes' words.  One or two today, by Cellpose's codes; a backend
+    that gives its model n channels lists n here, and the window draws and
+    keys them all with no other change."""
+    if not image:
+        return []
+    mode = image.get("mode")
+    c1, c2 = image.get("codes") or (None, 0)
+    if mode == "one":
+        return [(T.PRED_CHIP_ONLY_CHANNEL, CHANNEL_GREY, "seg",
+                 T.PRED_LEFT_ONE_CHANNEL)]
+    if mode == "avg":
+        return [(T.PRED_CHIP_ALL_CHANNELS, CHANNEL_GREY, "seg",
+                 T.PRED_LEFT_GRAY_AVG)]
+    seg_item = _item(T.S3_CHAN1_ITEMS, c1)
+    out = [(chip_name(seg_item), code_colour(c1), "seg",
+            T.PRED_CHIP_TIP.format(role=T.PRED_ROLE_SEGMENT,
+                                   item=seg_item))]
+    if mode == "pair" and image.get("helper") is not None:
+        help_item = _item(T.S3_CHAN2_ITEMS, c2)
+        out.append((chip_name(help_item), code_colour(c2), "helper",
+                     T.PRED_CHIP_TIP.format(role=T.PRED_ROLE_HELPER,
+                                            item=help_item)))
+    return out
+
+
+def channel_note(image: Optional[Dict[str, Any]]) -> str:
+    """The words after the chips: that every channel was averaged, or that
+    the channel shown is a guess (a one-channel image needs none)."""
+    if not image:
+        return ""
+    mode = image.get("mode")
+    if mode == "avg":
+        return T.PRED_CHIP_AVERAGED
+    if mode != "one" and image.get("guessed"):
+        c1 = (image.get("codes") or (1, 0))[0]
+        return T.PRED_CHIP_GUESSED.format(n=c1 if c1 else 1)
+    return ""
+
+
+def render_composite(planes: Sequence[np.ndarray],
+                     colours: Sequence[Sequence[int]]) -> np.ndarray:
+    """The planes of every channel the model was given, each in its own
+    colour, added: a grey channel alone is its plane in grey; channel 2
+    (green) to segment with helper channel 1 (red) is
+    :func:`render_image`'s pair."""
+    if not len(planes):
+        raise ValueError("no channel to draw")
+    out = np.zeros(np.asarray(planes[0]).shape + (3,), dtype=np.float32)
+    for pl, rgb in zip(planes, colours):
+        weight = np.asarray(rgb, dtype=np.float32) / 255.0
+        out += np.asarray(pl, dtype=np.float32)[..., np.newaxis] * weight
+    return np.ascontiguousarray(np.clip(np.rint(out), 0, 255),
+                                dtype=np.uint8)
 
 
 def render_image(seg: np.ndarray, helper: Optional[np.ndarray] = None

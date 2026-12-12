@@ -120,7 +120,7 @@ def test_a_150_million_box_refuses_preview_and_names_100_million():
     block = AP.preview_block(s)
     assert block == AP.over_limit_line(HUNDRED_FIFTY)
     assert block == ("This box is 150.0 million voxels; the limit for cells "
-                     "is 100 million. Shrink it with Numbers… or pick S, M "
+                     "is 100 million. Shrink it with Size & position… or pick S, M "
                      "or L.")
     # the whole patch names its ceiling the same way
     assert AP.whole_too_big_line(150 * MILLION) == (

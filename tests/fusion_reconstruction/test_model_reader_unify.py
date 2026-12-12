@@ -595,7 +595,8 @@ class TestRegistryActionStep2Run:
             "run_id": "default",
             "human_label": "default · lateral · round_00",
         })
-        assert ctrl.ui.refine_init_combo.currentText() == "From HITL model"
+        assert ctrl.ui.refine_init_combo.currentText() == (
+            "Trained on your 2D slices")
         # 2026-06-24 display fix: the source combo stores the path as
         # item-DATA (text is the friendly label).
         assert ctrl.ui.refinement_source_combo.currentData() == str(f)
@@ -615,7 +616,8 @@ class TestRegistryActionStep2Run:
             "weights_path": str(f),
             "run_id": "default",
         })
-        assert ctrl.ui.refine_init_combo.currentText() == "From HITL model"
+        assert ctrl.ui.refine_init_combo.currentText() == (
+            "Trained on your 2D slices")
         assert ctrl.ui.refinement_source_combo_axial.currentData() == str(f)
         assert ctrl.ui.refinement_source_combo.currentData() is None
 

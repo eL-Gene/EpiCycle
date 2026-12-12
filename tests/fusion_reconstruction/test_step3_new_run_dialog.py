@@ -245,3 +245,135 @@ class TestGroupStep3Sources:
         assert cls._format_run_label(None) == "(default)"
         assert cls._format_run_label("") == "(default)"
         assert cls._format_run_label("cells") == "cells"
+
+
+# ----------------------------------------------------------------------------
+# The controller deletes the New Run dialog once it returns
+# ----------------------------------------------------------------------------
+
+class TestNewRunDialogIsDeletedAfterItReturns:
+    """``_on_new_run_clicked`` builds the dialog with the Step 3 panel as
+    its parent.  A dialog nothing deletes stays a hidden child of the panel
+    for the whole session, one more per New Run."""
+
+    @pytest.mark.parametrize("accepted", [False, True])
+    def test_the_dialog_is_gone_after_exec(self, monkeypatch, accepted):
+        import gc
+        import os
+        import weakref
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from qtpy.QtCore import QCoreApplication, QEvent
+        from qtpy.QtWidgets import QApplication, QWidget
+
+        app = QApplication.instance() or QApplication([])
+        from napari_epicycle.fusion_reconstruction import _new_run_dialog
+        from napari_epicycle.fusion_reconstruction.controller import (
+            FusionReconstructionController,
+        )
+
+        made = []
+
+        class _Dlg(_new_run_dialog.NewRunDialog):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                made.append(weakref.ref(self))
+
+            def exec_(self):
+                return 1 if accepted else 0
+
+            def get_result(self):
+                return None  # an accepted dialog without a result stops too
+
+        monkeypatch.setattr(_new_run_dialog, "NewRunDialog", _Dlg)
+        panel = QWidget()
+        try:
+            c = FusionReconstructionController.__new__(
+                FusionReconstructionController)
+            c.working_dir = "/ws"
+            c.ui = panel
+
+            class _SM:
+                def list_run_ids(self):
+                    return ["default"]
+
+            c.state_manager = _SM()
+            c._list_pretrained_names = lambda: ["cyto3"]
+            c._list_step2_run_sources = lambda: []
+            c._list_step3_refined_sources = lambda: []
+            c._on_new_run_clicked()
+            assert len(made) == 1
+            # two turns: the dialog goes in the first, and PyQt drops the
+            # lambda slots that hold it (deleted later themselves) in the
+            # second
+            for _ in range(2):
+                QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+                app.processEvents()
+                gc.collect()
+            assert made[0]() is None, "the New Run dialog was never deleted"
+            assert not panel.findChildren(_Dlg)
+        finally:
+            panel.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+class TestManageRunsPanelIsDeletedAfterItReturns:
+    """Manage Runs is opened the same way as New Run (parented to the panel,
+    ``exec_()``), so it follows the same rule."""
+
+    def test_the_panel_is_gone_after_exec(self, monkeypatch):
+        import gc
+        import os
+        import weakref
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from qtpy.QtCore import QCoreApplication, QEvent
+        from qtpy.QtWidgets import QApplication, QDialog, QWidget
+
+        app = QApplication.instance() or QApplication([])
+        from napari_epicycle.fusion_reconstruction import _manage_runs_panel
+        from napari_epicycle.fusion_reconstruction.controller import (
+            FusionReconstructionController,
+        )
+
+        made = []
+
+        class _Panel(QDialog):
+            def __init__(self, runs, active, *, parent=None, **_kw):
+                super().__init__(parent)
+                made.append(weakref.ref(self))
+
+            def set_summaries_provider(self, fn):
+                pass
+
+            def exec_(self):
+                return 0
+
+        monkeypatch.setattr(_manage_runs_panel, "ManageRunsPanel", _Panel)
+        host = QWidget()
+        try:
+            c = FusionReconstructionController.__new__(
+                FusionReconstructionController)
+            c.working_dir = "/ws"
+            c.ui = host
+
+            class _SM:
+                def get_active_run_id(self):
+                    return "default"
+
+                def get_default_run_nested(self):
+                    return False
+
+            c.state_manager = _SM()
+            c._list_runs_for_ui = lambda: []
+            c._refresh_run_picker = lambda: None
+            c._on_manage_runs_clicked()
+            assert len(made) == 1
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+            app.processEvents()
+            gc.collect()
+            assert made[0]() is None, "the Manage Runs panel was never deleted"
+            assert not host.findChildren(_Panel)
+        finally:
+            host.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

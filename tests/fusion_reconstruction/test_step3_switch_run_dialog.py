@@ -28,7 +28,7 @@ def _fn():
 class TestFormatRunLabel:
 
     def test_display_and_handle_differ(self):
-        assert _fn()("cells_v1", "Cells v1") == "Cells v1 (handle: cells_v1)"
+        assert _fn()("cells_v1", "Cells v1") == "Cells v1 (folder: cells_v1)"
 
     def test_no_display_name_falls_back_to_handle(self):
         assert _fn()("cells_v1", None) == "cells_v1"
@@ -41,7 +41,7 @@ class TestFormatRunLabel:
         assert _fn()("cells_v1", "cells_v1") == "cells_v1"
 
     def test_whitespace_trimmed(self):
-        assert _fn()("  cells_v1  ", "  Cells v1  ") == "Cells v1 (handle: cells_v1)"
+        assert _fn()("  cells_v1  ", "  Cells v1  ") == "Cells v1 (folder: cells_v1)"
 
     def test_default_run(self):
-        assert _fn()("default", "Default") == "Default (handle: default)"
+        assert _fn()("default", "Default") == "Default (folder: default)"

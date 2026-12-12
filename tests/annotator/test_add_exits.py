@@ -1,7 +1,7 @@
 """Every exit of Add removes exactly its artefacts (B2.5).
 
 Columns: cand, walls, balls, box overlay, side callbacks, preview worker,
-info worker, Numbers..., run guide + dark cache.  The real orchestrator on
+info worker, Size & position..., run guide + dark cache.  The real orchestrator on
 the Qt-free harness; the box overlay and the Numbers dialog are recorded by
 the harness stubs.
 """

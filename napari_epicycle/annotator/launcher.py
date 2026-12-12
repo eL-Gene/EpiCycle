@@ -913,7 +913,7 @@ def _tabify_native_with_epicycle(
         exclude_titles={
             native_dock_name,
             "EpiCycle Workflow Sidebar",
-            "EpiCycle Run + Artifact History",
+            "EpiCycle Session History",
         },
     )
     if host is None or host is native_dock:

@@ -210,7 +210,8 @@ class LossCollapsible(QWidget):
     toggled = Signal(bool)
 
     def __init__(self, loss_plot: QWidget, view_combo: Optional[QWidget] = None,
-                 parent: Optional[QWidget] = None):
+                 parent: Optional[QWidget] = None,
+                 help_factory: Optional[Callable[[QWidget], QWidget]] = None):
         super().__init__(parent)
         self._plot = loss_plot
         self._live_caption = ""
@@ -244,6 +245,12 @@ class LossCollapsible(QWidget):
         self.view_combo = view_combo
         if view_combo is not None:
             h.addWidget(view_combo)
+        # the block's ``?`` last on the header row (22 px, under the row's
+        # own height, so the header does not grow)
+        self.help_btn = None
+        if help_factory is not None:
+            self.help_btn = help_factory(head)
+            h.addWidget(self.help_btn)
         lay.addWidget(head)
         self.body = QWidget(self)
         b = QVBoxLayout(self.body)
@@ -689,6 +696,7 @@ def build_training_foot(
     loss_view_combo: Optional[QWidget] = None,
     *,
     parent: Optional[QWidget] = None,
+    loss_help_factory: Optional[Callable[[QWidget], QWidget]] = None,
 ) -> TrainingFoot:
     """The pinned foot.  Train is the one primary (solid gold); Cancel is the
     secondary and starts disabled.  Turns round grading on in the plot."""
@@ -738,7 +746,8 @@ def build_training_foot(
     fn = getattr(loss_plot, "set_stats_hidden", None)
     if callable(fn):
         fn(True)       # the Loss header's caption says it; not twice
-    foot.loss = LossCollapsible(loss_plot, loss_view_combo, foot)
+    foot.loss = LossCollapsible(loss_plot, loss_view_combo, foot,
+                                help_factory=loss_help_factory)
     lay.addWidget(foot.loss)
     foot.train_btn = train_btn
     foot.train_cancel_btn = train_cancel_btn

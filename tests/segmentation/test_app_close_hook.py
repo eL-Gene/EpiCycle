@@ -7,11 +7,10 @@ question that raises asks "Close anyway?" so the window is never trapped.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from qtpy.QtWidgets import QMessageBox
-
 from napari_epicycle.segmentation import controller as ctl
 from napari_epicycle.segmentation.controller import SegmentStackController as C
 
@@ -35,26 +34,36 @@ def test_on_app_close_answers_what_settle_unsaved_answers(answer):
                                                  closing=True)
 
 
-@pytest.mark.parametrize("reply, expected", [
-    (QMessageBox.Yes, True),
-    (QMessageBox.No, False),
-])
+@pytest.mark.parametrize("reply, expected", [(True, True), (False, False)])
 def test_a_question_that_raises_asks_close_anyway(reply, expected,
                                                   monkeypatch, capsys):
+    """The question is the family Yes / No in Step 4's green, No the
+    default, parented to the panel."""
+    from napari_epicycle.ui_shell import theme
+
     asked = []
 
-    def _question(*args, **kwargs):
-        asked.append(args)
+    def _question(parent, title, message, **kwargs):
+        asked.append((parent, title, message, kwargs))
         return reply
 
-    monkeypatch.setattr(ctl.QMessageBox, "question", _question)
+    monkeypatch.setattr(theme, "themed_question", _question)
     fake = MagicMock()
     fake._settle_unsaved = MagicMock(side_effect=OSError("locked"))
     assert C.on_app_close(fake) is expected
     assert len(asked) == 1
-    assert asked[0][1] == "Closing EpiCycle"
-    assert "Close anyway?" in asked[0][2]
+    parent, title, message, kwargs = asked[0]
+    assert parent is fake.ui
+    assert title == "Closing EpiCycle"
+    assert "Close anyway?" in message
+    assert kwargs.get("accent") == "green"
+    assert kwargs.get("default", "no") == "no"
     assert "[APP-CLOSE]" in capsys.readouterr().out
+
+
+def test_no_native_question_is_left_in_step4():
+    src = Path(ctl.__file__).read_text(encoding="utf-8")
+    assert "QMessageBox" not in src
 
 
 def test_closing_discard_goes_on_without_unloading():

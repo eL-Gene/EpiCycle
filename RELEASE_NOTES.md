@@ -1,5 +1,54 @@
 # EpiCycle release notes
 
+## 0.1.6 (2026-12-11)
+
+Help you can read at the bench: every `?` in Steps 1 to 4 now opens a short how-to card. The full guide is one click away. The panels' windows now look alike, and some controls have plainer names. Two behaviour bugs are fixed. Step 1's snap then Trim no longer drops a slice. A Step 2 Pretrained run now trains from its model.
+
+**The help window**
+
+- **Every `?` opens a short card first**, in Steps 1 to 4 and both annotators. You see the steps for the task at hand without reading a whole guide. A card gives one sentence, a few numbered steps, a tip and related cards. It wears the step's colour: blue for Step 1, amber for Steps 2 and 3, green for Step 4. The strip "What do you want to do?" lists the guide's other cards. **Read the full guide** opens the rest by section, with keys and controls drawn as on screen.
+- **Short looping clips** show the move on most Step 3 cards.
+- **Step 3's guides are rewritten** in plain words, task first. An "Under the hood" part gives the method behind each control. Each guide ends with its messages, common problems and related guides.
+- **Two new Step 3 references.** **Terms** explains the guides' words. The **Feature catalogue** covers each QC feature: its meaning, equation, units and needs. It also says how to read a high or low value.
+- **Steps 1, 2 and 4 have new guides.** Step 1's six guides, Step 2's guides and the 2D annotator's Quick Annotate guide are now how-tos. Step 4 gains a Workbench guide behind the Workbench's `?`. **What is measured?** opens it at its Features tab.
+
+**Windows in one look**
+
+- **Step 3's dialogs** share EpiCycle's dark settings look and plain field labels. That covers Model details, New run, Manage runs, Edit metadata and both QC settings.
+- **Step 2's windows look like Step 3's**, from History to the Import windows. The title and buttons stay put while the form scrolls, and each window fits a small screen.
+- **Windows wear their step's colour.** Step 1's are blue, the capture viewer included. **Delete patch?** asks in red. Step 4's Measure cells… and its Export question about differing columns are green. **Select model** is green from Step 4 and gold from Step 3.
+- **Times are local.** Step 2's windows and Select model show your computer's clock. A fact never stored reads "not recorded".
+- **The prediction window is rebuilt.** Open it from a predicted patch's eye. Tabs show XY, XZ, YZ and All three. Each shows what the model saw, the object probability and the flows. Views are drawn at true voxel proportions, with a scale bar and colour key. All three uses one scale and linked crosshairs.
+- **History** shows a round as labelled rows: the latest first, or the one whose dot you click. **Copy path** copies the round's record file path, or in Select model the model's path.
+- **New Run** opens with the cursor in Run handle, so Enter no longer opens help. Its Scratch page says round 0 starts from Training setup's Starting model.
+- **Manage Runs** says what Archive does: the run moves to the foot of the Run picker, files kept.
+- **The session history dock** is now "EpiCycle Session History", hidden until you open it from napari's Window menu.
+
+**Plainer names**
+
+- In Step 3's run windows, "Run handle" is now **Folder name** and "Backend" is **Segmentation tool**.
+- Model Refinement's starting models read **Trained on your 2D slices**, **Refined on your 3D patches**, **Built-in Cellpose**, **A model file** and **From scratch**. Saved runs are unchanged.
+- The 3D annotator's "Refinement" section is now **Fill between slices**.
+
+**Fixes you could feel**
+
+- Right-click in a side view opens the Label Navigator, even if never opened or closed with its X.
+- Batch Refine states the real Undo rule, uses the Refine tab's names and keeps its buttons in view.
+- New run's lists, in Steps 2 and 3, are no longer see-through. New run and Manage runs free their memory on close.
+- In Manage runs, buttons no longer overlap and Close stays inside the window at its smallest. A greyed confirm button looks greyed.
+- Model Refinement's View models says the list is this run's.
+- The capture viewer fits a small screen, so Close stays in view. In Measure cells… the whole form scrolls, so the feature list no longer shrinks to one row.
+- Step 1 no longer calls a workspace with patches "empty". An unread source shape shows a dash. The voxel reset button shows its icon.
+- Step 1's capture view draws panels to the voxel size. When Z is unknown it draws square voxels and says so. Clicks reach the panel under the mouse. Axis numbers follow a resize. The 3D view is centred.
+- Step 2's Import Pairs keeps its badge in view.
+
+**Behaviour fixes**
+
+- **Step 1, Review & Library: snap then Trim keeps the last slice with signal.** The Z range set by **snap** stopped one slice short, so Trim dropped the deepest slice with signal. The old workaround was to raise the second number by one. A patch snapped and trimmed in an earlier version may lack that slice. If it matters, extract the patch again from the source.
+- **Step 2, New Run: a Pretrained choice now trains round 0 from that model.** Picking a Cellpose built-in such as nuclei under Initialization used to set only the Segment model. Round 0 trained from Training setup's Starting model, scratch by default, yet its record named your pick. Round 0 now trains from the pick and records what really trained. Later rounds are unchanged.
+
+**Known limits.** The help is a first full pass, and its wording will change as every page is read again. Clips are on Step 3's cards only so far. Cellpose is the only segmentation tool. The other names in the list stay greyed. From Step 4, Select model still uses Step 3's words, such as Use for re-prediction. u-Segment3D's GPU library still uses the CUDA 11 runtime, as in 0.1.5.
+
 ## 0.1.5 (2026-11-26)
 
 Step 3's Add page: clicking updates the cells on any region, and two slowdowns found while curating with 0.1.4 are gone.  A new project no longer falls back to the old folder layout or to made-up values: Step 2 asks for a run before it writes, Step 1 records the voxel size it read and says when Z was filled in, and Step 3 writes what it knows and nothing else.

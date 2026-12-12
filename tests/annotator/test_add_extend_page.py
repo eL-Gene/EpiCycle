@@ -59,9 +59,9 @@ def test_the_new_words_word_for_word():
     # the hint names every gesture, Ctrl+Z among them; Esc stays in the
     # tooltip and the guide
     assert AP.ADD_HELP_CLICK_KEYS == (
-        "Click: a new object · Shift+click: add to the bold one · "
-        "Alt+click it or its row: make it bold · Ctrl+click: remove · "
-        "Ctrl+Z: undo last")
+        "Click: new object · Shift+click: add to the current one · "
+        "Alt+click it or its row: make it current · Ctrl+click: remove · "
+        "Ctrl+Z: undo")
     assert AP.ADD_ROW_SEEDS == "{n} seeds"
     # short status words that fit a row beside edge / small ...
     assert AP.ADD_ROW_NOT_CONNECTED == "apart"
@@ -566,6 +566,14 @@ def test_a_five_digit_row_elides_and_never_widens_the_page(widget):
     widget.focus_tab("Add")
     try:
         widget.add_markers_btn.setChecked(True)
+        for _ in range(3):
+            QApplication.processEvents()
+        content = widget._panel_slots["Add"]["content"]
+        scroll = widget._panel_slots["Add"]["scroll"]
+        # the page's own minimum before any row: the rows must not raise it
+        # (the box row's "Size & position…" decides it offscreen, wider than
+        # this 340 px test width since that word replaced "Numbers…")
+        page_min = max(content.minimumSizeHint().width(), scroll.width())
         # objects of several seeds (an object of one seed keeps the
         # marker row and its place, as before)
         seeds = [(65520, (1234, 1234, 1234), True),
@@ -582,9 +590,7 @@ def test_a_five_digit_row_elides_and_never_widens_the_page(widget):
         lst = widget.add_click_list
         assert lst.count() == 2
         assert lst.horizontalScrollBar().maximum() == 0
-        content = widget._panel_slots["Add"]["content"]
-        scroll = widget._panel_slots["Add"]["scroll"]
-        assert content.minimumSizeHint().width() <= scroll.width()
+        assert content.minimumSizeHint().width() <= page_min
         # the result list too
         widget.update_add_ui_state(
             candidate_seeds={65520: 2},
@@ -595,7 +601,7 @@ def test_a_five_digit_row_elides_and_never_widens_the_page(widget):
         for _ in range(3):
             QApplication.processEvents()
         assert widget.add_candidate_list.horizontalScrollBar().maximum() == 0
-        assert content.minimumSizeHint().width() <= scroll.width()
+        assert content.minimumSizeHint().width() <= page_min
     finally:
         widget.hide()
         _back(widget)

@@ -31,6 +31,8 @@ from .native_multiview_widget import (
     unregister_layer_hook,
 )
 from ..ui_shell.theme import help_button as _help_button
+from . import _annotator_2d_text as _AT
+from ..hitl_training_annotation import _step2_help as _S2H
 
 
 # 2026-06-01: per-section help buttons (?) launching themed_help_dialog.
@@ -1107,23 +1109,23 @@ class Curation2DAnnotator(NativeMultiviewAnnotator):
         # `_focused_toggle_row_layout` as forward-compat scaffolding for
         # the future Step 3 / 3D annotator help wiring.
         try:
+            _guide, _card = _S2H.guide_and_card("annotator_2d")
             self._crosshair_row_layout.addWidget(_help_button(
                 self,
-                guide_path=str(
-                    _ANNOTATOR_GUIDES_DIR / "annotator_2d_quick_annotate.md"
-                ),
-                title="Quick Annotate — 2D HITL Annotator",
-                tooltip="Help: Quick Annotate",
+                guide_path=str(_ANNOTATOR_GUIDES_DIR / _guide),
+                title=_AT.QUICK_ANNOTATE_HELP_TITLE,
+                tooltip=_AT.QUICK_ANNOTATE_HELP_TIP,
+                card=_card,
             ))
         except Exception:
             # Defensive: base class didn't expose the layout (older build).
             pass
 
         # Create axial-specific buttons (still per-orientation).
-        self.segment_xz_btn = QPushButton("Segment XZ")
-        self.segment_yz_btn = QPushButton("Segment YZ")
-        self.accept_xz_btn = QPushButton("Accept XZ")
-        self.accept_yz_btn = QPushButton("Accept YZ")
+        self.segment_xz_btn = QPushButton(_AT.SEGMENT_XZ_BTN)
+        self.segment_yz_btn = QPushButton(_AT.SEGMENT_YZ_BTN)
+        self.accept_xz_btn = QPushButton(_AT.ACCEPT_XZ_BTN)
+        self.accept_yz_btn = QPushButton(_AT.ACCEPT_YZ_BTN)
 
         # Pull the base class's inherited XY buttons out of the layout so
         # we can re-pair them into _xy_row.  Base added them as separate
@@ -1169,7 +1171,7 @@ class Curation2DAnnotator(NativeMultiviewAnnotator):
         #   [6] YZ row
         #   [7] separator   (overlay block starts after this)
         self._sep_top = _make_separator()
-        self._annotate_label = _make_section_label("Annotate")
+        self._annotate_label = _make_section_label(_AT.ANNOTATE_SECTION)
         self._sep_after_rows = _make_separator()
 
         layout.insertWidget(2, self._sep_top)
@@ -1180,8 +1182,8 @@ class Curation2DAnnotator(NativeMultiviewAnnotator):
         layout.insertWidget(7, self._sep_after_rows)
 
         # Apply initial per-orient tint stylesheets (faint/at-rest state).
-        self.segment_mode_btn.setText("Segment XY")
-        self.accept_slice_btn.setText("Accept XY")
+        self.segment_mode_btn.setText(_AT.SEGMENT_XY_BTN)
+        self.accept_slice_btn.setText(_AT.ACCEPT_XY_BTN)
         for btn in (self.segment_mode_btn, self.accept_slice_btn):
             btn.setStyleSheet(_orient_button_style("XY", paint_active=False))
         for btn in (self.segment_xz_btn, self.accept_xz_btn):

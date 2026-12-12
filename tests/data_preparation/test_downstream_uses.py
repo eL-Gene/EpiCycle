@@ -342,57 +342,38 @@ class TestControllerGuard:
 # ---------------------------------------------------------------------------
 # Brick 4c item 8 — the confirm branches, DRIVEN (not read out of the source)
 # ---------------------------------------------------------------------------
-class _FakeBox:
-    """Enough QMessageBox for `_confirm_downstream`, recording what it was told."""
+class _FakeConfirm:
+    """Enough `themed_confirm` for `_confirm_downstream`, recording what it
+    was told.  It answers with the button Enter presses (the default) -- so
+    a test that gets a go-ahead proves the default was NOT Cancel -- unless
+    ``pick`` names the button the user clicks."""
 
-    Warning = object()
-    AcceptRole = object()
-    RejectRole = object()
     last = None
+    pick = None
 
-    def __init__(self, _parent=None):
-        self.text = ""
-        self.informative = ""
-        self.title = ""
-        self.buttons = []
-        self.default = None
-        self._clicked = None
-        _FakeBox.last = self
+    def __init__(self, parent, title, message, confirm_text="Continue",
+                 cancel_text="Cancel", accent="amber", default="confirm"):
+        self.title = title
+        self.message = message
+        self.buttons = [confirm_text, cancel_text]
+        self.accent = accent
+        self.default = default
+        _FakeConfirm.last = self
 
-    def setIcon(self, _i):
-        pass
-
-    def setWindowTitle(self, t):
-        self.title = t
-
-    def setText(self, t):
-        self.text = t
-
-    def setInformativeText(self, t):
-        self.informative = t
-
-    def addButton(self, label, role):
-        btn = (label, role)
-        self.buttons.append(btn)
-        return btn
-
-    def setDefaultButton(self, b):
-        self.default = b
-
-    def exec_(self):
-        # Always "click" whatever was made the DEFAULT -- so a test that gets a
-        # go-ahead proves the default was NOT Cancel.
-        self._clicked = self.default
-
-    def clickedButton(self):
-        return self._clicked
+    @classmethod
+    def call(cls, *a, **k):
+        box = cls(*a, **k)
+        return (cls.pick or box.default) == "confirm"
 
 
 @pytest.fixture
-def fake_message_box(monkeypatch):
-    qtw = pytest.importorskip("qtpy.QtWidgets")
-    monkeypatch.setattr(qtw, "QMessageBox", _FakeBox, raising=False)
-    return _FakeBox
+def fake_confirm(monkeypatch):
+    from napari_epicycle.ui_shell import theme
+
+    _FakeConfirm.last = None
+    _FakeConfirm.pick = None
+    monkeypatch.setattr(theme, "themed_confirm", _FakeConfirm.call)
+    return _FakeConfirm
 
 
 class TestConfirmDownstreamDriven:
@@ -411,48 +392,48 @@ class TestConfirmDownstreamDriven:
 
         return DownstreamUse(**kw)
 
-    def test_trim_asks_with_cancel_as_the_default(self, fake_message_box):
+    def test_trim_asks_with_cancel_as_the_default(self, fake_confirm):
         c = self._ctrl()
         use = self._use(step2_pairs=3, step2_runs=("cells",),
                         step3_runs=("default",),
                         step3_kinds=("reconstruction",))
         went_ahead = c._confirm_downstream("P1", use, "trim")
 
-        box = fake_message_box.last
-        assert box.text == (
-            "This patch is already being used later in the pipeline.")
-        assert "P1 is used by" in box.informative
-        assert "3 slices you already curated in Step 2" in box.informative
-        assert "cells" in box.informative
-        assert "slice numbering" in box.informative
-        assert "will not change or delete anything" in box.informative
-        assert [lbl for lbl, _r in box.buttons] == ["Trim anyway", "Cancel"]
-        # The fake clicks the DEFAULT, so a False result proves Cancel is it.
-        assert box.default == ("Cancel", _FakeBox.RejectRole)
+        box = fake_confirm.last
+        assert box.title == "This patch is already used later"
+        assert box.message.startswith(
+            "This patch is already being used later in the pipeline.\n\n")
+        assert "P1 is used by" in box.message
+        assert "3 slices you already curated in Step 2" in box.message
+        assert "cells" in box.message
+        assert "slice numbering" in box.message
+        assert "will not change or delete anything" in box.message
+        assert box.buttons == ["Trim anyway", "Cancel"]
+        # Step 1's blue for a trim; the fake answers with the DEFAULT, so a
+        # False result proves Cancel is it.
+        assert box.accent == "blue"
+        assert box.default == "cancel"
         assert went_ahead is False
 
-    def test_delete_asks_with_its_own_wording(self, fake_message_box):
+    def test_delete_asks_with_its_own_wording(self, fake_confirm):
         c = self._ctrl()
         use = self._use(step3_runs=("cells",), step3_kinds=("curation",))
         assert c._confirm_downstream("P1", use, "delete") is False
 
-        box = fake_message_box.last
-        assert [lbl for lbl, _r in box.buttons] == ["Delete anyway", "Cancel"]
-        assert "removes the image from Step 1 only" in box.informative
-        assert "no longer exists" in box.informative
-        assert "delete that patch" in box.informative
+        box = fake_confirm.last
+        assert box.buttons == ["Delete anyway", "Cancel"]
+        assert box.accent == "red"          # the words say delete
+        assert box.default == "cancel"
+        assert "removes the image from Step 1 only" in box.message
+        assert "no longer exists" in box.message
+        assert "delete that patch" in box.message
 
-    def test_going_ahead_is_reported(self, fake_message_box):
+    def test_going_ahead_is_reported(self, fake_confirm):
         c = self._ctrl()
         use = self._use(step2_pairs=1, step2_runs=("cells",))
-        real_exec = _FakeBox.exec_
-        try:
-            # The user picks the non-default (go-ahead) button.
-            _FakeBox.exec_ = lambda self: setattr(
-                self, "_clicked", self.buttons[0])
-            assert c._confirm_downstream("P1", use, "trim") is True
-        finally:
-            _FakeBox.exec_ = real_exec
+        # The user picks the non-default (go-ahead) button.
+        fake_confirm.pick = "confirm"
+        assert c._confirm_downstream("P1", use, "trim") is True
 
     def test_an_unused_patch_never_reaches_this_dialog(self):
         """The plain confirms are untouched: both sites branch on `use.any`."""
@@ -464,7 +445,8 @@ class TestConfirmDownstreamDriven:
         for fn in (C._on_set_zrange_clicked, C._on_delete_patch):
             src = inspect.getsource(fn)
             assert "if use.any:" in src
-            assert "QMessageBox.No)" in src      # the plain confirm is still there
+            # the plain Yes / No question is still there
+            assert "themed_question(" in src
 
 
 class TestStemSeparatorIsRequired:

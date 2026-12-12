@@ -12,7 +12,7 @@ EpiCycle is a [napari](https://napari.org) plugin for human-in-the-loop 3D segme
 
 *The workflow, from the preprint (Fig. 1). Phase 1 is Step 2 in the plugin: annotate a few slices, train, correct the predictions, retrain. Phase 2 is Steps 3 and 4: predict every slice in the three views, fuse them to 3D, curate in 3D and feed the result back into training. Step 5 can run the Phase 1 or Phase 2 models over whole tissues (not shown in the schematic).*
 
-EpiCycle is under active development. We are documenting the codebase, expect to refactor parts of it, and may change file formats between versions; a workspace from an earlier version is migrated when it opens. Keep a backup of workspaces you care about.
+EpiCycle is under active development. We are documenting the codebase, expect to refactor parts of it, and may change file formats between versions; a workspace from an earlier version is migrated when it opens. Keep a backup of workspaces you care about. The in-app help behind the `?` buttons is new in 0.1.6 and still being revised: wording will change between versions as we read every page again. If a guide is unclear or wrong, please open an issue and name the page.
 
 The plugin has one panel for each of Steps 1-4; Step 5 runs from a notebook or the command line. You can jump between steps; each one checks its prerequisites when you run it.
 
@@ -63,8 +63,8 @@ Same versions, installed by hand. Run this in an Anaconda Prompt:
 conda create -n epicycle python=3.12
 conda activate epicycle
 pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
-pip install -r https://raw.githubusercontent.com/eL-Gene/EpiCycle/v0.1.5/requirements-lock.txt
-pip install --no-deps "napari-epicycle @ https://github.com/eL-Gene/EpiCycle/archive/refs/tags/v0.1.5.zip"
+pip install -r https://raw.githubusercontent.com/eL-Gene/EpiCycle/v0.1.6/requirements-lock.txt
+pip install --no-deps "napari-epicycle @ https://github.com/eL-Gene/EpiCycle/archive/refs/tags/v0.1.6.zip"
 ```
 
 The PyTorch line is the CUDA 12.8 build we test with; it runs every current NVIDIA card including the RTX 50 series, and any current driver (a CUDA 13 driver works too). If you prefer another CUDA build of the same PyTorch version, pick its line on pytorch.org and use it in place of ours; other CUDA builds are untested but expected to work, except that the CUDA 11.8 build does not run RTX 50 series cards. Without a GPU, use the CPU build; only the curation steps run.
@@ -73,7 +73,7 @@ The `requirements-lock.txt` line installs every other dependency at the exact ve
 
 We install u-Segment3D from the exact version we used for the paper, not from its latest release. The latest release works with EpiCycle too, but its GPU library (cupy) expects CUDA 12, while the version we pin uses the CUDA 11 cupy, and installing it alongside ours leaves two GPU libraries fighting over the same job. We have not tested that on a GPU, so for now we stay with the version we know. PyTorch already runs on CUDA 12.8; u-Segment3D's cupy still uses the CUDA 11 runtime, and moving it to CUDA 12 is coming.
 
-To install a later release, put its tag (`vX.Y.Z`) where the commands above say `v0.1.5`.
+To install a later release, put its tag (`vX.Y.Z`) where the commands above say `v0.1.6`.
 
 **Option C, from a clone**
 
@@ -123,7 +123,7 @@ EpiCycle measures more than 50 features per cell in Steps 3 and 4 and in the who
 
 ## Getting help
 
-Try the **?** buttons first within each UI section. If something breaks, please [open an issue on GitHub](https://github.com/eL-Gene/EpiCycle/issues). The bug-report form asks for your operating system, the EpiCycle and napari versions, the step you were in, what you clicked, and the console output.
+Try the **?** buttons first within each UI section: each opens a short card for the task, with the full guide under it. The guides are a first full pass, so corrections are welcome. If something breaks, please [open an issue on GitHub](https://github.com/eL-Gene/EpiCycle/issues). The bug-report form asks for your operating system, the EpiCycle and napari versions, the step you were in, what you clicked, and the console output.
 
 **If napari closes unexpectedly.** Each time EpiCycle starts it writes what it prints to a file in `%USERPROFILE%\.epicycle\crash_logs` on Windows (paste that into the Explorer address bar) or `~/.epicycle/crash_logs` on Linux and macOS. The file is named after the date and time the session started. Attach the one from the session that closed, not the one made when you started napari again. The folder keeps the last ten sessions. The file lists the folders and file names you worked with, and your user name is part of those paths; it holds no images. Read it before attaching it to a public issue.
 

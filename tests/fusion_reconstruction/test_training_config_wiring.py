@@ -192,9 +192,10 @@ def _make_full_ui():
     ui.refine_apply_preset_btn = FakeButton()
 
     # Init mode
+    # what the real combo shows (the keys behind them are what is read)
     ui.refine_init_combo = FakeComboBox([
-        "From HITL model", "From prior refinement",
-        "From Cellpose pretrained", "From scratch",
+        "Trained on your 2D slices", "Refined on your 3D patches",
+        "Built-in Cellpose", "A model file", "From scratch",
     ])
     ui.refinement_source_combo = FakeComboBox()
     ui.refine_source_row = FakeWidget(visible=True)
@@ -408,6 +409,33 @@ class TestInitModeVisibility:
         assert not ctrl.ui.refine_source_row.isVisible()
         assert not ctrl.ui.refine_pretrained_row.isVisible()
         assert ctrl.ui.refine_import_row.isVisible()
+
+    @pytest.mark.parametrize("shown, source, pretrained, imported", [
+        ("Trained on your 2D slices", True, False, False),
+        ("Refined on your 3D patches", True, False, False),
+        ("Built-in Cellpose", False, True, False),
+        ("A model file", False, False, True),
+        ("From scratch", False, False, False),
+    ])
+    def test_the_shown_words_route_like_their_keys(
+            self, shown, source, pretrained, imported):
+        """The combo's signal carries the words it shows; each routes the
+        rows as its key always did."""
+        ctrl = _make_controller()
+        ctrl._on_init_mode_changed(shown)
+        assert ctrl.ui.refine_source_row.isVisible() is source
+        assert ctrl.ui.refine_pretrained_row.isVisible() is pretrained
+        assert ctrl.ui.refine_import_row.isVisible() is imported
+
+
+def test_every_init_key_has_one_plain_name_and_maps_back():
+    from napari_epicycle.fusion_reconstruction import _step3_mr_text as M
+    assert [M.init_shown(k) for k in M.MR_INIT_ITEMS] == [
+        "Trained on your 2D slices", "Refined on your 3D patches",
+        "Built-in Cellpose", "A model file", "From scratch"]
+    for k in M.MR_INIT_ITEMS:
+        assert M.init_key(M.init_shown(k)) == k
+        assert M.init_key(k) == k          # a key passes through
 
     def test_scratch_hides_all(self):
         ctrl = _make_controller()

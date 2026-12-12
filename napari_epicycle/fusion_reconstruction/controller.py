@@ -2731,15 +2731,38 @@ class _PredictionLink:
         self.image_token = 0
         self.map_token = 0
         #: the window's one loader in flight (or None), and the newest
-        #: Pass / Map choice waiting for it to finish
+        #: tab choice waiting for it to finish
         self.inflight = None
         self.pending = None
 
-    def choice(self, pass_: str, kind: str):
-        self.ctrl._on_prediction_choice(self, pass_, kind)
+    def choice(self, view: str):
+        self.ctrl._on_prediction_choice(self, view)
 
     def details(self):
         self.ctrl._on_pr_info_requested(self.patch_name)
+
+    def window_gone(self, *_args):
+        """The window's C++ side is destroyed (its own Close, or with its
+        parent): its entry leaves the map, its waiting choice is dropped,
+        and the loader in flight no longer answers it (its thread still
+        ends and is let go, or parked, by ``finished``)."""
+        self.pending = None
+        wins = getattr(self.ctrl, "_pred_windows", None)
+        try:
+            if wins is not None:
+                entry = wins.get(self.patch_name)
+                if entry is not None and entry[1] is self:
+                    del wins[self.patch_name]
+        except Exception:      # noqa: BLE001 -- teardown, never a crash
+            pass
+        load = self.inflight
+        if load is not None and load.worker is not None:
+            for name, slot in (("loaded", load.loaded),
+                               ("failed", load.failed)):
+                try:
+                    getattr(load.worker, name).disconnect(slot)
+                except (RuntimeError, TypeError):
+                    pass
 
 
 class _PredictionLoad:
@@ -2748,14 +2771,16 @@ class _PredictionLoad:
     it in ``_pred_threads`` until the thread's ``finished``; its BOUND
     methods are the worker's and the thread's slots."""
 
-    __slots__ = ("ctrl", "link", "what", "image_token", "map_token",
-                 "thread", "worker", "__weakref__")
+    __slots__ = ("ctrl", "link", "what", "view", "image_token",
+                 "map_token", "thread", "worker", "__weakref__")
 
     def __init__(self, ctrl, link, what: str, image_token: int,
                  map_token: int):
         self.ctrl = ctrl
         self.link = link
         self.what = what
+        #: the tab the read is for (an answer for another tab is dropped)
+        self.view = None
         self.image_token = int(image_token)
         self.map_token = int(map_token)
         self.thread = None
@@ -4238,9 +4263,15 @@ class FusionReconstructionController:
         except Exception as exc:  # pragma: no cover - defensive
             print(f"[STEP3-RUNS] New Run dialog build failed: {exc}")
             return
-        if not dlg.exec_():
-            return
-        result = dlg.get_result()
+        # Deleted once it returns: a dialog parented to the panel and never
+        # deleted stays a hidden child of it, one more per New Run.
+        try:
+            result = dlg.get_result() if dlg.exec_() else None
+        finally:
+            try:
+                dlg.deleteLater()
+            except Exception:      # noqa: BLE001 -- a fake dialog
+                pass
         if not result:
             return
         slug = result.get("slug", "")
@@ -4371,7 +4402,14 @@ class FusionReconstructionController:
                 parent=self.ui,
             )
             panel.set_summaries_provider(self._list_runs_for_ui)
-            panel.exec_()
+            try:
+                panel.exec_()
+            finally:
+                # the same rule as New Run: never left a hidden child
+                try:
+                    panel.deleteLater()
+                except Exception:      # noqa: BLE001 -- a fake panel
+                    pass
         except Exception as exc:  # pragma: no cover - defensive
             print(f"[STEP3-RUNS] Manage Runs panel failed: {exc}")
         finally:
@@ -7168,7 +7206,8 @@ class FusionReconstructionController:
             self.ui, block,
             title=_pr_text.PROV_TITLE.format(patch=patch_name),
             texts=_pr_text.DIALOG_TEXTS, on_save=saver.save,
-            locked=self._pr_ticks_locked())
+            locked=self._pr_ticks_locked(),
+            workspace=getattr(self, "working_dir", "") or "")
         wins[patch_name] = (dlg, saver)
         dlg.show()
         print(f"[PROVENANCE] {patch_name}: window opened "
@@ -7338,7 +7377,8 @@ class FusionReconstructionController:
     def _on_show_prediction(self, name: str) -> None:
         """Open the prediction window of *name* (ONE per patch: a second
         open raises it), loading on a worker: the size limit, the manifest,
-        the patch as the model saw it and the XY probability."""
+        the patch as the model saw it and the XY pass's two maps.  The
+        window draws to the patch's voxel size (``_patch_spacing``)."""
         if not name or not getattr(self, "working_dir", None):
             return
         self._pr_eye_say(None)
@@ -7356,27 +7396,37 @@ class FusionReconstructionController:
             return
         from ._prediction_preview_dialog import PredictionPreviewDialog
         link = _PredictionLink(self, name)
+        stack = str(Path(self.loaded_stack_dir or "") / name)
+        try:
+            spacing = self._spacing_zyx(self._patch_spacing(name, stack))
+        except Exception as exc:      # noqa: BLE001 -- drawn as cubes then
+            print(f"[STEP3-PRED] {name}: no voxel size ({exc!r})")
+            spacing = None
         dlg = PredictionPreviewDialog(
             self.ui, title=_pr_text.PRED_TITLE.format(patch=name),
             texts=_pr_text.PRED_TEXTS, on_choice=link.choice,
-            on_details=link.details, details=self._pr_has_made_by(name))
+            on_details=link.details, details=self._pr_has_made_by(name),
+            spacing=spacing)
         wins[name] = (dlg, link)
+        dlg.destroyed.connect(link.window_gone)
         dlg.show()
         self._pred_token = getattr(self, "_pred_token", 0) + 1
         link.image_token = link.map_token = self._pred_token
         from . import _prediction_preview as _pp
-        pass_, kind = dlg.current_choice()
+        view = dlg.current_choice()
         stem = Path(name).stem
         cache = self._prediction_cache_dir()
-        args = (cache, stem, str(Path(self.loaded_stack_dir or "") / name),
+        args = (cache, stem, stack,
                 _s3m.prediction_manifest_path(cache, name),
-                self._active_run_display_name(), pass_, kind)
-        self._start_prediction_load(link, "open", _pp.load_open, args)
+                self._active_run_display_name(), view)
+        self._start_prediction_load(link, "open", _pp.load_open, args,
+                                    view=view)
         print(f"[STEP3-PRED] {name}: window opened, loading")
 
-    def _on_prediction_choice(self, link, pass_: str, kind: str) -> None:
-        """The window's Pass or Map changed: read ONLY that file, on a
-        worker (a newer choice's token wins)."""
+    def _on_prediction_choice(self, link, view: str) -> None:
+        """The window's tab changed to one whose maps it does not hold:
+        read ONLY that tab's files (one pass's two maps, or the six of All
+        three), on a worker (a newer choice's token wins)."""
         entry = self._live_prediction_windows().get(link.patch_name)
         if entry is None or entry[1] is not link:
             return
@@ -7394,24 +7444,27 @@ class FusionReconstructionController:
         link.map_token = self._pred_token
         if link.inflight is not None:
             # one read at a time per window: only the newest choice waits
-            link.pending = (pass_, kind)
-            print(f"[STEP3-PRED] {name}: {pass_} {kind} waits for the "
-                  f"read in flight")
+            link.pending = view
+            print(f"[STEP3-PRED] {name}: {view} waits for the read in "
+                  f"flight")
             return
-        self._start_prediction_map(link, pass_, kind)
+        self._start_prediction_map(link, view)
 
-    def _start_prediction_map(self, link, pass_: str, kind: str) -> None:
+    def _start_prediction_map(self, link, view: str) -> None:
         from . import _prediction_preview as _pp
         args = (self._prediction_cache_dir(), Path(link.patch_name).stem,
-                pass_, kind)
-        self._start_prediction_load(link, "map", _pp.load_map, args)
-        print(f"[STEP3-PRED] {link.patch_name}: loading {pass_} {kind}")
+                view)
+        self._start_prediction_load(link, "map", _pp.load_view, args,
+                                    view=view)
+        print(f"[STEP3-PRED] {link.patch_name}: loading {view}")
 
-    def _start_prediction_load(self, link, what: str, fn, args) -> None:
+    def _start_prediction_load(self, link, what: str, fn, args,
+                               view=None) -> None:
         """One loader thread; kept in ``_pred_threads`` until finished."""
         from ._prediction_preview_dialog import PredictionPreviewWorker
         load = _PredictionLoad(self, link, what, link.image_token,
                                link.map_token)
+        load.view = view
         try:
             worker = PredictionPreviewWorker(fn, args)
             thread = QThread()
@@ -7466,7 +7519,7 @@ class FusionReconstructionController:
                     print(f"[STEP3-PRED] {link.patch_name}: the patch's "
                           f"shape changed since its Predict")
             elif load.map_token == link.map_token:
-                dlg.set_map(result)
+                dlg.set_map(result, view=load.view)
         except RuntimeError:
             pass
 
@@ -7480,15 +7533,21 @@ class FusionReconstructionController:
             kind, detail = "error", str(error)
         if kind == "too_large":
             from . import _prediction_preview as _pp
-            sentence = _pp.too_large_sentence(detail)
+            view = error[2] if isinstance(error, (tuple, list)) and \
+                len(error) >= 3 else "xy"
+            sentence, tip = _pp.too_large_sentence(detail, view), ""
         else:
-            sentence = _pr_text.PRED_FAILED.format(error=detail)
+            # a plain sentence on the card; what went wrong (the error's own
+            # words) in its tooltip and the console, never on the card
+            sentence, tip = _pr_text.PRED_FAILED, str(detail)
+            print(f"[STEP3-PRED] {load.link.patch_name}: read failed: "
+                  f"{tip}")
         link = load.link
         try:
             if load.what == "open" and load.image_token == link.image_token:
-                dlg.set_failed(sentence)
+                dlg.set_failed(sentence, tip)
             elif load.what == "map" and load.map_token == link.map_token:
-                dlg.set_map_failed(sentence)
+                dlg.set_map_failed(sentence, tip, view=load.view)
         except RuntimeError:
             pass
 
@@ -7518,7 +7577,7 @@ class FusionReconstructionController:
         if (link.workspace != (getattr(self, "working_dir", "") or "")
                 or link.run_id != _active_run_path_id(self)):
             return
-        self._start_prediction_map(link, *pending)
+        self._start_prediction_map(link, pending)
 
     def _close_prediction_windows(self, names=None) -> None:
         """Every prediction window (or those of *names*) goes, closed and
@@ -14952,6 +15011,8 @@ class FusionReconstructionController:
                 f"• {len(curating_or_accepted)} patch(es) have curation edits "
                 "that will be deleted (the reconstruction folder is removed)."
             )
+        # Reset always deletes the feature tables (and so the tiers) too
+        warning_parts.append(_pr_text.S3_RESET_TABLES_LINE)
         # Persistence safety: warn explicitly when the active patch has
         # unsaved in-memory edits — otherwise Reset silently drops them.
         active_patch = self._qc_view_patch_name or self._selected_curation_patch()
@@ -23717,7 +23778,7 @@ class FusionReconstructionController:
         hint names it (the HITL model by its phrase, any other source by
         its short path, scratch as scratch)."""
         try:
-            init_text = self.ui.refine_init_combo.currentText()
+            init_text = _MRT.init_key(self.ui.refine_init_combo.currentText())
         except Exception:      # noqa: BLE001
             init_text = ""
         out = []
@@ -24336,6 +24397,8 @@ class FusionReconstructionController:
         widgets — they're shown only when Mode=Both AND the init
         mode requires a value (not "From scratch").
         """
+        # the combo shows plain words; the rule reads the key behind them
+        text = _MRT.init_key(text)
         show_source = text in ("From HITL model", "From prior refinement")
         show_pretrained = text == "From Cellpose pretrained"
         show_import = text == "Import model"
@@ -24370,7 +24433,8 @@ class FusionReconstructionController:
             mode = self.ui.refinement_mode_combo.currentText()
         init_text = ""
         if hasattr(self.ui, "refine_init_combo"):
-            init_text = self.ui.refine_init_combo.currentText()
+            init_text = _MRT.init_key(
+                self.ui.refine_init_combo.currentText())
 
         is_both = "Both" in mode
         show_source = init_text in ("From HITL model", "From prior refinement")
@@ -24539,8 +24603,7 @@ class FusionReconstructionController:
         val_pct = round((1.0 - frac) * 100)
         train_pct = round(frac * 100)
         self.ui.refine_split_summary_label.setText(
-            f"Train: {train_pct}%, Val: {val_pct}%"
-        )
+            _MRT.MR_SPLIT_SUMMARY_FMT.format(train=train_pct, val=val_pct))
 
     # ------------------------------------------------------------------
     # Model Refinement — registry dialog (Tier 1c, 2026-05-21)
@@ -24845,7 +24908,9 @@ class FusionReconstructionController:
                     continue
                 init_mode = init_info.get("mode") or "?"
                 init_parts.append(f"{bucket_key}={init_mode}")
-            init_summary = ", ".join(init_parts) if init_parts else "—"
+            # blank when no bucket recorded its init: the Select model
+            # window shows that as "not recorded"
+            init_summary = ", ".join(init_parts) if init_parts else ""
 
             # Resolve absolute weight paths via manifest's weights_path.
             def _bucket_weights(entry: dict | None) -> str | None:
@@ -24935,6 +25000,8 @@ class FusionReconstructionController:
             on_open=self._registry_action_open_folder,
             on_init=self._registry_action_set_init,
             step2_models=step2_models,
+            # Step 3's own gold (Step 4 passes its green).
+            accent=_pipe.PANEL_GOLD,
         )
 
     def _registry_action_use(self, row: dict) -> None:
@@ -25230,7 +25297,8 @@ class FusionReconstructionController:
             # prior refinement" in _resolve_init_mode_for_bucket).
             if hasattr(self.ui, "refine_init_combo"):
                 try:
-                    self.ui.refine_init_combo.setCurrentText("From HITL model")
+                    self.ui.refine_init_combo.setCurrentText(
+                        _MRT.init_shown("From HITL model"))
                 except Exception as exc:
                     self._append_log(
                         f"[REGISTRY] WARN could not flip init combo: {exc}"
@@ -25262,7 +25330,7 @@ class FusionReconstructionController:
         if hasattr(self.ui, "refine_init_combo"):
             try:
                 self.ui.refine_init_combo.setCurrentText(
-                    "From prior refinement"
+                    _MRT.init_shown("From prior refinement")
                 )
             except Exception as exc:
                 self._append_log(
@@ -25489,7 +25557,7 @@ class FusionReconstructionController:
             raise ValueError(
                 f"Invalid bucket {bucket!r}; expected 'lateral' or 'axial'."
             )
-        init_text = self.ui.refine_init_combo.currentText()
+        init_text = _MRT.init_key(self.ui.refine_init_combo.currentText())
         mode_text = ""
         if hasattr(self.ui, "refinement_mode_combo"):
             mode_text = self.ui.refinement_mode_combo.currentText()
@@ -25837,8 +25905,9 @@ class FusionReconstructionController:
             else ["lateral" if "Lateral" in mode else "axial"]
         )
         inits = {b: self._resolve_init_mode_for_bucket(b) for b in buckets}
+        # the key, never the shown words: the run's manifest records it
         init_text = (
-            self.ui.refine_init_combo.currentText()
+            _MRT.init_key(self.ui.refine_init_combo.currentText())
             if hasattr(self.ui, "refine_init_combo") else ""
         )
         patches = []
@@ -27601,7 +27670,10 @@ class FusionReconstructionController:
         names = highlighted if name in highlighted else [name]
         menu = QMenu(self.ui)
         act_sp = menu.addAction(_pr_text.S3_MENU_SET_SPACING)
-        act_sp.setEnabled(not self._spacing_locked())
+        locked = self._spacing_locked()
+        act_sp.setEnabled(not locked)
+        # a greyed menu item cannot say why: Session's line under the list does
+        self._session_say(_pr_text.S3_SET_SPACING_LOCKED if locked else "")
         act_forget = None
         if name in getattr(self, "_missing_patches", set()):
             act_forget = menu.addAction(_pr_text.S3_FORGET_MENU)

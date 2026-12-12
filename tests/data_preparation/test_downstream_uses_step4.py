@@ -112,40 +112,15 @@ def test_the_names_sweep_sees_step4(tmp_path):
     assert downstream_used_names(ws) == {"P1"}
 
 
-class _FakeBox:
+class _FakeConfirm:
+    """Records what `themed_confirm` was told; answers with its default."""
     last = None
-    Warning = 2
-    AcceptRole = 0
-    RejectRole = 1
 
-    def __init__(self, *_a):
-        _FakeBox.last = self
-        self.buttons = []
-
-    def setIcon(self, *_a):
-        pass
-
-    def setWindowTitle(self, *_a):
-        pass
-
-    def setText(self, t):
-        self.text = t
-
-    def setInformativeText(self, t):
-        self.informative = t
-
-    def addButton(self, label, role):
-        self.buttons.append((label, role))
-        return (label, role)
-
-    def setDefaultButton(self, b):
-        self.default = b
-
-    def exec_(self):
-        self._clicked = self.default
-
-    def clickedButton(self):
-        return self._clicked
+    @classmethod
+    def call(cls, parent, title, message, confirm_text="Continue",
+             cancel_text="Cancel", accent="amber", default="confirm"):
+        cls.last = message
+        return default == "confirm"
 
 
 @pytest.mark.parametrize("action,needle", [
@@ -155,32 +130,34 @@ class _FakeBox:
 def test_the_confirm_names_step4(monkeypatch, action, needle):
     import types
 
-    qtw = pytest.importorskip("qtpy.QtWidgets")
-    monkeypatch.setattr(qtw, "QMessageBox", _FakeBox, raising=False)
+    pytest.importorskip("qtpy.QtWidgets")
+    from napari_epicycle.ui_shell import theme
+    monkeypatch.setattr(theme, "themed_confirm", _FakeConfirm.call)
     from napari_epicycle.data_preparation.controller import (
         DataPreparationController as C,
     )
     c = types.SimpleNamespace(widget=None)
     use = DownstreamUse(step4_kinds=("prediction",))
     assert C._confirm_downstream(c, "P1", use, action) is False
-    box = _FakeBox.last
-    assert "P1 is used by a Step 4 prediction" in box.informative
-    assert needle in box.informative
-    assert "clear or reset" not in box.informative      # R1-11
+    message = _FakeConfirm.last
+    assert "P1 is used by a Step 4 prediction" in message
+    assert needle in message
+    assert "clear or reset" not in message      # R1-11
 
 
 def test_the_confirm_without_step4_is_unchanged(monkeypatch):
     import types
 
-    qtw = pytest.importorskip("qtpy.QtWidgets")
-    monkeypatch.setattr(qtw, "QMessageBox", _FakeBox, raising=False)
+    pytest.importorskip("qtpy.QtWidgets")
+    from napari_epicycle.ui_shell import theme
+    monkeypatch.setattr(theme, "themed_confirm", _FakeConfirm.call)
     from napari_epicycle.data_preparation.controller import (
         DataPreparationController as C,
     )
     c = types.SimpleNamespace(widget=None)
     use = DownstreamUse(step3_kinds=("reconstruction",))
     C._confirm_downstream(c, "P1", use, "trim")
-    assert "anything in Steps 2 or 3 —" in _FakeBox.last.informative
+    assert "anything in Steps 2 or 3 —" in _FakeConfirm.last
 
 
 # ------------------------------------------------ K8 (the K-lens audit)

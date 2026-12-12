@@ -280,17 +280,17 @@ def validate_run_id(run_id: str) -> None:
     """
     if not isinstance(run_id, str):
         raise ValueError(
-            f"Run handle must be str, got {type(run_id).__name__}"
+            f"Folder name must be str, got {type(run_id).__name__}"
         )
     if not run_id:
-        raise ValueError("Run handle must not be empty")
+        raise ValueError("Folder name must not be empty")
     if len(run_id) > RUN_ID_MAX_LENGTH:
         raise ValueError(
-            f"Run handle must be <= {RUN_ID_MAX_LENGTH} chars, got {len(run_id)}"
+            f"Folder name must be <= {RUN_ID_MAX_LENGTH} chars, got {len(run_id)}"
         )
     if not _RUN_ID_PATTERN.match(run_id):
         raise ValueError(
-            f"Run handle {run_id!r} is invalid.  Allowed: alphanumeric + "
+            f"Folder name {run_id!r} is invalid.  Allowed: alphanumeric + "
             f"underscore + dash, starting with alphanumeric, max "
             f"{RUN_ID_MAX_LENGTH} chars.  Path-traversal patterns "
             f"(../, /, \\) and special characters are rejected."

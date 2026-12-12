@@ -1482,7 +1482,7 @@
      "batch_size_sb"
     ],
     "objectName": "",
-    "toolTip": "How many slices go to the graphics card together; lower it if the card runs out of memory.",
+    "toolTip": "How many 224 × 224 tiles go to the graphics card together. This version does not pass it on yet, so changing it has no effect.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -1634,7 +1634,7 @@
      "n_cpu_sb"
     ],
     "objectName": "",
-    "toolTip": "How many processor cores the 3D build uses.",
+    "toolTip": "How many processor cores the flow-consistency check uses; nothing else reads it, and that check is off by default.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -2425,7 +2425,7 @@
      "ccp_ksize_sb"
     ],
     "objectName": "",
-    "toolTip": "How many neighbouring voxels are pooled when the three views' probabilities are joined into 3D.",
+    "toolTip": "The width, in voxels, of the window the local variance is measured in when the three views' probabilities are joined into 3D.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -2870,7 +2870,7 @@
      "post_closing_sb"
     ],
     "objectName": "",
-    "toolTip": "Close small gaps in the mask; the number is the size of the tool in voxels.",
+    "toolTip": "Close small gaps in the mask; the number is the radius of the tool, in voxels.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -3053,7 +3053,7 @@
      "ccg_ksize_sb"
     ],
     "objectName": "",
-    "toolTip": "How many neighbouring voxels are pooled when the three views' flows are joined into 3D.",
+    "toolTip": "The width, in voxels, of the window the local variance is measured in when the three views' flows are joined into 3D.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -3181,7 +3181,7 @@
      "ccg_post_sigma_sb"
     ],
     "objectName": "",
-    "toolTip": "Blur the 3D flows after they are joined.",
+    "toolTip": "Blur the 3D flows after they are joined. Not read by the installed u-Segment3D 0.1.1, so it has no effect.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -3281,7 +3281,7 @@
      "cc_min_area_sb"
     ],
     "objectName": "",
-    "toolTip": "Clusters of fewer voxels than this are not made into cells.",
+    "toolTip": "Drops clusters of this many voxels or fewer instead of making them into cells. Not read by the installed u-Segment3D 0.1.1, so it has no effect.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -7582,7 +7582,7 @@
      "batch_size_sb"
     ],
     "objectName": "",
-    "toolTip": "How many slices go to the graphics card together; lower it if the card runs out of memory.",
+    "toolTip": "How many 224 × 224 tiles go to the graphics card together. This version does not pass it on yet, so changing it has no effect.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -7734,7 +7734,7 @@
      "n_cpu_sb"
     ],
     "objectName": "",
-    "toolTip": "How many processor cores the 3D build uses.",
+    "toolTip": "How many processor cores the flow-consistency check uses; nothing else reads it, and that check is off by default.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -8525,7 +8525,7 @@
      "ccp_ksize_sb"
     ],
     "objectName": "",
-    "toolTip": "How many neighbouring voxels are pooled when the three views' probabilities are joined into 3D.",
+    "toolTip": "The width, in voxels, of the window the local variance is measured in when the three views' probabilities are joined into 3D.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -8970,7 +8970,7 @@
      "post_closing_sb"
     ],
     "objectName": "",
-    "toolTip": "Close small gaps in the mask; the number is the size of the tool in voxels.",
+    "toolTip": "Close small gaps in the mask; the number is the radius of the tool, in voxels.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -9153,7 +9153,7 @@
      "ccg_ksize_sb"
     ],
     "objectName": "",
-    "toolTip": "How many neighbouring voxels are pooled when the three views' flows are joined into 3D.",
+    "toolTip": "The width, in voxels, of the window the local variance is measured in when the three views' flows are joined into 3D.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -9281,7 +9281,7 @@
      "ccg_post_sigma_sb"
     ],
     "objectName": "",
-    "toolTip": "Blur the 3D flows after they are joined.",
+    "toolTip": "Blur the 3D flows after they are joined. Not read by the installed u-Segment3D 0.1.1, so it has no effect.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -9381,7 +9381,7 @@
      "cc_min_area_sb"
     ],
     "objectName": "",
-    "toolTip": "Clusters of fewer voxels than this are not made into cells.",
+    "toolTip": "Drops clusters of this many voxels or fewer instead of making them into cells. Not read by the installed u-Segment3D 0.1.1, so it has no effect.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,

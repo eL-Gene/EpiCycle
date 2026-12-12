@@ -30,7 +30,7 @@ PASSAGES = (
      "Change any marker setting"),
     ("Under the list, in grey, the tool reports what it saw.",
      "### The amber block above the list"),
-    ("**The run picker says", "**Markers from the last object"),
+    ("**The run drop-down says", "**Markers from the last object"),
 )
 
 #: The sentences that were retired with the touching rule.

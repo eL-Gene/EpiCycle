@@ -31,7 +31,7 @@ from napari_epicycle.ui_shell.theme import (
     PANEL_HELP_STYLE, PANEL_RIGHT_INNER_MARGIN, PANEL_PROGRESS_H, PANEL_PROGRESS_H_SHORT,
     PANEL_ROW_LABEL_COLOR, PANEL_ROW_LABEL_STYLE, PANEL_SEGMENT_STYLE,
     PANEL_ZERO_COLOR, PRIMARY_BTN_STYLE, SCROLLBAR_STYLE, SECONDARY_BTN_STYLE,
-    SECONDARY_TOOLBTN_STYLE, SECTION_HEADER_STYLE, help_button,
+    SECONDARY_TOOLBTN_STYLE, SECTION_HEADER_STYLE, STEP2_ACCENT, help_button,
     panel_foot_style, panel_form_label, progress_bar_style)
 
 from ._step2_text import (  # noqa: F401 -- the words live in one place
@@ -79,15 +79,18 @@ from ._step2_text import (  # noqa: F401 -- the words live in one place
     STATUS_WORDS,
 )
 
-# Guide file names under docs/guides (H owns the files; the View one is new).
-GUIDE_RUN = "step2_round_run.md"
-GUIDE_VIEW = "step2_curation_progress.md"  # no step2_view.md
-GUIDE_PROGRESS = "step2_curation_progress.md"
-GUIDE_MODEL = "step2_model.md"
+# Guide file names under docs/guides (one table: ``_step2_help``).  The run
+# row's ``?`` opens the Runs guide; View and Curation progress share one
+# guide and open it on different how-tos.
+from .. import _step2_help as _H
+GUIDE_RUN = _H.GUIDE_RUN_MANAGEMENT
+GUIDE_VIEW = _H.GUIDE_PROGRESS  # no step2_view.md
+GUIDE_PROGRESS = _H.GUIDE_PROGRESS
+GUIDE_MODEL = _H.GUIDE_MODEL
 
 from napari_epicycle.ui_shell._guides import guides_dir as _guides_dir
 _GUIDES_DIR = _guides_dir()
-_ACCENT = PANEL_GOLD
+_ACCENT = STEP2_ACCENT
 
 #: The status table: stored key, word, colour, mdi6 glyph.
 STATUS_ROWS = tuple(
@@ -198,18 +201,16 @@ def compose_inference_summary(preset: str = "", channels: str = "",
 
 
 def _icon(name: str, colour: str):
-    try:
-        import qtawesome as qta
-        return qta.icon(name, color=colour)
-    except Exception:
-        return None
+    from napari_epicycle.ui_shell.theme import _qta_icon_or_none
+    return _qta_icon_or_none(name, colour)
 
 
 # ---------------------------------------------------------------------------
 # Small shared pieces
 # ---------------------------------------------------------------------------
 def _section_header(parent: QWidget, title: str, guide: str = "",
-                    guides_dir: Optional[Path] = None) -> QWidget:
+                    guides_dir: Optional[Path] = None,
+                    help_key: str = "") -> QWidget:
     row = QWidget(parent)
     lay = QHBoxLayout(row)
     lay.setContentsMargins(0, 0, 0, 0)
@@ -219,7 +220,10 @@ def _section_header(parent: QWidget, title: str, guide: str = "",
     row.title_label = label
     lay.addWidget(label)
     lay.addStretch(1)
-    if guide:
+    if help_key:
+        lay.addWidget(_H.help_button_for(
+            row, help_key, title, guides_dir=guides_dir or _GUIDES_DIR))
+    elif guide:
         lay.addWidget(help_button(
             row, guide_path=str((guides_dir or _GUIDES_DIR) / guide),
             title=title, accent=_ACCENT, tooltip=f"Help: {title}"))
@@ -982,7 +986,8 @@ class RightColumn(QWidget):
         c.setContentsMargins(0, 0, 4, 6)
         c.setSpacing(6)
         self._descs = []
-        h = _section_header(content, CUR_VIEW_HEADER, GUIDE_VIEW, guides_dir)
+        h = _section_header(content, CUR_VIEW_HEADER, guides_dir=guides_dir,
+                            help_key="view")
         c.addWidget(h)
         d = _desc(content, CUR_VIEW_DESC)
         self._descs.append((h, d))
@@ -994,18 +999,16 @@ class RightColumn(QWidget):
         sw.setContentsMargins(0, 0, 0, 0)
         sw.setSpacing(4)
         sw.addWidget(view_switch, 1)
-        self.view_help = help_button(
-            self.switch_row,
-            guide_path=str((guides_dir or _GUIDES_DIR) / GUIDE_VIEW),
-            title=CUR_VIEW_HEADER, accent=_ACCENT,
-            tooltip=f"Help: {CUR_VIEW_HEADER}")
+        self.view_help = _H.help_button_for(
+            self.switch_row, "view", CUR_VIEW_HEADER,
+            guides_dir=guides_dir or _GUIDES_DIR)
         self.view_help.setVisible(False)
         sw.addWidget(self.view_help)
         c.addWidget(self.switch_row)
         c.addSpacing(4)
         self._gap_items = [c.itemAt(c.count() - 1)]
-        h = _section_header(content, CUR_PROGRESS_HEADER, GUIDE_PROGRESS,
-                            guides_dir)
+        h = _section_header(content, CUR_PROGRESS_HEADER,
+                            guides_dir=guides_dir, help_key="progress")
         c.addWidget(h)
         d = _desc(content, CUR_PROGRESS_DESC)
         self._descs.append((h, d))
@@ -1013,18 +1016,17 @@ class RightColumn(QWidget):
         c.addWidget(progress_table)
         c.addSpacing(4)
         self._gap_items.append(c.itemAt(c.count() - 1))
-        h = _section_header(content, CUR_MODEL_HEADER, GUIDE_MODEL, guides_dir)
+        h = _section_header(content, CUR_MODEL_HEADER, guides_dir=guides_dir,
+                            help_key="model")
         c.addWidget(h)
         d = _desc(content, CUR_MODEL_DESC)
         self._descs.append((h, d))
         c.addWidget(d)
         c.addWidget(model_block)
         # the same for the Model header: its ``?`` joins the Use row
-        self.model_help = help_button(
-            model_block,
-            guide_path=str((guides_dir or _GUIDES_DIR) / GUIDE_MODEL),
-            title=CUR_MODEL_HEADER, accent=_ACCENT,
-            tooltip=f"Help: {CUR_MODEL_HEADER}")
+        self.model_help = _H.help_button_for(
+            model_block, "model", CUR_MODEL_HEADER,
+            guides_dir=guides_dir or _GUIDES_DIR)
         self.model_help.setVisible(False)
         if hasattr(model_block, "attach_use_help"):
             model_block.attach_use_help(self.model_help)

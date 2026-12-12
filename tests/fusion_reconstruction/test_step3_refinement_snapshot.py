@@ -97,6 +97,20 @@ def test_snapshot_holds_everything_the_passes_read(tmp_path, monkeypatch):
     assert ctrl._refinement_run_started is not None
 
 
+def test_the_snapshot_records_the_init_key_not_the_shown_words(
+    tmp_path, monkeypatch,
+):
+    """The Init combo shows plain words ("Trained on your 2D slices"); the
+    run's manifest records the key behind them, as before."""
+    ui = SimpleNamespace(refine_init_combo=_Combo("Trained on your 2D slices"))
+    ctrl, _h = make_launch_controller(tmp_path, monkeypatch, ui=ui)
+    _wire(ctrl)
+    ctrl._resolve_init_mode_for_bucket = lambda b: ("custom", f"C:/m/{b}")
+    ctrl._launch_refinement()
+    snap = ctrl._refinement_launch_snapshot
+    assert snap["init_combo_text"] == "From HITL model"
+
+
 def test_snapshot_cleared_when_the_run_ends(tmp_path, monkeypatch):
     ctrl, _h = make_launch_controller(tmp_path, monkeypatch)
     _wire(ctrl)

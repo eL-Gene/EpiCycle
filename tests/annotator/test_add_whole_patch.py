@@ -617,7 +617,7 @@ def test_leaving_a_whole_patch_without_markers_asks_nothing(hc):
 
 
 def test_a_slider_that_clamps_names_the_removed_markers(hc):
-    """A Numbers... slider on a Cells whole patch bigger than the Cells
+    """A Size & position... slider on a Cells whole patch bigger than the Cells
     limit: the box shrinks AND the markers go -- the markers sentence is
     the one S1 shows."""
     hc.adv.params["box_budget"] = 1000

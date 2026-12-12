@@ -511,7 +511,8 @@ class TestRealWidgetHookup:
         d = Path(C._GUIDES_DIR)
         for g in (C.GUIDE_RUN, C.GUIDE_VIEW, C.GUIDE_PROGRESS, C.GUIDE_MODEL):
             assert (d / g).is_file(), g
-        assert C.GUIDE_RUN == "step2_round_run.md"
+        # the run row's ``?`` opens the Runs guide (not the Train guide)
+        assert C.GUIDE_RUN == "step2_run_management.md"
 
     def test_stage_line_busy_and_lock(self, widget):
         class Fake:

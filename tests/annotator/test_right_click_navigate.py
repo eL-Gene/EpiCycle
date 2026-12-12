@@ -64,6 +64,10 @@ class _FakeNav:
     def __init__(self, right_click_enabled=True):
         self._enabled = right_click_enabled
         self.selected = []
+        self.visible = True
+
+    def isVisible(self):
+        return self.visible
 
     def is_right_click_select_enabled(self):
         return self._enabled
@@ -186,13 +190,23 @@ class TestGateLifecycleBlocks:
         ann = _make_ann(is_closing=True)
         assert _gate(ann, _FakeLayer([0])) is False
 
-    def test_missing_navigator_blocks(self):
+    def test_missing_navigator_allows(self):
+        # A navigator that was never opened does not block: the right-click
+        # opens it (the "Right-click → select" tick lives on the navigator
+        # and starts ticked).
         ann = _make_ann(nav_missing=True)
-        assert _gate(ann, _FakeLayer([0])) is False
+        assert _gate(ann, _FakeLayer([0])) is True
 
     def test_toggle_off_blocks(self):
         ann = _make_ann(nav_enabled=False)
         assert _gate(ann, _FakeLayer([0])) is False
+
+    def test_a_closed_navigators_toggle_does_not_block(self):
+        # napari's X hides the navigator (no closeEvent); the right-click
+        # opens it again, as a never-opened one
+        ann = _make_ann(nav_enabled=False)
+        ann._navigator_widget.visible = False
+        assert _gate(ann, _FakeLayer([0])) is True
 
 
 class TestGateRefinementBlocks:
@@ -399,13 +413,101 @@ class TestHandlerFractionalPosition:
         assert ann._navigator_widget.selected == [6]
 
 
+def _flush_all_deferred(max_turns=5):
+    """Run deferred callables turn by turn until none are queued."""
+    for _ in range(max_turns):
+        if not _DEFERRED:
+            return
+        _flush_deferred()
+
+
 class TestHandlerNavigatorMissing:
     def test_no_navigator_does_not_crash(self):
+        # A fake without an opener: the click must still no-op quietly.
         ann = _make_ann(nav_missing=True)
         cb = _make_handler(ann)
         layer = _FakeLayer([[5, 6]])
-        # Should silently no-op
         _drive_click(cb, layer, button=2, position=(0, 0))
+        _flush_all_deferred()
+
+    def test_right_click_opens_a_never_opened_navigator_and_selects(self):
+        """Right-click before the Label Navigator was ever opened opens it
+        (outside the mouse dispatch) and selects the clicked label."""
+        ann = _make_ann(nav_missing=True)
+        opened = []
+
+        def _open():
+            opened.append(True)
+            ann._navigator_widget = _FakeNav()
+
+        ann._open_label_navigator = _open
+        cb = _make_handler(ann)
+        layer = _FakeLayer([[5, 6]])
+        _drive_click_no_flush(cb, layer, position=(0, 1))
+        assert opened == []  # nothing opened inside the mouse dispatch
+        _flush_all_deferred()
+        assert opened == [True]
+        assert ann._navigator_widget.selected == [6]
+
+    def test_right_click_reopens_a_navigator_closed_with_the_x(self):
+        """Dock -> napari's X (the widget is hidden, never closed) ->
+        right-click: the navigator is shown again through the opener and
+        the row is selected, never selected in a hidden table."""
+        ann = _make_ann()
+        nav = ann._navigator_widget
+        nav.visible = False  # the X
+        opened = []
+
+        def _open():
+            opened.append(True)
+            nav.visible = True  # the launcher re-shows the dock
+
+        ann._open_label_navigator = _open
+        cb = _make_handler(ann)
+        layer = _FakeLayer([[5, 6]])
+        _drive_click_no_flush(cb, layer, position=(0, 1))
+        assert nav.selected == []
+        _flush_all_deferred()
+        assert opened == [True]
+        assert nav.visible
+        assert nav.selected == [6]
+
+    def test_a_navigator_the_opener_cannot_show_selects_nothing(self):
+        ann = _make_ann()
+        nav = ann._navigator_widget
+        nav.visible = False
+        ann._open_label_navigator = lambda: None
+        cb = _make_handler(ann)
+        _drive_click_no_flush(cb, _FakeLayer([[5, 6]]), position=(0, 1))
+        _flush_all_deferred()
+        assert nav.selected == []
+
+    def test_open_first_turn_rechecks_the_gate(self):
+        ann = _make_ann(nav_missing=True)
+        opened = []
+        ann._open_label_navigator = lambda: opened.append(True)
+        cb = _make_handler(ann)
+        _drive_click_no_flush(cb, _FakeLayer([[5, 6]]), position=(0, 1))
+        ann._split_running = True  # an op started before the turn ran
+        _flush_all_deferred()
+        assert opened == []
+
+    def test_open_on_demand_skipped_when_a_newer_click_came(self):
+        ann = _make_ann(nav_missing=True)
+        opened = []
+
+        def _open():
+            opened.append(True)
+            ann._navigator_widget = _FakeNav()
+
+        ann._open_label_navigator = _open
+        cb = _make_handler(ann)
+        layer = _FakeLayer([[5, 6]])
+        _drive_click_no_flush(cb, layer, position=(0, 0))
+        _drive_click_no_flush(cb, layer, position=(0, 1))
+        _flush_all_deferred()
+        assert opened == [True]
+        assert ann._navigator_widget.selected == [6]
 
 
 class TestNavigatorAPI:

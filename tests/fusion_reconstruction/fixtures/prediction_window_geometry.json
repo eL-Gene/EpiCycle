@@ -1,0 +1,362 @@
+{
+ "_about": "The prediction window's measured layout on an 81 x 256 x 256 patch at 2 / 0.5 / 0.5 um (z / y / x), copied from the design's measured renders; x positions are from the left of the cards' row (the window's left margin is 20 px). Buttons: Model details... and Close, 118 x 32.",
+ "patch_shape": [
+  81,
+  256,
+  256
+ ],
+ "spacing": [
+  2.0,
+  0.5,
+  0.5
+ ],
+ "buttons": [
+  118,
+  32
+ ],
+ "cases": {
+  "xy_default": {
+   "tab": "xy",
+   "asked": [
+    1180,
+    0
+   ],
+   "window": [
+    1180,
+    674
+   ],
+   "card": [
+    372,
+    478
+   ],
+   "inner": 356,
+   "well": 356,
+   "pictures": {
+    "0": [
+     8,
+     28,
+     356,
+     356
+    ],
+    "1": [
+     392,
+     28,
+     356,
+     356
+    ],
+    "2": [
+     776,
+     28,
+     356,
+     356
+    ]
+   },
+   "bar_span": [
+    392,
+    748
+   ],
+   "bar_ticks": [
+    -6,
+    -3,
+    0,
+    3,
+    6
+   ],
+   "sentence_lines": 1
+  },
+  "xz_default": {
+   "tab": "xz",
+   "asked": [
+    1180,
+    0
+   ],
+   "window": [
+    1180,
+    674
+   ],
+   "card": [
+    372,
+    478
+   ],
+   "inner": 356,
+   "well": 356,
+   "pictures": {
+    "0": [
+     45,
+     28,
+     281,
+     356
+    ],
+    "1": [
+     429,
+     28,
+     281,
+     356
+    ],
+    "2": [
+     813,
+     28,
+     281,
+     356
+    ]
+   },
+   "bar_span": [
+    392,
+    748
+   ],
+   "bar_ticks": [
+    -6,
+    -3,
+    0,
+    3,
+    6
+   ],
+   "sentence_lines": 1
+  },
+  "yz_default": {
+   "tab": "yz",
+   "asked": [
+    1180,
+    0
+   ],
+   "window": [
+    1180,
+    674
+   ],
+   "card": [
+    372,
+    478
+   ],
+   "inner": 356,
+   "well": 356,
+   "pictures": {
+    "0": [
+     8,
+     65,
+     356,
+     281
+    ],
+    "1": [
+     392,
+     65,
+     356,
+     281
+    ],
+    "2": [
+     776,
+     65,
+     356,
+     281
+    ]
+   },
+   "bar_span": [
+    392,
+    748
+   ],
+   "bar_ticks": [
+    -6,
+    -3,
+    0,
+    3,
+    6
+   ],
+   "sentence_lines": 1
+  },
+  "xy_900x700": {
+   "tab": "xy",
+   "asked": [
+    900,
+    700
+   ],
+   "window": [
+    900,
+    594
+   ],
+   "card": [
+    278,
+    398
+   ],
+   "inner": 262,
+   "well": 262,
+   "pictures": {
+    "0": [
+     8,
+     28,
+     262,
+     262
+    ],
+    "1": [
+     298,
+     28,
+     262,
+     262
+    ],
+    "2": [
+     590,
+     28,
+     262,
+     262
+    ]
+   },
+   "bar_span": [
+    298,
+    560
+   ],
+   "bar_ticks": [
+    -6,
+    -3,
+    0,
+    3,
+    6
+   ],
+   "sentence_lines": 2
+  },
+  "xz_900x700": {
+   "tab": "xz",
+   "asked": [
+    900,
+    700
+   ],
+   "window": [
+    900,
+    594
+   ],
+   "card": [
+    278,
+    398
+   ],
+   "inner": 262,
+   "well": 262,
+   "pictures": {
+    "0": [
+     35,
+     28,
+     207,
+     262
+    ],
+    "1": [
+     325,
+     28,
+     207,
+     262
+    ],
+    "2": [
+     617,
+     28,
+     207,
+     262
+    ]
+   },
+   "bar_span": [
+    298,
+    560
+   ],
+   "bar_ticks": [
+    -6,
+    -3,
+    0,
+    3,
+    6
+   ],
+   "sentence_lines": 2
+  },
+  "xy_min": {
+   "tab": "xy",
+   "asked": [
+    720,
+    520
+   ],
+   "window": [
+    720,
+    520
+   ],
+   "card": [
+    218,
+    324
+   ],
+   "inner": 202,
+   "well": 188,
+   "pictures": {
+    "0": [
+     15,
+     28,
+     188,
+     188
+    ],
+    "1": [
+     245,
+     28,
+     188,
+     188
+    ],
+    "2": [
+     477,
+     28,
+     188,
+     188
+    ]
+   },
+   "bar_span": [
+    238,
+    440
+   ],
+   "bar_ticks": [
+    -6,
+    0,
+    6
+   ],
+   "sentence_lines": 2
+  },
+  "xz_min": {
+   "tab": "xz",
+   "asked": [
+    720,
+    520
+   ],
+   "window": [
+    720,
+    520
+   ],
+   "card": [
+    218,
+    324
+   ],
+   "inner": 202,
+   "well": 188,
+   "pictures": {
+    "0": [
+     34,
+     28,
+     149,
+     188
+    ],
+    "1": [
+     264,
+     28,
+     149,
+     188
+    ],
+    "2": [
+     496,
+     28,
+     149,
+     188
+    ]
+   },
+   "bar_span": [
+    238,
+    440
+   ],
+   "bar_ticks": [
+    -6,
+    0,
+    6
+   ],
+   "sentence_lines": 2
+  }
+ },
+ "limits": {
+  "one_pass": 200000000,
+  "all_three": 60000000
+ }
+}

@@ -44,6 +44,10 @@ from qtpy.QtWidgets import (
 )
 
 from napari_epicycle.fusion_reconstruction._step3_pr_text import (
+    QC_CATALOGUE_GUIDE,
+    QC_CATALOGUE_QC_SCORE_SECTION,
+    QC_CATALOGUE_TIP,
+    QC_CATALOGUE_TITLE,
     QC_EROSION_HINT,
     QC_EXCLUDE_BORDER_HINT,
     QC_INVERT_Z_HINT,
@@ -53,14 +57,29 @@ from napari_epicycle.fusion_reconstruction._step3_pr_text import (
 from napari_epicycle.fusion_reconstruction.qc_features import (
     PCA_FEATURES,
 )
+from napari_epicycle.ui_shell._guides import guides_dir
+from napari_epicycle.ui_shell.theme import (
+    DIALOG_MARGINS,
+    DIALOG_SPACING,
+    DIALOG_TITLE_STYLE,
+    PANEL_HELP_STYLE,
+    SECONDARY_BTN_STYLE,
+    STATUS_LABEL_STYLE,
+    _DIALOG_BTN_CANCEL,
+    _DIALOG_BTN_CONFIRM,
+    fit_spin_box_width,
+    help_button,
+    make_dialog_group,
+    mark_dialog_wrap,
+    settings_dialog_style,
+)
 
 
 # ---------------------------------------------------------------------------
-# Styling constants (mirror Step 4's extract_dialog for visual continuity)
+# Styling constants of the feature-group rows (the dialog's ground, group
+# boxes, fields, ticks, help lines and buttons come from the theme)
 # ---------------------------------------------------------------------------
 
-_BG = "#2b2b2b"
-_BG_CONTENT = "#1e1e2e"
 _TEXT = "#e0e0e0"
 _TEXT_DIM = "#999999"
 _TEXT_DIMMER = "#777777"
@@ -71,12 +90,11 @@ from .qc_pairing import COLUMNS as _MATCH_COLUMNS
 #: the columns of the pairing check (and the word column the plot derives
 #: from them): never selected for qc_score by "Select all"
 _MATCH_ONLY = frozenset(_MATCH_COLUMNS) | {"match_status"}
-_ACCENT_BG = "rgba(212,168,67,0.20)"
-_ACCENT_BORDER = "rgba(212,168,67,0.40)"
-_HEADER_BG = "#333348"
+#: the narrowest the dialog ever is; its real minimum is the form's own
+#: (``_wanted_width``), set once the form is built and on every screen fit
+_MIN_W = 480
 _GROUP_BG = "rgba(255,255,255,0.03)"
 _GROUP_HOVER = "rgba(255,255,255,0.06)"
-_SECTION_BG = "rgba(255,255,255,0.025)"
 
 
 # ---------------------------------------------------------------------------
@@ -156,11 +174,16 @@ class _FeatureGroupWidget(QWidget):
         layout.setSpacing(0)
 
         # --- Header (clickable) ---
+        mark_dialog_wrap(self)
         self._header = QWidget(self)
+        self._header.setObjectName("qcFeatureGroupHeader")
+        self._header.setAttribute(Qt.WA_StyledBackground, True)
         self._header.setCursor(Qt.PointingHandCursor)
         self._header.setStyleSheet(
-            f"QWidget {{ background: {_GROUP_BG}; border-radius: 3px; }}"
-            f"QWidget:hover {{ background: {_GROUP_HOVER}; }}"
+            f"QWidget#qcFeatureGroupHeader {{ background: {_GROUP_BG};"
+            f" border-radius: 3px; }}"
+            f"QWidget#qcFeatureGroupHeader:hover {{"
+            f" background: {_GROUP_HOVER}; }}"
         )
         header_lay = QHBoxLayout(self._header)
         header_lay.setContentsMargins(8, 5, 8, 5)
@@ -188,7 +211,7 @@ class _FeatureGroupWidget(QWidget):
         layout.addWidget(self._header)
 
         # --- Feature list (hidden until expanded) ---
-        self._feature_container = QWidget(self)
+        self._feature_container = mark_dialog_wrap(QWidget(self))
         self._feature_container.setVisible(False)
         feat_lay = QVBoxLayout(self._feature_container)
         feat_lay.setContentsMargins(28, 2, 8, 4)
@@ -369,7 +392,7 @@ class QCExtractionDialog(QDialog):
         self._match_choices = (dict(_choices)
                                  if isinstance(_choices, dict) else {})
         self.setWindowTitle("QC Extraction & Settings")
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(_MIN_W)
         # The sections live in a scroll area, so the dialog may be as short
         # as the screen needs; it opens at its natural height, capped at 90%
         # of the available screen, and is never taller than that screen.
@@ -386,23 +409,9 @@ class QCExtractionDialog(QDialog):
         # visible (some platforms don't draw resize handles on the
         # window frame for modal dialogs).
         self.setSizeGripEnabled(True)
-        self.setStyleSheet(
-            f"QDialog {{ background: {_BG}; border: 1px solid "
-            f"rgba(255,255,255,0.12); border-radius: 6px; }}"
-            f"QLabel {{ color: {_TEXT}; font-size: 11px; }}"
-            f"QGroupBox {{ color: {_TEXT}; font-size: 11px; "
-            f"font-weight: bold; border: 1px solid "
-            f"rgba(255,255,255,0.10); border-radius: 4px; "
-            f"margin-top: 8px; padding-top: 6px; }}"
-            f"QGroupBox::title {{ subcontrol-origin: margin; "
-            f"left: 8px; padding: 0 4px; }}"
-            f"QSpinBox, QDoubleSpinBox, QComboBox {{ "
-            f"background: {_BG_CONTENT}; color: {_TEXT}; "
-            f"border: 1px solid rgba(255,255,255,0.12); "
-            f"border-radius: 3px; padding: 2px 6px; font-size: 11px; }}"
-            f"QComboBox QAbstractItemView {{ background: {_BG}; "
-            f"color: {_TEXT}; selection-background-color: {_HEADER_BG}; }}"
-        )
+        # the settings-dialog family's sheet: the ground, labels, the one
+        # group-box rule, the root input style and the gold ticks
+        self.setStyleSheet(settings_dialog_style())
 
         self._descriptions = descriptions or {}
         self._available_channels = available_channels or []
@@ -411,14 +420,12 @@ class QCExtractionDialog(QDialog):
         self._channel_checkboxes: dict[int, QCheckBox] = {}
 
         main_lay = QVBoxLayout(self)
-        main_lay.setContentsMargins(16, 12, 16, 12)
-        main_lay.setSpacing(8)
+        main_lay.setContentsMargins(*DIALOG_MARGINS)
+        main_lay.setSpacing(DIALOG_SPACING)
 
         # --- Title ---
         title = QLabel("QC Extraction & Settings")
-        title.setStyleSheet(
-            f"color: #eeeeee; font-size: 14px; font-weight: bold;",
-        )
+        title.setStyleSheet(DIALOG_TITLE_STYLE)
         main_lay.addWidget(title)
 
         # The five sections go into one scrolling body; the title above and
@@ -457,12 +464,9 @@ class QCExtractionDialog(QDialog):
         btn_box = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel,
         )
-        btn_box.button(QDialogButtonBox.Ok).setStyleSheet(
-            f"QPushButton {{ background: {_ACCENT_BG}; color: {_TEXT}; "
-            f"border: 1px solid {_ACCENT_BORDER}; border-radius: 3px; "
-            f"padding: 4px 14px; font-weight: bold; }}"
-            f"QPushButton:hover {{ background: {_ACCENT}; color: black; }}"
-        )
+        btn_box.button(QDialogButtonBox.Ok).setStyleSheet(_DIALOG_BTN_CONFIRM)
+        btn_box.button(QDialogButtonBox.Cancel).setStyleSheet(
+            _DIALOG_BTN_CANCEL)
         btn_box.accepted.connect(self.accept)
         btn_box.rejected.connect(self.reject)
         main_lay.addWidget(btn_box)
@@ -472,6 +476,9 @@ class QCExtractionDialog(QDialog):
             self._apply_settings(settings)
         try:
             avail = self._available_geometry()
+            # never narrower than the form: a narrower window cut the
+            # body's right edge off with no scroll bar to reach it
+            self.setMinimumWidth(self._wanted_width(avail))
             self.resize(
                 self._wanted_width(avail),
                 min(body.sizeHint().height() + 110, int(avail.height() * 0.9)),
@@ -508,7 +515,7 @@ class QCExtractionDialog(QDialog):
         so no input is ever cut off without a way to reach it."""
         body = self._body
         if body is None:
-            return self.minimumWidth()
+            return _MIN_W
         bar = self._scroll.verticalScrollBar().sizeHint().width()
         margins = self.layout().contentsMargins()
         wanted = (
@@ -520,13 +527,17 @@ class QCExtractionDialog(QDialog):
         self._scroll.setHorizontalScrollBarPolicy(
             Qt.ScrollBarAsNeeded if wanted > cap else Qt.ScrollBarAlwaysOff
         )
-        return max(self.minimumWidth(), min(wanted, cap))
+        return max(_MIN_W, min(wanted, cap))
 
     def _guard_inputs(self, root: QWidget) -> None:
         """StrongFocus + the wheel filter on every spin box and combo."""
         for w in root.findChildren(QAbstractSpinBox) + root.findChildren(QComboBox):
             w.setFocusPolicy(Qt.StrongFocus)
             w.installEventFilter(self._wheel_guard)
+        # every number field as wide as its longest value, never stretched
+        # across its row nor capped below it
+        for w in root.findChildren(QAbstractSpinBox):
+            fit_spin_box_width(w)
 
     def showEvent(self, event):  # noqa: N802 - Qt naming
         super().showEvent(event)
@@ -548,6 +559,7 @@ class QCExtractionDialog(QDialog):
             self.setMinimumHeight(min(360, max(limit - 80, 200)))
             self.setMaximumHeight(limit)
             width = self._wanted_width(avail)
+            self.setMinimumWidth(width)
             if self.width() < width or self.width() > int(avail.width() * 0.9):
                 self.resize(width, self.height())
             if self.height() > limit:
@@ -578,8 +590,8 @@ class QCExtractionDialog(QDialog):
             label.setHidden(True)
             return
         text, warn = self._patch_spacing_lines[0]
-        colour = _WARN if warn else _TEXT_DIM
-        label.setStyleSheet(f"color: {colour}; font-size: 11px;")
+        label.setStyleSheet(
+            f"color: {_WARN}; font-size: 11px;" if warn else STATUS_LABEL_STYLE)
         label.setText(str(text))
         # the field column sits in a group box inside a scroll area, which
         # does not hand a wrapped label its height-for-width: reserve the
@@ -591,9 +603,9 @@ class QCExtractionDialog(QDialog):
         label.setHidden(False)
 
     def _build_extraction_section(self, parent_lay: QVBoxLayout) -> None:
-        from qtpy.QtWidgets import QFormLayout, QGroupBox
+        from qtpy.QtWidgets import QFormLayout
 
-        group = QGroupBox("Extraction parameters")
+        group = make_dialog_group("Extraction parameters")
         lay = QFormLayout(group)
         lay.setContentsMargins(8, 12, 8, 8)
         lay.setSpacing(4)
@@ -613,7 +625,6 @@ class QCExtractionDialog(QDialog):
             sb.setDecimals(3)
             sb.setValue(1.0)
             sb.setSingleStep(0.01)
-            sb.setMaximumWidth(72)
             sb.setToolTip(
                 f"{axis} voxel size (physical units, e.g. µm).\n"
                 "Leave at 1.0 to compute features in voxel units.\n\n"
@@ -628,7 +639,7 @@ class QCExtractionDialog(QDialog):
         self.spacing_auto_btn.setToolTip(
             "Auto-detect voxel spacing from the active image layer's scale",
         )
-        self.spacing_auto_btn.setMaximumWidth(60)
+        self.spacing_auto_btn.setStyleSheet(SECONDARY_BTN_STYLE)
         sp_row.addWidget(self.spacing_auto_btn)
         sp_row.addStretch(1)
         lay.addRow("Spacing:", _row_widget(sp_row))
@@ -642,15 +653,13 @@ class QCExtractionDialog(QDialog):
         # no voxel size of their own
         self.spacing_fallback_label = QLabel(QC_SPACING_FALLBACK)
         self.spacing_fallback_label.setWordWrap(True)
-        self.spacing_fallback_label.setStyleSheet(
-            f"color: {_TEXT_DIM}; font-size: 11px;")
+        self.spacing_fallback_label.setStyleSheet(PANEL_HELP_STYLE)
         lay.addRow("", self.spacing_fallback_label)
 
         # Erosion depth + neighbor radius
         self.erosion_iters_sb = QSpinBox()
         self.erosion_iters_sb.setRange(0, 10)
         self.erosion_iters_sb.setValue(2)
-        self.erosion_iters_sb.setMaximumWidth(72)
         self.erosion_iters_sb.setToolTip(
             "Erosion iterations for boundary/interior intensity split",
         )
@@ -661,7 +670,6 @@ class QCExtractionDialog(QDialog):
         self.max_radius_sb = QSpinBox()
         self.max_radius_sb.setRange(1, 50)
         self.max_radius_sb.setValue(5)
-        self.max_radius_sb.setMaximumWidth(72)
         self.max_radius_sb.setToolTip(
             "Max neighbor search radius in voxels (graduated dilation)",
         )
@@ -674,10 +682,10 @@ class QCExtractionDialog(QDialog):
             "Exclude border cells from composite/PCA fitting",
         )
         self.exclude_border_cb.setToolTip(
-            "Cells touching the volume boundary (z=0 or z=max) can\n"
-            "skew composite scores.  When enabled, fit qc_score on\n"
-            "non-border cells only and project border cells as\n"
-            "supplementary points."
+            "Cells touching any face of the volume (top, bottom or\n"
+            "a side) never set the PCA.  When enabled they also stay\n"
+            "out of the zscore score's median and spread, and are\n"
+            "then scored like the rest."
         )
         lay.addRow("", self.exclude_border_cb)
         self.exclude_border_hint = self._hint_label(QC_EXCLUDE_BORDER_HINT)
@@ -703,8 +711,7 @@ class QCExtractionDialog(QDialog):
         what it does without a hover."""
         label = QLabel(text, parent)
         label.setWordWrap(True)
-        label.setStyleSheet(
-            f"color: {_TEXT_DIM}; font-size: 10px; padding: 2px 0 2px 0;")
+        label.setStyleSheet(PANEL_HELP_STYLE)
         return label
 
     def _build_match_row(self, lay) -> None:
@@ -775,9 +782,9 @@ class QCExtractionDialog(QDialog):
         choice, since the two decisions are inseparable ("how is
         qc_score computed, on which features?").
         """
-        from qtpy.QtWidgets import QFormLayout, QGroupBox
+        from qtpy.QtWidgets import QFormLayout
 
-        group = QGroupBox("QC Score (qc_score)")
+        group = make_dialog_group("QC Score (qc_score)")
         outer = QVBoxLayout(group)
         outer.setContentsMargins(8, 12, 8, 8)
         outer.setSpacing(6)
@@ -796,17 +803,26 @@ class QCExtractionDialog(QDialog):
             "  pca    — L2 norm in the top-N PCA component space\n"
             "           (N = 'PCA dimensions' setting in Clustering)."
         )
-        form.addRow("Method:", self.composite_method_combo)
+        # the method box, and at the row's end the catalogue's `?` (it
+        # opens on the QC score's own section: how the score is computed)
+        method_row = mark_dialog_wrap(QWidget(group))
+        method_lay = QHBoxLayout(method_row)
+        method_lay.setContentsMargins(0, 0, 0, 0)
+        method_lay.addWidget(self.composite_method_combo)
+        method_lay.addStretch(1)
+        self.qc_score_help_btn = help_button(
+            self, str(guides_dir() / QC_CATALOGUE_GUIDE), QC_CATALOGUE_TITLE,
+            accent=_ACCENT, tooltip=QC_CATALOGUE_TIP,
+            section=QC_CATALOGUE_QC_SCORE_SECTION)
+        method_lay.addWidget(self.qc_score_help_btn)
+        form.addRow("Method:", method_row)
 
         # Dynamic description that swaps on method change so the user
         # sees what the dropdown actually does without hovering for a
         # tooltip.  Style mirrors the Intensity-channels hint label.
         self._qc_method_desc = QLabel()
         self._qc_method_desc.setWordWrap(True)
-        self._qc_method_desc.setStyleSheet(
-            f"color: {_TEXT_DIM}; font-size: 10px; "
-            "padding: 2px 0 2px 0;"
-        )
+        self._qc_method_desc.setStyleSheet(PANEL_HELP_STYLE)
         form.addRow(self._qc_method_desc)
         self.composite_method_combo.currentTextChanged.connect(
             self._on_composite_method_changed,
@@ -834,10 +850,10 @@ class QCExtractionDialog(QDialog):
         ctrl_row.addWidget(self._selection_label)
         ctrl_row.addStretch(1)
         self._select_all_btn = QPushButton("Select all")
-        self._select_all_btn.setMaximumWidth(90)
+        self._select_all_btn.setStyleSheet(SECONDARY_BTN_STYLE)
         self._select_all_btn.clicked.connect(self._select_all_features)
         self._reset_defaults_btn = QPushButton("Reset defaults")
-        self._reset_defaults_btn.setMaximumWidth(110)
+        self._reset_defaults_btn.setStyleSheet(SECONDARY_BTN_STYLE)
         self._reset_defaults_btn.clicked.connect(
             self._reset_default_features,
         )
@@ -850,8 +866,9 @@ class QCExtractionDialog(QDialog):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setMinimumHeight(120)
+        scroll.setStyleSheet("QScrollArea { background: transparent; }")
 
-        scroll_widget = QWidget()
+        scroll_widget = mark_dialog_wrap(QWidget())
         scroll_lay = QVBoxLayout(scroll_widget)
         scroll_lay.setContentsMargins(0, 0, 0, 0)
         scroll_lay.setSpacing(2)
@@ -889,9 +906,9 @@ class QCExtractionDialog(QDialog):
         Auto-run checkbox for triggering clustering immediately after
         Extract.
         """
-        from qtpy.QtWidgets import QFormLayout, QGroupBox
+        from qtpy.QtWidgets import QFormLayout
 
-        group = QGroupBox("Clustering")
+        group = make_dialog_group("Clustering")
         outer = QVBoxLayout(group)
         outer.setContentsMargins(8, 12, 8, 8)
         outer.setSpacing(4)
@@ -913,10 +930,7 @@ class QCExtractionDialog(QDialog):
         # description above.  Updated by _on_cluster_algorithm_changed.
         self._cluster_algo_desc = QLabel()
         self._cluster_algo_desc.setWordWrap(True)
-        self._cluster_algo_desc.setStyleSheet(
-            f"color: {_TEXT_DIM}; font-size: 10px; "
-            "padding: 2px 0 2px 0;"
-        )
+        self._cluster_algo_desc.setStyleSheet(PANEL_HELP_STYLE)
         form.addRow(self._cluster_algo_desc)
 
         # Per-algorithm params (visibility toggled on selection)
@@ -925,28 +939,24 @@ class QCExtractionDialog(QDialog):
         self.leiden_resolution_sb.setRange(0.1, 10.0)
         self.leiden_resolution_sb.setSingleStep(0.1)
         self.leiden_resolution_sb.setValue(1.0)
-        self.leiden_resolution_sb.setMaximumWidth(72)
         form.addRow(self._resolution_label, self.leiden_resolution_sb)
 
         self._n_neighbors_label = QLabel("N neighbors:")
         self.leiden_n_neighbors_sb = QSpinBox()
         self.leiden_n_neighbors_sb.setRange(2, 200)
         self.leiden_n_neighbors_sb.setValue(15)
-        self.leiden_n_neighbors_sb.setMaximumWidth(72)
         form.addRow(self._n_neighbors_label, self.leiden_n_neighbors_sb)
 
         self._hdbscan_label = QLabel("Min cluster size:")
         self.min_cluster_size_sb = QSpinBox()
         self.min_cluster_size_sb.setRange(2, 1000)
         self.min_cluster_size_sb.setValue(10)
-        self.min_cluster_size_sb.setMaximumWidth(72)
         form.addRow(self._hdbscan_label, self.min_cluster_size_sb)
 
         self._n_clusters_label = QLabel("N clusters:")
         self.n_clusters_sb = QSpinBox()
         self.n_clusters_sb.setRange(2, 50)
         self.n_clusters_sb.setValue(5)
-        self.n_clusters_sb.setMaximumWidth(72)
         form.addRow(self._n_clusters_label, self.n_clusters_sb)
 
         # Renamed from "PCA dims for clustering" — this also drives
@@ -954,7 +964,6 @@ class QCExtractionDialog(QDialog):
         self.n_cluster_components_sb = QSpinBox()
         self.n_cluster_components_sb.setRange(2, 30)
         self.n_cluster_components_sb.setValue(5)
-        self.n_cluster_components_sb.setMaximumWidth(72)
         self.n_cluster_components_sb.setToolTip(
             "Top-N PCA components used by:\n"
             "  - clustering algorithm (input dimensionality), and\n"
@@ -973,8 +982,8 @@ class QCExtractionDialog(QDialog):
         )
         self.metric_combo.setMaximumWidth(140)
         self.metric_combo.setToolTip(
-            "Distance metric for the kNN graph used by Leiden,\n"
-            "UMAP, and t-SNE.\n"
+            "Used by UMAP and t-SNE; clustering always runs\n"
+            "euclidean.\n"
             "  euclidean   — Default; standard L2 distance.\n"
             "  manhattan   — L1 distance; more robust to outliers.\n"
             "  cosine      — Angle-based; ignores magnitude.\n"
@@ -992,7 +1001,7 @@ class QCExtractionDialog(QDialog):
             "When checked, clustering runs automatically with the\n"
             "algorithm and parameters above as soon as Extract\n"
             "Features completes.  Otherwise clustering is triggered\n"
-            "explicitly via the Cluster button (currently hidden)."
+            "explicitly via the Cluster button."
         )
         outer.addWidget(self.auto_cluster_cb)
 
@@ -1019,9 +1028,9 @@ class QCExtractionDialog(QDialog):
         OFF so the extraction loop stays fast unless the user
         explicitly opts in.
         """
-        from qtpy.QtWidgets import QFormLayout, QGroupBox
+        from qtpy.QtWidgets import QFormLayout
 
-        group = QGroupBox("Nonlinear Dimensionality Reduction")
+        group = make_dialog_group("Nonlinear Dimensionality Reduction")
         outer = QVBoxLayout(group)
         outer.setContentsMargins(8, 12, 8, 8)
         outer.setSpacing(4)
@@ -1033,7 +1042,7 @@ class QCExtractionDialog(QDialog):
             "agree visually.  PCA is always computed.",
         )
         hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {_TEXT_DIM}; font-size: 10px;")
+        hint.setStyleSheet(PANEL_HELP_STYLE)
         outer.addWidget(hint)
 
         # --- UMAP row ---
@@ -1043,7 +1052,8 @@ class QCExtractionDialog(QDialog):
             "UMAP_1 / UMAP_2 columns in the per-patch CSV.\n"
             "Reads N neighbors from the Clustering section (shared\n"
             "with Leiden) so clusters and the embedding use the same\n"
-            "k-NN graph.  Adds ~10-30s per patch on typical sizes."
+            "k-NN graph.  The first run of a session takes about a\n"
+            "minute; later ones about 20 s."
         )
         outer.addWidget(self.compute_umap_cb)
 
@@ -1055,7 +1065,6 @@ class QCExtractionDialog(QDialog):
         self.umap_min_dist_sb.setSingleStep(0.05)
         self.umap_min_dist_sb.setDecimals(2)
         self.umap_min_dist_sb.setValue(0.10)
-        self.umap_min_dist_sb.setMaximumWidth(72)
         self.umap_min_dist_sb.setToolTip(
             "UMAP min_dist parameter.  Lower = tighter local structure;\n"
             "higher = more uniformly distributed points.  Default 0.10."
@@ -1068,8 +1077,8 @@ class QCExtractionDialog(QDialog):
         self.compute_tsne_cb.setToolTip(
             "Compute 2D t-SNE during Extract Features and persist as\n"
             "tSNE_1 / tSNE_2 columns in the per-patch CSV.\n"
-            "Slower than UMAP (~30-60s per patch on typical sizes);\n"
-            "preserves local structure best."
+            "The first run of a session takes about a minute; later\n"
+            "ones about 20 s.  Preserves local structure best."
         )
         outer.addWidget(self.compute_tsne_cb)
 
@@ -1081,7 +1090,6 @@ class QCExtractionDialog(QDialog):
         self.tsne_perplexity_sb.setSingleStep(1.0)
         self.tsne_perplexity_sb.setDecimals(1)
         self.tsne_perplexity_sb.setValue(30.0)
-        self.tsne_perplexity_sb.setMaximumWidth(72)
         self.tsne_perplexity_sb.setToolTip(
             "t-SNE perplexity.  Roughly the number of effective near\n"
             "neighbors per point.  Capped at n_samples-1 internally.\n"
@@ -1102,9 +1110,7 @@ class QCExtractionDialog(QDialog):
         parent_lay.addWidget(group)
 
     def _build_channels_section(self, parent_lay: QVBoxLayout) -> None:
-        from qtpy.QtWidgets import QGroupBox
-
-        group = QGroupBox("Intensity channels")
+        group = make_dialog_group("Intensity channels")
         lay = QVBoxLayout(group)
         lay.setContentsMargins(8, 12, 8, 8)
         lay.setSpacing(4)
@@ -1114,7 +1120,7 @@ class QCExtractionDialog(QDialog):
             "Uncheck all to skip per-channel intensity extraction.",
         )
         hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {_TEXT_DIM}; font-size: 10px;")
+        hint.setStyleSheet(PANEL_HELP_STYLE)
         lay.addWidget(hint)
 
         for ch in self._available_channels:
@@ -1372,6 +1378,6 @@ class _FlatCBWrapper:
 
 def _row_widget(row_layout: QHBoxLayout) -> QWidget:
     """Wrap a layout in a QWidget so QFormLayout.addRow accepts it."""
-    w = QWidget()
+    w = mark_dialog_wrap(QWidget())
     w.setLayout(row_layout)
     return w

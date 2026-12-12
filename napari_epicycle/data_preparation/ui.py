@@ -67,6 +67,8 @@ from .controller import (
     LIBRARY_ROLE_INTERACTIVE,
 )
 from ._paths import step1_patches_dir
+from . import _dialog_frame as _frame
+from . import _step1_text as S1
 
 #: Step 1 = Setup band = teal (`workflow_shell.py:49-56`).  Steps 2–3
 #: are amber, 4–5 green.  Chrome is teal / grey / red only — green and magenta
@@ -77,6 +79,30 @@ _STEP1_ACCENT = "#5ba4cf"
 #: absolute path.  Same convention as Step 3 (`fusion_reconstruction/ui.py:55`).
 from napari_epicycle.ui_shell._guides import guides_dir as _guides_dir
 _GUIDES_DIR = _guides_dir()
+
+#: Each section header's `?`: header title -> (guide, quick card, section).
+#: The card is named by its title (the help window also takes the card's
+#: slug); a guide without that card opens at its first card, a guide not
+#: written yet opens the help window's "Guide not yet written" page.  The
+#: section, when set, opens the full guide at that heading's slug.
+STEP1_HELP = {
+    "Workspace": ("step1_session.md", "Open or start a workspace", None),
+    "Sources": ("step1_session.md", "Add your image stacks", None),
+    "Session Summary": ("step1_session.md", "Read the box counters", None),
+    "Source": ("step1_load_source.md", "Load a source", None),
+    "Voxel size": ("step1_load_voxel.md", "Check the voxel size", None),
+    "Raw / Processed": ("step1_load_preprocess.md",
+                        "Choose raw or processed",
+                        "switching-between-raw-and-processed"),
+    "Preprocess": ("step1_load_preprocess.md", "Build a recipe", None),
+    "Channels": ("step1_draw_extract.md", "Choose the channels to keep",
+                 None),
+    "Draw & ROIs": ("step1_draw_extract.md", "Place boxes", None),
+    "Geometry": ("step1_draw_extract.md", "Size and move a box", None),
+    "Patch library": ("step1_review_library.md",
+                      "Find a patch and its origin", None),
+    "Z-truncate": ("step1_review_library.md", "Trim empty slices", None),
+}
 
 #: The `+ add op` menu is the only QMenu in the repo, and `theme.py` has no
 #: QMenu rule — so an unstyled menu renders in the OS light palette inside a
@@ -143,7 +169,7 @@ _BOX_STATUS = {
 
 #: One legend string, shared by both Box List instances ("one
 #: widget, one row grammar, one status palette").
-_BOX_LEGEND = "─ new    ═ staged    ┈ captured"
+_BOX_LEGEND = S1.BOX_LEGEND
 
 #: ④ row action buttons (Brick 2/4): the live location-eye + capture + the
 #: (placeholder) delete.  Neutral idle style + a magenta "eye on" style that
@@ -182,34 +208,24 @@ _ROW_TRASH_STYLE = (
 _GEOM_MAX = 4096
 
 #: The voxel label's words for a header value whose Z the file did not give.
-VOXEL_Z_ASSUMED_WORD = " · Z assumed"
-VOXEL_Z_ASSUMED_TIP = ("Z was set equal to the pixel size. Type the Z step, "
-                       "or press Enter in the Z box to confirm it.")
+VOXEL_Z_ASSUMED_WORD = S1.VOXEL_Z_ASSUMED_WORD
+VOXEL_Z_ASSUMED_TIP = S1.VOXEL_Z_ASSUMED_TIP
 #: the whole label line for a header value over the print-resolution ceiling
 #: (shown, never recorded)
-VOXEL_OVER_CEILING_NOTE = ("read from file: a pixel size over 50 \u00b5m, likely "
-                           "print resolution \u2014 not recorded; type the real "
-                           "values")
+VOXEL_OVER_CEILING_NOTE = S1.VOXEL_OVER_CEILING_NOTE
 #: the same line for a value you typed (kept, it is yours)
-VOXEL_USER_OVER_CEILING_NOTE = ("your value is over 50 \u00b5m \u2014 likely a "
-                                "print resolution; type the real values")
+VOXEL_USER_OVER_CEILING_NOTE = S1.VOXEL_USER_OVER_CEILING_NOTE
 #: a recorded value whose file now gives a print resolution (\u21ba would
 #: refuse it, so it is not offered)
-VOXEL_FILE_NOW_OVER_NOTE = ("recorded for this source \u00b7 the file now says "
-                            "a pixel size over 50 \u00b5m, likely print "
-                            "resolution")
+VOXEL_FILE_NOW_OVER_NOTE = S1.VOXEL_FILE_NOW_OVER_NOTE
 #: a header whose XY is fine but whose Z step is out of the boxes' range
-VOXEL_Z_OUT_OF_RANGE_NOTE = ("the file's Z step ({z} \u00b5m) is out of range "
-                             "\u2014 type the values")
+VOXEL_Z_OUT_OF_RANGE_NOTE = S1.VOXEL_Z_OUT_OF_RANGE_NOTE
 #: the voxel label's look: dim, or amber for the over-50 \u00b5m line
 _VOXEL_LABEL_AMBER_STYLE = "font-size: 10px; color: #d4a843;"
 #: the label's tooltip when Z is ImageJ's default depth (a stack saved by
 #: ImageJ with no slice spacing); {depth} is "1 \u00b5m", or "1 unit" for a
 #: file in another unit
-VOXEL_Z_DEFAULT_DEPTH_TIP = (
-    "The file records no slice spacing, so Z is ImageJ's default of {depth}. "
-    "If your slices are a different distance apart, type the Z step; if "
-    "{depth} is right, press Enter in the Z box to confirm it.")
+VOXEL_Z_DEFAULT_DEPTH_TIP = S1.VOXEL_Z_DEFAULT_DEPTH_TIP
 #: the keys that act on the Z box's number (a Tab, Backtab or a modifier key
 #: alone only moves on, so it never confirms an assumed Z)
 _Z_ACTING_KEYS = frozenset((
@@ -570,7 +586,7 @@ class BoxListPanel(QWidget):
         self._head = head
         head.setSpacing(6)
         self.select_all_check = QCheckBox("all")
-        self.select_all_check.setToolTip("Tick or untick every box")
+        self.select_all_check.setToolTip(S1.SELECT_ALL_CHECK_TIP)
         head.addWidget(self.select_all_check)
         head.addStretch(1)
         self.count_label = QLabel("0")
@@ -626,7 +642,7 @@ class BoxListPanel(QWidget):
         sw = QToolButton()
         sw.setFixedSize(16, 16)
         sw.setCursor(Qt.PointingHandCursor)
-        sw.setToolTip("Box colour + style for this patch")
+        sw.setToolTip(S1.ROW_SWATCH_TIP)
         rgb = None
         if self._swatch_color_fn is not None:
             try:
@@ -963,7 +979,7 @@ class BoxListPanel(QWidget):
             self._make_row_eye(lay, name, non_interactive)
         elif self._tickable(name) and not non_interactive:
             check = QCheckBox()
-            check.setToolTip("Include this box in the next "
+            check.setToolTip(S1.ROW_TICK_TIP_HEAD
                              + ("export" if self._row_actions == "patch"
                                 else "extract"))
             check.setChecked(item.checkState() == Qt.Checked)
@@ -976,7 +992,7 @@ class BoxListPanel(QWidget):
             # across a mixed list instead of the captured rows shifting left.
             spacer = QLabel("")
             spacer.setFixedWidth(QCheckBox().sizeHint().width())
-            spacer.setToolTip("captured — already on disk, nothing to commit")
+            spacer.setToolTip(S1.ROW_CAPTURED_TIP)
             lay.addWidget(spacer, 0)
 
         # ④ per-patch box-style swatch (P2 Brick 2), after the eye cell.
@@ -1067,9 +1083,9 @@ class BoxListPanel(QWidget):
                 eye, "mdi6.eye" if eye_on else "mdi6.eye-off-outline"):
             eye.setText("O" if eye_on else "-")          # ASCII, not emoji
         eye.setToolTip(
-            "Hide this patch's location box"
+            S1.ROW_EYE_HIDE_TIP
             if eye_on else
-            "Show where this patch sits in the source volume")
+            S1.ROW_EYE_SHOW_TIP)
         eye_wired = (self._loc_eye_toggle is not None) and not non_interactive
         eye.setEnabled(eye_wired)
         eye.setStyleSheet(
@@ -1093,14 +1109,13 @@ class BoxListPanel(QWidget):
         cap.setFixedSize(22, 22)
         if not apply_button_icon(cap, "mdi6.camera-outline"):
             cap.setText("[]")
-        cap.setToolTip("Open this patch in the capture view (render + save image)")
+        cap.setToolTip(S1.CAPTURE_OPEN_TIP)
         cap_wired = (self._capture_cb is not None) and not non_interactive
         cap.setEnabled(cap_wired)
         cap_open = bool(self._capture_open_state
                         and self._capture_open_state(name))
         cap.setToolTip(
-            "Capture view is OPEN for this patch" if cap_open
-            else "Open this patch in the capture view (render + save image)")
+            S1.CAPTURE_IS_OPEN_TIP if cap_open else S1.CAPTURE_OPEN_TIP)
         cap.setStyleSheet(
             _ROW_CAPTURE_ON_STYLE if (cap_wired and cap_open)
             else _ROW_ACTION_STYLE)
@@ -1117,8 +1132,8 @@ class BoxListPanel(QWidget):
         del_wired = (getattr(self, "_delete_cb", None) is not None
                      and not non_interactive)
         trash.setToolTip(
-            "Delete this patch — removes it from disk and the library"
-            if del_wired else "Delete this patch — unavailable")
+            S1.ROW_DELETE_TIP
+            if del_wired else S1.ROW_DELETE_UNAVAILABLE_TIP)
         trash.setEnabled(del_wired)
         trash.setStyleSheet(_ROW_TRASH_STYLE)   # destructive → red/orange hover
         if del_wired:
@@ -1142,7 +1157,9 @@ class DataPreparationWidget(QWidget):
     # ------------------------------------------------------------------
 
     def _make_subsection_header(self, title: str,
-                                guide_filename: str = None) -> QHBoxLayout:
+                                guide_filename: str = None,
+                                section: str = None,
+                                card: str = None) -> QHBoxLayout:
         """Subsection header row: [styled label] [stretch] [? button].
 
         Copied locally rather than imported from `fusion_reconstruction/ui.py:110`
@@ -1153,6 +1170,9 @@ class DataPreparationWidget(QWidget):
         `self._help_guides` — that makes the set of wired `?` buttons
         inspectable without walking the widget tree.: a header row carries **only** title + stretch + `?`. No
         action ever enters a header row.
+
+        *section*, when given, opens the guide at that heading's slug; *card*,
+        on that quick card (by its title or slug) -- as Step 3's helper does.
         """
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
@@ -1161,11 +1181,11 @@ class DataPreparationWidget(QWidget):
         label.setStyleSheet(SECTION_HEADER_STYLE)
         row.addWidget(label)
         row.addStretch(1)
-        # A `?` whose guide file does not exist opens a "not written yet" page,
-        # which is worse than no `?` at all -- so the button is only built when
-        # the guide is really on disk.  `_help_guides` therefore lists exactly
-        # the buttons the user can see (asserted in test_ui.py).
-        if guide_filename and (_GUIDES_DIR / guide_filename).is_file():
+        # Every header names its guide, written or not: a guide not written
+        # yet opens the help window's "Guide not yet written" page (Step 3's
+        # behaviour), so the `?` is never silently absent.  `_help_guides`
+        # lists every `?` built, in build order.
+        if guide_filename:
             self._help_guides.append(guide_filename)
             row.addWidget(help_button(
                 self,
@@ -1173,8 +1193,17 @@ class DataPreparationWidget(QWidget):
                 title=title,
                 accent=_STEP1_ACCENT,
                 tooltip=f"Help: {title}",
+                section=section,
+                card=card,
             ))
         return row
+
+    @staticmethod
+    def _help_for(title: str):
+        """(guide, section, card) of the header *title*, in
+        ``_make_subsection_header``'s argument order (``STEP1_HELP``)."""
+        guide, card, section = STEP1_HELP[title]
+        return guide, section, card
 
     @staticmethod
     def _separator() -> QLabel:
@@ -1225,9 +1254,7 @@ class DataPreparationWidget(QWidget):
         btn.setPopupMode(QToolButton.MenuButtonPopup)
         btn.setStyleSheet(_SNAPSHOT_BTN_STYLE)
         apply_button_icon(btn, "mdi6.monitor-screenshot")
-        btn.setToolTip(
-            "Save a TIFF of the current main view exactly as shown (scale bar "
-            "included if it's on).  Use ▾ for the export resolution.")
+        btn.setToolTip(S1.SNAPSHOT_BTN_TIP)
 
         menu = QMenu(btn)
         menu.setStyleSheet(_MENU_STYLE)
@@ -1239,7 +1266,7 @@ class DataPreparationWidget(QWidget):
         # The scale bar (on/off + colour + corner + styling) is the LIVE
         # "Scale bar" control's now — a WYSIWYG snapshot captures it verbatim, so
         # this popover carries only the export resolution.
-        hint = QLabel("Scale bar? use the Scale bar button — it's captured as shown.")
+        hint = QLabel(S1.SNAPSHOT_SCALE_BAR_HINT)
         hint.setWordWrap(True)
         hint.setStyleSheet("color: #8a9bae; font-size: 9px;")
         play.addWidget(hint)
@@ -1251,9 +1278,7 @@ class DataPreparationWidget(QWidget):
         self.snapshot_scale_spin.setRange(1, 8)
         self.snapshot_scale_spin.setValue(2)
         self.snapshot_scale_spin.setSuffix("×")
-        self.snapshot_scale_spin.setToolTip(
-            "Render the figure at this multiple of the on-screen canvas "
-            "resolution (clamped so the result fits the GPU texture limit).")
+        self.snapshot_scale_spin.setToolTip(S1.SNAPSHOT_SCALE_SPIN_TIP)
         scale_row.addWidget(self.snapshot_scale_spin, 1)
         play.addLayout(scale_row)
 
@@ -1279,9 +1304,7 @@ class DataPreparationWidget(QWidget):
         btn.setPopupMode(QToolButton.MenuButtonPopup)
         btn.setStyleSheet(_SNAPSHOT_BTN_STYLE)
         apply_button_icon(btn, "mdi6.ruler")
-        btn.setToolTip(
-            "Show a live scale bar in the main viewer.  Reads µm from the voxel "
-            "size (pixels when none is set).  Use ▾ to style it.")
+        btn.setToolTip(S1.SCALEBAR_BTN_TIP)
 
         menu = QMenu(btn)
         menu.setStyleSheet(_MENU_STYLE)
@@ -1292,8 +1315,7 @@ class DataPreparationWidget(QWidget):
 
         self.scalebar_auto_length_check = QCheckBox("Auto length")
         self.scalebar_auto_length_check.setChecked(True)
-        self.scalebar_auto_length_check.setToolTip(
-            "Let napari pick a round bar length.  Uncheck to fix it below.")
+        self.scalebar_auto_length_check.setToolTip(S1.SCALEBAR_AUTO_LENGTH_CHECK_TIP)
         play.addWidget(self.scalebar_auto_length_check)
 
         len_row = QHBoxLayout()
@@ -1305,8 +1327,7 @@ class DataPreparationWidget(QWidget):
         self.scalebar_length_spin.setValue(50.0)
         self.scalebar_length_spin.setSuffix(" µm")
         self.scalebar_length_spin.setEnabled(False)   # follows Auto
-        self.scalebar_length_spin.setToolTip(
-            "Fixed bar length in display units (µm when a voxel size is set).")
+        self.scalebar_length_spin.setToolTip(S1.SCALEBAR_LENGTH_SPIN_TIP)
         len_row.addWidget(self.scalebar_length_spin, 1)
         play.addLayout(len_row)
 
@@ -1327,9 +1348,7 @@ class DataPreparationWidget(QWidget):
         # pixels otherwise); the others FORCE the label — napari converts the
         # length into that unit when the layer carries a physical spacing.
         self.scalebar_unit_combo.addItems(["auto", "µm", "nm", "mm", "pixel"])
-        self.scalebar_unit_combo.setToolTip(
-            "Unit shown on the bar.  'auto' uses the source's voxel units (µm "
-            "once a voxel size is set); the others force the label.")
+        self.scalebar_unit_combo.setToolTip(S1.SCALEBAR_UNIT_COMBO_TIP)
         unit_row.addWidget(self.scalebar_unit_combo, 1)
         play.addLayout(unit_row)
 
@@ -1498,6 +1517,10 @@ class DataPreparationWidget(QWidget):
                     self.box_delete_button,
                     self.place_preview_button, self.recenter_preview_button):
             btn.setStyleSheet(SECONDARY_BTN_STYLE)
+        # The 24 px square reset button has no room for the 12 px side
+        # padding: without it the icon is squeezed out.
+        self.voxel_reset_button.setStyleSheet(
+            SECONDARY_BTN_STYLE + "QPushButton { padding: 0px; }")
         # ③'s S/M/L size presets are a LIST — theme them to match the other
         # secondary box-tool buttons (they otherwise shipped unstyled).  The
         # restored 128³/256³/512³ absolute presets + custom Set button ride the
@@ -1595,11 +1618,9 @@ class DataPreparationWidget(QWidget):
 
         # Workspace directory
         layout.addLayout(self._make_subsection_header(
-            "Workspace", "step1_session.md"))
+            "Workspace", *self._help_for("Workspace")))
 
-        helper = QLabel(
-            "Choose a workspace folder where exported ROIs and metadata will be written."
-        )
+        helper = QLabel(S1.WORKSPACE_DESC)
         helper.setWordWrap(True)
         helper.setStyleSheet(FLOW_SUBTITLE_STYLE)
         layout.addWidget(helper)
@@ -1607,10 +1628,10 @@ class DataPreparationWidget(QWidget):
         self.output_file_label = QLabel("")  # kept for backward compat
         self.output_file_label.setVisible(False)
         self.output_file_path = QLineEdit()
-        self.output_file_path.setPlaceholderText("Select workspace directory...")
+        self.output_file_path.setPlaceholderText(S1.OUTPUT_FILE_PATH_PLACEHOLDER)
         self.output_file_path.textChanged.connect(self._update_workspace_status)
         self.browse_button = QPushButton("Browse")
-        self.browse_button.setToolTip("Select or create a workspace folder for this project")
+        self.browse_button.setToolTip(S1.BROWSE_BTN_TIP)
         self.browse_button.clicked.connect(self.browse_output_file)
 
         path_row = QHBoxLayout()
@@ -1632,24 +1653,20 @@ class DataPreparationWidget(QWidget):
         # the ① mockup (the action sits in the Sources subsection header) and
         # fixes the prior order, where the title rendered below its own desc.
         src_header = self._make_subsection_header(
-            "Sources", "step1_session_sources.md")
+            "Sources", *self._help_for("Sources"))
         self.add_source_button = QPushButton("+ Add")
-        self.add_source_button.setToolTip(
-            "Browse a folder of TIFF stacks and register them with this project")
+        self.add_source_button.setToolTip(S1.ADD_SOURCE_BTN_TIP)
         self.add_source_button.setMaximumWidth(64)
         src_header.insertWidget(src_header.count() - 1, self.add_source_button)
         layout.addLayout(src_header)
 
-        _sdesc = QLabel(
-            "Image stacks registered in this workspace. Adding a source does "
-            "not extract anything — sources persist with 0 patches."
-        )
+        _sdesc = QLabel(S1.SOURCES_DESC)
         _sdesc.setWordWrap(True)
         _sdesc.setStyleSheet(FLOW_SUBTITLE_STYLE)
         layout.addWidget(_sdesc)
 
         self.source_folder_path = QLineEdit()
-        self.source_folder_path.setPlaceholderText("Source data folder...")
+        self.source_folder_path.setPlaceholderText(S1.SOURCE_FOLDER_PATH_PLACEHOLDER)
         self.source_folder_path.setReadOnly(True)
         # The mockup's ① has no folder field; `+ Add` is the affordance.  Kept
         # for the controller (`:162, :166, :1069`), hidden like its Browse twin.
@@ -1659,8 +1676,7 @@ class DataPreparationWidget(QWidget):
         # survive and `_apply_theme` styles it unguarded, but hidden so ① does
         # not show two identical actions.
         self.source_browse_button = QPushButton("Browse")
-        self.source_browse_button.setToolTip(
-            "Select folder containing TIFF stacks")
+        self.source_browse_button.setToolTip(S1.SOURCE_BROWSE_BTN_TIP)
         self.source_browse_button.setVisible(False)
         folder_row = QHBoxLayout()
         folder_row.setSpacing(6)
@@ -1685,8 +1701,7 @@ class DataPreparationWidget(QWidget):
             self._on_source_row_context_menu)
         layout.addWidget(self.source_file_list, 1)
 
-        self.source_empty_label = QLabel(
-            "No sources yet — Browse a folder of TIFFs.")
+        self.source_empty_label = QLabel(S1.SOURCES_EMPTY)
         self.source_empty_label.setWordWrap(True)
         self.source_empty_label.setStyleSheet(DIM_LABEL_STYLE)
         layout.addWidget(self.source_empty_label)
@@ -1696,9 +1711,8 @@ class DataPreparationWidget(QWidget):
         alias_row.setSpacing(6)
         alias_row.addWidget(QLabel("Name:"))
         self.display_name_edit = QLineEdit()
-        self.display_name_edit.setPlaceholderText("Short name for this source…")
-        self.display_name_edit.setToolTip(
-            "Becomes the prefix on every patch extracted from this source")
+        self.display_name_edit.setPlaceholderText(S1.DISPLAY_NAME_EDIT_PLACEHOLDER)
+        self.display_name_edit.setToolTip(S1.DISPLAY_NAME_EDIT_TIP)
         alias_row.addWidget(self.display_name_edit, 1)
         layout.addLayout(alias_row)
 
@@ -1710,8 +1724,7 @@ class DataPreparationWidget(QWidget):
         # Channels: READ-ONLY here with a pointer to ③, which owns identity.
         # ① cannot own them — the channel count is only knowable AFTER the load
         # that happens in ②, so a first visit would have nothing to populate.
-        self.session_channels_label = QLabel(
-            "Channels: — · named in Draw & Extract")
+        self.session_channels_label = QLabel(S1.SESSION_CHANNELS_NONE)
         self.session_channels_label.setWordWrap(True)
         self.session_channels_label.setStyleSheet(DIM_LABEL_STYLE)
         layout.addWidget(self.session_channels_label)
@@ -1720,7 +1733,7 @@ class DataPreparationWidget(QWidget):
 
         # ── Session Summary ──
         layout.addLayout(self._make_subsection_header(
-            "Session Summary", "step1_session_summary.md"))
+            "Session Summary", *self._help_for("Session Summary")))
 
         self.summary_new_label = self._make_counter_chip("new", _STEP1_ACCENT)
         self.summary_staged_label = self._make_counter_chip("staged", "#80deea")
@@ -1774,7 +1787,7 @@ class DataPreparationWidget(QWidget):
             if not os.path.isfile(path):
                 # Moved/deleted source — the path is the immutable key, so say
                 # so rather than failing silently later.
-                gone = QLabel("⚠ source moved — relocate")
+                gone = QLabel(S1.SOURCE_MOVED_LINE)
                 gone.setStyleSheet("font-size: 10px; color: #d4a843;")
                 lay.addWidget(gone)
 
@@ -1867,78 +1880,86 @@ class DataPreparationWidget(QWidget):
 
         Returns True only if the caller may proceed — today, never.
         """
-        from qtpy.QtWidgets import QDialog, QDialogButtonBox
+        from qtpy.QtWidgets import QDialog
+        from ..ui_shell.theme import (
+            DIALOG_PATH_STYLE, SECONDARY_BTN_STYLE as _SECONDARY,
+            STEP1_ACCENT, _DIALOG_BTN_CANCEL, dialog_confirm_btn_style,
+        )
         from .logic import format_bytes
 
         dlg = QDialog(self)
-        dlg.setWindowTitle("This stack is larger than memory")
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(8)
+        dlg.setWindowTitle(S1.BIG_STACK_TITLE)
+        dlg.setStyleSheet(_frame.dialog_sheet(STEP1_ACCENT))
+        dlg.setMinimumWidth(440)
+        # the settings-dialog family in Step 1's blue: the title row, the
+        # file and the words in the body, the Cancel / confirm pair at the foot
+        frm = _frame.build_frame(dlg, S1.BIG_STACK_TITLE)
+        lay = frm.body_layout
 
-        head = QLabel(os.path.basename(path))
-        head.setStyleSheet(SECTION_HEADER_STYLE)
+        head = QLabel(os.path.basename(path), parent=frm.body)
+        head.setStyleSheet(DIALOG_PATH_STYLE)
+        head.setWordWrap(True)
         lay.addWidget(head)
 
         body = QLabel(
-            f"Decompressed it is {format_bytes(route['nbytes'])}, and "
-            f"processing it would peak near {format_bytes(route['proc_peak'])} "
-            "— more than this machine has free.\n\n"
-            "Loading it whole would freeze napari."
+            S1.BIG_STACK_BODY.format(v=format_bytes(route['nbytes']),
+                                     v2=format_bytes(route['proc_peak'])),
+            parent=frm.body,
         )
         body.setWordWrap(True)
-        body.setStyleSheet(FLOW_SUBTITLE_STYLE)
         lay.addWidget(body)
 
         detail = QLabel(
-            "It is stored uncompressed, so it can be read memory-mapped: pages "
-            "stay on disk and only what you look at is paged in. No conversion "
-            "needed."
+            S1.BIG_STACK_UNCOMPRESSED
             if route.get("view") == "MEMMAP" else
-            "It is compressed, so it cannot be memory-mapped, and Step 1 "
-            "cannot load it whole on this machine."
+            S1.BIG_STACK_COMPRESSED,
+            parent=frm.body,
         )
         detail.setWordWrap(True)
-        detail.setStyleSheet(FLOW_SUBTITLE_STYLE)
         lay.addWidget(detail)
+        lay.addStretch(1)
 
         mappable = route.get("view") == "MEMMAP"
         self._non_eager_choice = None
 
+        # The choice is made before Cancel so it stays first in the Tab
+        # order (Enter picks it, as it always has); the foot shows it last.
+        mmap_btn = None
         if mappable:
             # A real capability, not a stub: `tifffile.memmap` needs no new
             # backend.  Opt-in rather than automatic, because a memory-mapped
             # array behaves differently downstream and the user should know
             # which one they got.
-            mmap_btn = QPushButton("Load memory-mapped")
-            mmap_btn.setToolTip(
-                "Read the file in place, without copying it into RAM")
-            mmap_btn.setStyleSheet(PRIMARY_BTN_STYLE_TEAL)
+            mmap_btn = _frame.foot_button(
+                dlg, "Load memory-mapped",
+                dialog_confirm_btn_style(STEP1_ACCENT))
+            mmap_btn.setToolTip(S1.BIG_STACK_MMAP_TIP)
+            mmap_btn.setDefault(True)
 
             def _choose_mmap():
                 self._non_eager_choice = "memmap"
                 dlg.accept()
 
             mmap_btn.clicked.connect(_choose_mmap)
-            lay.addWidget(mmap_btn)
         else:
-            convert = QPushButton("Re-save as OME-Zarr…")
+            convert = QPushButton("Re-save as OME-Zarr…", parent=dlg)
             convert.setEnabled(False)
             # release hide list 2026-10-12: the chunked write path is not
             # built; hidden (kept, reversible) rather than a dead button.
             convert.setVisible(False)
-            convert.setToolTip(
-                "The chunked write path is not built yet")
-            convert.setStyleSheet(SECONDARY_BTN_STYLE)
-            lay.addWidget(convert)
+            convert.setToolTip(S1.BIG_STACK_CONVERT_TIP)
+            convert.setStyleSheet(_SECONDARY)
+            frm.foot.addWidget(convert)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Cancel).setText("Cancel load")
-        buttons.rejected.connect(dlg.reject)
-        lay.addWidget(buttons)
+        cancel = _frame.foot_button(dlg, "Cancel load", _DIALOG_BTN_CANCEL)
+        cancel.clicked.connect(dlg.reject)
+        frm.foot.addWidget(cancel)
+        if mmap_btn is not None:
+            frm.foot.addWidget(mmap_btn)
 
-        dlg.setStyleSheet(self.styleSheet())
+        _frame.fit_to_screen(dlg, frm)
         dlg.exec_()
+        dlg.deleteLater()
         return self._non_eager_choice == "memmap"
 
     def _rebuild_source_cards(self, *_args) -> None:
@@ -1980,7 +2001,7 @@ class DataPreparationWidget(QWidget):
         # with ③'s row labels and with `find_next_patch_index`.
         start = self._next_patch_index(prefix)
         self.alias_hint_label.setText(
-            f"Patches will be named {prefix}_{start}, {prefix}_{start + 1}, …")
+            S1.ALIAS_HINT.format(prefix=prefix, start=start, v=start + 1))
 
     @staticmethod
     def _make_counter_chip(caption: str, color: str) -> QLabel:
@@ -2120,9 +2141,7 @@ class DataPreparationWidget(QWidget):
             # original it can't find.
             if self._raw_missing():
                 self.prepare_largedata_button.setEnabled(False)
-                self.prepare_largedata_button.setToolTip(
-                    "Point Step 1 back at the original image file first "
-                    "(“Find the original file…”)")
+                self.prepare_largedata_button.setToolTip(S1.PREPARE_LARGEDATA_NEEDS_ORIGINAL_TIP)
                 return
             self.prepare_largedata_button.setEnabled(has_selection)
             self.prepare_largedata_button.setToolTip(
@@ -2197,12 +2216,9 @@ class DataPreparationWidget(QWidget):
 
         # --- Source ---
         layout.addLayout(self._make_subsection_header(
-            "Source", "step1_load_settings.md"))
+            "Source", *self._help_for("Source")))
 
-        _desc = QLabel(
-            "Load a registered source. Order is confirmed here — if the image "
-            "looks scrambled, change it and load again."
-        )
+        _desc = QLabel(S1.SOURCE_DESC)
         _desc.setWordWrap(True)
         _desc.setStyleSheet(FLOW_SUBTITLE_STYLE)
         layout.addWidget(_desc)
@@ -2249,10 +2265,7 @@ class DataPreparationWidget(QWidget):
         # option would resolve identically to `CZYX` and promise a mode the
         # loader does not have (a manifest axes field that lies is worse than none).
         self.axis_order_combo.addItems(["CZYX", "ZCYX"])
-        self.axis_order_combo.setToolTip(
-            "Axis order of the file. If the loaded image looks scrambled, "
-            "change this and load again."
-        )
+        self.axis_order_combo.setToolTip(S1.AXIS_ORDER_COMBO_TIP)
         # Same rationale as `source_combo` above.
         self.axis_order_combo.setSizeAdjustPolicy(
             QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -2262,36 +2275,29 @@ class DataPreparationWidget(QWidget):
         # an unverified axis order as the exact failure to avoid ("the manifest
         # `axes` field is a lie").  The real header pass is
         # detection work still to come.
-        self.axis_order_hint = QLabel("not detected \u2014 confirm")
+        self.axis_order_hint = QLabel(S1.AXIS_ORDER_HINT)
         self.axis_order_hint.setWordWrap(True)   # wrap, never widen the row
         self.axis_order_hint.setStyleSheet(DIM_LABEL_STYLE)
         order_row.addWidget(self.axis_order_hint, 0)
         layout.addLayout(order_row)
 
         self.transpose_button = QPushButton("Transpose Axes")
-        self.transpose_button.setToolTip("Swap axis 0 and 1 (e.g. ZCYX \u2192 CZYX)")
+        self.transpose_button.setToolTip(S1.TRANSPOSE_BTN_TIP)
         self.transpose_button.setCheckable(True)
         self.transpose_button.setVisible(False)
         layout.addWidget(self.transpose_button)
 
         # Actions, after the selectors.
         self.load_source_button = QPushButton("Load")
-        self.load_source_button.setToolTip(
-            "Load the selected TIFF into the viewer, splitting channels into "
-            "separate layers"
-        )
+        self.load_source_button.setToolTip(S1.LOAD_SOURCE_BTN_TIP)
         self.unload_source_button = QPushButton("Unload")
-        self.unload_source_button.setToolTip(
-            "Remove the loaded source layers from the viewer")
+        self.unload_source_button.setToolTip(S1.UNLOAD_SOURCE_BTN_TIP)
         # Brick 4a a5: point this source back at its original image file after
         # it was renamed / moved / left behind by a workspace copy.  Always
         # present (not only in the raw-missing state) so it is reachable when
         # the user simply KNOWS a file moved.
         self.locate_source_button = QPushButton("Find the original file\u2026")
-        self.locate_source_button.setToolTip(
-            "Point this source back at its original image file \u2014 use it "
-            "after the file was renamed, moved, or left behind when the "
-            "workspace was copied")
+        self.locate_source_button.setToolTip(S1.LOCATE_SOURCE_BTN_TIP)
         layout.addWidget(self.load_source_button)
         layout.addWidget(self.unload_source_button)
         layout.addWidget(self.locate_source_button)
@@ -2302,11 +2308,7 @@ class DataPreparationWidget(QWidget):
         # source file is picked (enablement follows the list selection below).
         self.prepare_largedata_button = QPushButton(
             "Prepare for large-data viewing")
-        self.prepare_largedata_button.setToolTip(
-            "Convert this source into a chunked multiscale image so it loads + "
-            "pans smoothly without using all your memory. Best for stacks too "
-            "large to open whole. Runs in the background; the box tool + "
-            "extract then work on the converted image.")
+        self.prepare_largedata_button.setToolTip(S1.PREPARE_LARGEDATA_BTN_TIP)
         self.prepare_largedata_button.setEnabled(False)
         layout.addWidget(self.prepare_largedata_button)
 
@@ -2316,11 +2318,7 @@ class DataPreparationWidget(QWidget):
         # Prepare convert above.  Always enabled (it's a settings dialog); it
         # seeds from the machine-adaptive default when nothing is saved yet.
         self.largedata_settings_button = QPushButton("Large-data settings…")
-        self.largedata_settings_button.setToolTip(
-            "Tune how much of your machine the large-data conversion uses "
-            "(parallel workers, chunk size, overview levels). Presets scale to "
-            "your CPU + memory automatically; Custom lets you set every value. "
-            "Saved per workspace.")
+        self.largedata_settings_button.setToolTip(S1.LARGEDATA_SETTINGS_BTN_TIP)
         layout.addWidget(self.largedata_settings_button)
 
         # PROGRESSIVE 3D (experimental): stream a sharper 3D view in as the user
@@ -2336,10 +2334,7 @@ class DataPreparationWidget(QWidget):
         # install missing the engine still fails CLOSED to the plain path.
         self.progressive_3d_checkbox = QCheckBox("Progressive 3D (experimental)")
         self.progressive_3d_checkbox.setChecked(False)
-        self.progressive_3d_checkbox.setToolTip(
-            "Experimental / off by default. Streams high-res 3D detail in as you "
-            "zoom, instead of a coarse-only 3D view. Leave unchecked to use the "
-            "proven plain view + the 3D-detail slider; check to opt in.")
+        self.progressive_3d_checkbox.setToolTip(S1.PROGRESSIVE_3D_CHECKBOX_TIP)
         # NB: availability is NOT probed here.  Probing would eagerly import the
         # ~6k-LOC vendored engine at Step-1 widget construction — on the main
         # thread, for EVERY session, incl. users who never touch large data
@@ -2369,12 +2364,7 @@ class DataPreparationWidget(QWidget):
         self.zoom_depth_combo = QComboBox()
         self.zoom_depth_combo.addItems(list(ZOOM_DEPTH_LABELS))
         self.zoom_depth_combo.setCurrentIndex(0)             # Off
-        self.zoom_depth_combo.setToolTip(
-            "When you zoom in, how much of the tissue THICKNESS (depth / Z) the "
-            "sharpened region covers. Off = a thin slab. Higher % = see more of "
-            "the depth but a narrower lateral window (and more GPU memory). "
-            "Full = the whole depth. Cube = a balanced isotropic box "
-            "(depth ≈ width).")
+        self.zoom_depth_combo.setToolTip(S1.ZOOM_DEPTH_COMBO_TIP)
         _zd_lay.addWidget(self.zoom_depth_combo, 1)
         _zd_row.setVisible(False)
         self.zoom_depth_row = _zd_row
@@ -2393,17 +2383,12 @@ class DataPreparationWidget(QWidget):
         _td_top = QHBoxLayout()
         _td_top.setSpacing(6)
         _td_caption = QLabel("3D detail")
-        _td_caption.setToolTip(
-            "Sharpen the 3D view by pinning a finer pyramid level. In 3D, napari "
-            "shows the coarsest (blurriest) level by default. Sharper levels use "
-            "more GPU memory; the finest level loads the full volume. Only "
-            "affects 3D — 2D pan/zoom is unchanged.")
+        _td_caption.setToolTip(S1.THREED_DETAIL_TIP)
         _td_top.addWidget(_td_caption)
         self.threed_detail_slider = QSlider(Qt.Horizontal)
         self.threed_detail_slider.setMinimum(0)
         self.threed_detail_slider.setMaximum(0)
-        self.threed_detail_slider.setToolTip(
-            "Left = sharper (more memory) · Right = coarser (lighter)")
+        self.threed_detail_slider.setToolTip(S1.THREED_DETAIL_SLIDER_TIP)
         _td_top.addWidget(self.threed_detail_slider, 1)
         _td.addLayout(_td_top)
         self.threed_detail_label = QLabel("")
@@ -2419,7 +2404,7 @@ class DataPreparationWidget(QWidget):
         # green).  Extend its content; never build a second row and orphan this
         # wiring.  It stays HERE, next to Load \u2014 the shared bar at the panel
         # foot has its own `busy_status_label`.
-        self.source_status_label = QLabel("\u2014 not loaded")
+        self.source_status_label = QLabel(S1.SOURCE_STATUS_NOT_LOADED)
         self.source_status_label.setWordWrap(True)
         self.source_status_label.setStyleSheet(DIM_LABEL_STYLE)
         layout.addWidget(self.source_status_label)
@@ -2428,13 +2413,9 @@ class DataPreparationWidget(QWidget):
 
         # --- Voxel size: metadata ONLY, no Apply ---
         layout.addLayout(self._make_subsection_header(
-            "Voxel size", "step1_load_voxel.md"))
+            "Voxel size", *self._help_for("Voxel size")))
 
-        _vdesc = QLabel(
-            "Physical spacing of one pixel. It scales the image in the viewer, "
-            "sets the units of every box and resample step, and is recorded "
-            "with each patch you extract."
-        )
+        _vdesc = QLabel(S1.VOXEL_DESC)
         _vdesc.setWordWrap(True)
         _vdesc.setStyleSheet(FLOW_SUBTITLE_STYLE)
         layout.addWidget(_vdesc)
@@ -2484,16 +2465,18 @@ class DataPreparationWidget(QWidget):
             tag.setStyleSheet(DIM_LABEL_STYLE)
             vox_row.addWidget(tag)
             vox_row.addWidget(spin, 1)
-        self.voxel_reset_button = QPushButton("\u21ba")
+        self.voxel_reset_button = QPushButton()
         self.voxel_reset_button.setFixedSize(24, 24)
-        self.voxel_reset_button.setToolTip("Reset to the values read from the file")
+        if not apply_button_icon(self.voxel_reset_button, "mdi6.restore"):
+            self.voxel_reset_button.setText("\u21ba")    # no qtawesome
+        self.voxel_reset_button.setToolTip(S1.VOXEL_RESET_BTN_TIP)
         vox_row.addWidget(self.voxel_reset_button, 0)
         layout.addLayout(vox_row)
 
         # `voxel_size_source: detected | user` \u2014 in a tool whose selling point
         # is provenance, a hand-edited spacing must be distinguishable from a
         # read one.
-        self.voxel_source_label = QLabel("\u2014 load a source to read spacing")
+        self.voxel_source_label = QLabel(S1.VOXEL_SOURCE_NONE)
         self.voxel_source_label.setWordWrap(True)
         self.voxel_source_label.setStyleSheet(DIM_LABEL_STYLE)
         layout.addWidget(self.voxel_source_label)
@@ -2510,7 +2493,7 @@ class DataPreparationWidget(QWidget):
         # VIEW now; will govern EXTRACT in Brick B — hence the "sets view + extract"
         # note + the ③ mirror.)  Replaces the old "Extract from" radio pair.
         layout.addLayout(self._make_subsection_header(
-            "Raw / Processed", "step1_load_preprocess.md"))
+            "Raw / Processed", *self._help_for("Raw / Processed")))
 
         # A two-button segmented toggle (exclusive).  "Processed" is greyed until a
         # processed version exists for the loaded source THIS session; the
@@ -2518,16 +2501,11 @@ class DataPreparationWidget(QWidget):
         self.view_raw_button = QPushButton("Raw")
         self.view_raw_button.setCheckable(True)
         self.view_raw_button.setChecked(True)
-        self.view_raw_button.setToolTip(
-            "Show the raw source.  \\ toggles raw / processed."
-        )
+        self.view_raw_button.setToolTip(S1.VIEW_RAW_BTN_TIP)
         self.view_processed_button = QPushButton("Processed")
         self.view_processed_button.setCheckable(True)
         self.view_processed_button.setEnabled(False)
-        self.view_processed_button.setToolTip(
-            "Show the processed result (available after Process whole volume).  "
-            "\\ toggles raw / processed."
-        )
+        self.view_processed_button.setToolTip(S1.VIEW_PROCESSED_BTN_TIP)
         self._view_toggle_group = QButtonGroup(self)
         self._view_toggle_group.setExclusive(True)
         self._view_toggle_group.addButton(self.view_raw_button)
@@ -2542,7 +2520,7 @@ class DataPreparationWidget(QWidget):
         view_row.addStretch(1)
         layout.addLayout(view_row)
 
-        _vnote = QLabel("sets view + extract")
+        _vnote = QLabel(S1.VIEW_TOGGLE_NOTE)
         _vnote.setWordWrap(True)
         _vnote.setStyleSheet(FLOW_SUBTITLE_STYLE)
         layout.addWidget(_vnote)
@@ -2553,9 +2531,7 @@ class DataPreparationWidget(QWidget):
             "⧉ Compare raw / processed")
         self.compare_raw_processed_button.setEnabled(False)
         self.compare_raw_processed_button.setStyleSheet(SECONDARY_BTN_STYLE)
-        self.compare_raw_processed_button.setToolTip(
-            "Coming soon — splice a region of raw and processed to compare them."
-        )
+        self.compare_raw_processed_button.setToolTip(S1.COMPARE_RAW_PROCESSED_BTN_TIP)
         layout.addWidget(self.compare_raw_processed_button)
         # v1: "Coming soon" is not a feature.  Hidden, not deleted -- the
         # controller binds this by name.
@@ -2590,10 +2566,10 @@ class DataPreparationWidget(QWidget):
             self.voxel_aspect_label.setText("isotropic")
         elif z > xy:
             self.voxel_aspect_label.setText(
-                f"aspect ratio: Z is {z / xy:.3g}\u00d7 coarser than XY")
+                S1.VOXEL_ASPECT_Z_COARSER.format(v=z / xy))
         else:
             self.voxel_aspect_label.setText(
-                f"aspect ratio: Z is {xy / z:.3g}\u00d7 finer than XY")
+                S1.VOXEL_ASPECT_Z_FINER.format(v=xy / z))
 
     def _mark_voxel_edited(self, *_args) -> None:
         # A genuine user edit (valueChanged) \u2014 mark dirty so
@@ -2606,7 +2582,7 @@ class DataPreparationWidget(QWidget):
         self._voxel_source_type = "user"
         self.voxel_source_label.setToolTip("")
         self.voxel_source_label.setStyleSheet(DIM_LABEL_STYLE)
-        self.voxel_source_label.setText("edited by hand \u00b7 \u21ba to restore detected")
+        self.voxel_source_label.setText(S1.VOXEL_SOURCE_EDITED)
 
     def _on_voxel_editing_finished(self, *_args) -> None:
         """Voxel spin ``editingFinished`` \u2014 persist ONLY on a real edit.
@@ -2820,7 +2796,7 @@ class DataPreparationWidget(QWidget):
             self._voxel_source_type = "user"
             self.voxel_source_label.setText(
                 VOXEL_USER_OVER_CEILING_NOTE if self._detected_over_ceiling
-                else "your value \u00b7 \u21ba to restore detected")
+                else S1.VOXEL_SOURCE_YOURS)
         elif source == "detected":
             self._voxel_source_type = "detected"
             note = self._detected_note
@@ -2840,17 +2816,12 @@ class DataPreparationWidget(QWidget):
                 self.voxel_source_label.setText(
                     z_first + VOXEL_FILE_NOW_OVER_NOTE)
                 self.voxel_source_label.setToolTip(
-                    "These values were read from the image file earlier and "
-                    "are the ones recorded for this source. The file now "
-                    "records a print resolution, not a voxel size, so it is "
-                    "not offered." + (" " + extra if extra else ""))
+                    S1.VOXEL_SOURCE_RECORDED_PRINT_RES_TIP + (" " + extra if extra else ""))
             elif note == "recorded":
                 self.voxel_source_label.setText(
-                    z_first + "recorded for this source")
+                    z_first + S1.VOXEL_SOURCE_RECORDED)
                 self.voxel_source_label.setToolTip(
-                    "The image file gives no voxel size now (it was moved or "
-                    "has no spacing tags), so this is the value recorded for "
-                    "this source when it was read from the file."
+                    S1.VOXEL_SOURCE_RECORDED_NO_FILE_TIP
                     + (" " + extra if extra else ""))
             elif isinstance(note, tuple):
                 # Compact numbers, no spaces around the slashes, to keep the
@@ -2863,23 +2834,20 @@ class DataPreparationWidget(QWidget):
                 else:
                     now = "/".join(f"{v:.4g}" for v in note) + " \u00b5m"
                 self.voxel_source_label.setText(
-                    (z_first or "detected from file \u00b7 ")
-                    + f"file now says {now}, \u21ba to use it")
+                    (z_first or S1.VOXEL_SOURCE_DETECTED_DOT)
+                    + S1.VOXEL_SOURCE_FILE_NOW_SAYS.format(now=now))
                 self.voxel_source_label.setToolTip(
-                    "These values were read from the image file earlier and "
-                    "are the ones recorded for this source (later steps use "
-                    "them). The file now records a different voxel size; "
-                    "\u21ba replaces the recorded values with the file's."
+                    S1.VOXEL_SOURCE_FILE_NOW_SAYS_TIP
                     + (" " + extra if extra else ""))
             elif over:
                 self.voxel_source_label.setText(VOXEL_OVER_CEILING_NOTE)
             else:
                 if assumed and default:
-                    text = "detected from file (Z assumed)"
+                    text = S1.VOXEL_SOURCE_DETECTED_Z_ASSUMED
                 elif assumed:
-                    text = "detected from file (Z assumed = XY)"
+                    text = S1.VOXEL_SOURCE_DETECTED_Z_IS_XY
                 else:
-                    text = "detected from file"
+                    text = S1.VOXEL_SOURCE_DETECTED
                 self.voxel_source_label.setText(text)
                 self.voxel_source_label.setToolTip(extra)
         else:
@@ -2890,7 +2858,7 @@ class DataPreparationWidget(QWidget):
             elif z_out is not None:
                 text = VOXEL_Z_OUT_OF_RANGE_NOTE.format(z=f"{z_out:g}")
             else:
-                text = "\u2014 unknown (1 \u00b5m assumed)"
+                text = S1.VOXEL_SOURCE_UNKNOWN
             self.voxel_source_label.setText(text)
 
     def _reset_voxel_to_detected(self) -> None:
@@ -2929,7 +2897,7 @@ class DataPreparationWidget(QWidget):
                  and self.view_processed_button.isChecked()
                  else "raw")
         hint.setText(
-            f"— extracts from {which} · saved to disk right away"
+            S1.EXTRACT_HINT.format(which=which)
         )
 
     def _on_view_toggle(self, button, checked) -> None:
@@ -2999,12 +2967,9 @@ class DataPreparationWidget(QWidget):
         layout.setSpacing(6)
 
         layout.addLayout(self._make_subsection_header(
-            "Preprocess", "step1_load_preprocess.md"))
+            "Preprocess", *self._help_for("Preprocess")))
 
-        helper = QLabel(
-            "One column per channel. Steps run top to bottom. The blue "
-            "resample chip is shared — it applies to every channel identically."
-        )
+        helper = QLabel(S1.PREPROCESS_DESC)
         helper.setWordWrap(True)
         helper.setStyleSheet(FLOW_SUBTITLE_STYLE)
         layout.addWidget(helper)
@@ -3041,10 +3006,7 @@ class DataPreparationWidget(QWidget):
         head = QHBoxLayout()
         head.setContentsMargins(10, 6, 10, 2)
         head.setSpacing(6)
-        self.recipe_empty_label = QLabel(
-            "No channels yet — load a source in this section to build a "
-            "per-channel recipe."
-        )
+        self.recipe_empty_label = QLabel(S1.RECIPE_EMPTY)
         self.recipe_empty_label.setWordWrap(True)
         self.recipe_empty_label.setStyleSheet(DIM_LABEL_STYLE)
         head.addWidget(self.recipe_empty_label, 1)
@@ -3141,12 +3103,7 @@ class DataPreparationWidget(QWidget):
         self.recipe_hist_logy_toggle.setCheckable(True)
         self.recipe_hist_logy_toggle.setChecked(True)
         self.recipe_hist_logy_toggle.setStyleSheet(toggle_btn_style(_STEP1_ACCENT))
-        self.recipe_hist_logy_toggle.setToolTip(
-            "Log-scale the height axis (default) so sparse bright tails stay "
-            "visible next to the tall pile-up. Off = a straight scale.  "
-            "Height is voxels per million voxels, so the raw and processed "
-            "curves stay comparable even when a resize step changes how many "
-            "voxels there are.")
+        self.recipe_hist_logy_toggle.setToolTip(S1.RECIPE_HIST_LOGY_TOGGLE_TIP)
         self.recipe_hist_logy_toggle.toggled.connect(
             lambda _c: self._redraw_recipe_histogram())
         hcl.addWidget(self.recipe_hist_logy_toggle, 0)
@@ -3156,14 +3113,7 @@ class DataPreparationWidget(QWidget):
         self.recipe_hist_rawaxis_toggle.setCheckable(True)
         self.recipe_hist_rawaxis_toggle.setChecked(False)
         self.recipe_hist_rawaxis_toggle.setStyleSheet(toggle_btn_style(_STEP1_ACCENT))
-        self.recipe_hist_rawaxis_toggle.setToolTip(
-            "Label the x-axis in raw detector counts (DN) instead of normalized "
-            "intensity. Same curves — only the tick labels change "
-            "(raw = u·(p99.5−p0.1) + p0.1).\n\n"
-            "Caveat: these raw-DN ticks are exact only for the raw (before) "
-            "curve. Remapping ops (CLAHE / gamma / background / bleach) rescale "
-            "intensities, so the processed curve's working-space values no "
-            "longer correspond to those raw brightnesses.")
+        self.recipe_hist_rawaxis_toggle.setToolTip(S1.RECIPE_HIST_RAWAXIS_TOGGLE_TIP)
         self.recipe_hist_rawaxis_toggle.toggled.connect(
             lambda _c: self._redraw_recipe_histogram())
         hcl.addWidget(self.recipe_hist_rawaxis_toggle, 0)
@@ -3185,8 +3135,8 @@ class DataPreparationWidget(QWidget):
             _ax.setTextPen(pg.mkPen(color=(120, 120, 130), width=1))
             _ax.setPen(pg.mkPen(color=(50, 50, 60), width=1))
         self._recipe_plot_widget.setLabel(
-            "bottom", "normalized intensity (0 = p0.1, 1 = p99.5 of raw)")
-        self._recipe_plot_widget.setLabel("left", "voxels per million voxels")
+            "bottom", S1.RECIPE_AXIS_NORMALIZED)
+        self._recipe_plot_widget.setLabel("left", S1.RECIPE_AXIS_PER_MILLION)
         _plot_item.setTitle(None)
         plot_grid.addWidget(self._recipe_plot_widget, 0, 0)
 
@@ -3247,10 +3197,7 @@ class DataPreparationWidget(QWidget):
         place_row = QHBoxLayout()
         place_row.setSpacing(6)
         self.place_preview_button = QPushButton("▭ Place a region to preview")
-        self.place_preview_button.setToolTip(
-            "Drop a preview region box at the current view centre. Preview then "
-            "computes the recipe on THIS region — move it to a representative "
-            "area (dense nuclei, a fold, a dim corner).")
+        self.place_preview_button.setToolTip(S1.PLACE_PREVIEW_BTN_TIP)
         self.place_preview_button.clicked.connect(self._on_place_preview_clicked)
         place_row.addWidget(self.place_preview_button, 0)
         place_row.addStretch(1)
@@ -3274,9 +3221,7 @@ class DataPreparationWidget(QWidget):
         head_row.addWidget(region_title, 0)
         head_row.addStretch(1)
         self.exit_preview_button = QPushButton("✕ Exit preview")
-        self.exit_preview_button.setToolTip(
-            "Remove the preview region + any preview layers and collapse these "
-            "controls.")
+        self.exit_preview_button.setToolTip(S1.EXIT_PREVIEW_BTN_TIP)
         self.exit_preview_button.clicked.connect(self._on_exit_preview_clicked)
         head_row.addWidget(self.exit_preview_button, 0)
         prg.addLayout(head_row)
@@ -3285,8 +3230,7 @@ class DataPreparationWidget(QWidget):
         pr_row = QHBoxLayout()
         pr_row.setSpacing(6)
         self.recenter_preview_button = QPushButton("⌖ Recenter")
-        self.recenter_preview_button.setToolTip(
-            "Move the preview region to the current view centre (keeps its size).")
+        self.recenter_preview_button.setToolTip(S1.RECENTER_PREVIEW_BTN_TIP)
         self.recenter_preview_button.clicked.connect(
             self._on_recenter_preview_clicked)
         pr_row.addWidget(self.recenter_preview_button, 0)
@@ -3298,7 +3242,7 @@ class DataPreparationWidget(QWidget):
                 ("L", 0.5, "Large — 1/2 of the field")):
             _b = QPushButton(_label)
             _b.setToolTip(
-                f"{_tip}. Resizes the preview region and sets the next size.")
+                S1.PREVIEW_SML_TIP.format(tip=_tip))
             _b.clicked.connect(
                 lambda _c=False, f=_frac: self._on_preview_size_clicked(f))
             self.preview_size_preset_buttons.append(_b)
@@ -3337,19 +3281,17 @@ class DataPreparationWidget(QWidget):
 
         # LEFT half: X over Y.
         self.preview_x_slider, self.preview_x_value_label = _add_pr_slider(
-            0, 0, "X position", "Move the preview region along X (width).")
+            0, 0, "X position", S1.PREVIEW_X_TIP)
         self.preview_y_slider, self.preview_y_value_label = _add_pr_slider(
-            1, 0, "Y position", "Move the preview region along Y (height).")
+            1, 0, "Y position", S1.PREVIEW_Y_TIP)
         # RIGHT half: Z-position over Z-depth.
         self.preview_z_slider, self.preview_z_value_label = _add_pr_slider(
             0, 4, "Z position",
-            "Move the preview region along Z (depth). Inert — and greyed — while "
-            "the region spans the whole Z stack.")
+            S1.PREVIEW_Z_TIP)
         self.preview_zdepth_slider, self.preview_zdepth_value_label = \
             _add_pr_slider(
                 1, 4, "Z depth",
-                "How many Z slices the region spans. Full depth = the whole stack "
-                "(the default), which is why Z position is greyed there.")
+                S1.PREVIEW_DEPTH_TIP)
         # Each slider track expands within its half; a thin gutter (col 3)
         # separates the two halves.
         sld_grid.setColumnStretch(1, 1)
@@ -3423,7 +3365,7 @@ class DataPreparationWidget(QWidget):
         foot.addWidget(self.apply_preprocess_button, 0)
         layout.addLayout(foot)
 
-        self.preprocess_status_label = QLabel("— not applied")
+        self.preprocess_status_label = QLabel(S1.PREPROCESS_STATUS_NOT_APPLIED)
         self.preprocess_status_label.setWordWrap(True)
         self.preprocess_status_label.setStyleSheet(DIM_LABEL_STYLE)
         layout.addWidget(self.preprocess_status_label)
@@ -3451,11 +3393,7 @@ class DataPreparationWidget(QWidget):
     }
 
     #: Tooltip restored on the Prepare button when nothing is blocking it.
-    _PREPARE_LARGEDATA_TOOLTIP = (
-        "Convert this source into a chunked multiscale image so it loads + "
-        "pans smoothly without using all your memory. Best for stacks too "
-        "large to open whole. Runs in the background; the box tool + "
-        "extract then work on the converted image.")
+    _PREPARE_LARGEDATA_TOOLTIP = S1.PREPARE_LARGEDATA_BTN_TIP
 
     def _apply_process_button_gate(self, has_channels: bool) -> None:
         """Enable/disable “Process whole volume” and set the matching tooltip.
@@ -3466,15 +3404,12 @@ class DataPreparationWidget(QWidget):
         self._process_gate_has_channels = bool(has_channels)
         if self._raw_missing():
             self.apply_preprocess_button.setEnabled(False)
-            self.apply_preprocess_button.setToolTip(
-                "Point Step 1 back at the original image file first "
-                "(“Find the original file…”)")
+            self.apply_preprocess_button.setToolTip(S1.PREPARE_LARGEDATA_NEEDS_ORIGINAL_TIP)
             return
         self.apply_preprocess_button.setEnabled(bool(has_channels))
         self.apply_preprocess_button.setToolTip(
-            "Run the recipe over the whole volume → uint16, shown in the viewer "
-            "and held in memory (not saved to disk yet)"
-            if has_channels else "Load a source with channels first")
+            S1.APPLY_PREPROCESS_BTN_TIP
+            if has_channels else S1.APPLY_PREPROCESS_NEEDS_CHANNELS_TIP)
 
     def _refresh_recipe_view(self) -> None:
         """Rebuild the per-channel columns WHOLESALE from `self._recipe`.
@@ -3530,7 +3465,7 @@ class DataPreparationWidget(QWidget):
         if not self._recipe.channels:
             return ""
         keys = [s.key for s in _recipe.flatten_for_channel(self._recipe, 0)]
-        return "order = Fiji default" if keys[:3] == [
+        return S1.RECIPE_FIJI_ORDER_HINT if keys[:3] == [
             "gaussian", "isotropic", "background"] else ""
 
     def _make_recipe_column(self, ci: int) -> QWidget:
@@ -3575,7 +3510,7 @@ class DataPreparationWidget(QWidget):
         head.setStyleSheet(
             f"#recipeHd {{ background: rgba({r}, {g}, {b}, 0.20);"
             f" border-bottom: 2px solid {lut};"
-            " border-top-left-radius: 5px; border-top-right-radius: 5px; }}"
+            f" border-top-left-radius: 5px; border-top-right-radius: 5px; }}"
         )
         hl = QHBoxLayout(head)
         hl.setContentsMargins(9, 8, 6, 7)
@@ -3595,7 +3530,7 @@ class DataPreparationWidget(QWidget):
         if ops:
             clr = QPushButton("✕")
             clr.setFixedSize(18, 18)
-            clr.setToolTip("Clear this channel's steps")
+            clr.setToolTip(S1.RECIPE_CLEAR_TIP)
             clr.setStyleSheet(SECONDARY_BTN_STYLE)
             clr.clicked.connect(
                 lambda _c=False, i=ci: self._clear_channel_steps(i))
@@ -3634,9 +3569,7 @@ class DataPreparationWidget(QWidget):
 
         # -- "+ Add step" --
         add = QPushButton("+ Add step")
-        add.setToolTip(
-            "Add an intensity op to this channel, or the shared geometry step "
-            "to all channels")
+        add.setToolTip(S1.RECIPE_ADD_STEP_TIP)
         add.setStyleSheet(SECONDARY_BTN_STYLE)
         add.clicked.connect(
             lambda _c=False, i=ci, b=add: self._show_add_op_menu(i, b))
@@ -3658,7 +3591,7 @@ class DataPreparationWidget(QWidget):
     def _make_intensity_chip(self, ci: int, i: int, step) -> QWidget:
         """One intensity op chip: name · inline param knob(s) · ▲▼ · ✕."""
         op = _op_registry.find(step.key)
-        label = op.label if op is not None else step.key
+        label = S1.op_label(step.key, op.label if op is not None else "")
         chip = QWidget()
         chip.setObjectName("opChip")
         chip.setStyleSheet(
@@ -3709,7 +3642,7 @@ class DataPreparationWidget(QWidget):
 
         rm = QPushButton("✕")
         rm.setFixedSize(18, 18)
-        rm.setToolTip("Remove this step")
+        rm.setToolTip(S1.RECIPE_REMOVE_STEP_TIP)
         rm.setStyleSheet(SECONDARY_BTN_STYLE)
         rm.clicked.connect(
             lambda _c=False, c=ci, ii=i: self._remove_intensity_step(c, ii))
@@ -3726,9 +3659,11 @@ class DataPreparationWidget(QWidget):
         wl = QHBoxLayout(wrap)
         wl.setContentsMargins(0, 0, 0, 0)
         wl.setSpacing(2)
-        lbl = QLabel(pspec.name)
+        # the plain word on screen; ``pspec.name`` stays the stored key
+        word = S1.param_label(pspec.name)
+        lbl = QLabel(word)
         lbl.setStyleSheet("font-size: 10px; color: #8f8f8f; border: none;")
-        lbl.setToolTip(pspec.name)
+        lbl.setToolTip(word)
         wl.addWidget(lbl, 0)
 
         if pspec.type == "int":
@@ -3772,7 +3707,7 @@ class DataPreparationWidget(QWidget):
         else:
             return None
         field.setStyleSheet(INPUT_STYLE)
-        field.setToolTip(pspec.name)
+        field.setToolTip(word)
         wl.addWidget(field, 0)
         return wrap
 
@@ -3821,7 +3756,7 @@ class DataPreparationWidget(QWidget):
         top.addWidget(gname, 1)
         gear = QPushButton("⚙")
         gear.setFixedSize(18, 18)
-        gear.setToolTip("Configure the shared resample (applies to all channels)")
+        gear.setToolTip(S1.RESAMPLE_GEAR_TIP)
         gear.setStyleSheet(SECONDARY_BTN_STYLE)
         gear.clicked.connect(lambda _c=False: self._show_geometry_config_dialog())
         top.addWidget(gear, 0)
@@ -3830,7 +3765,7 @@ class DataPreparationWidget(QWidget):
             lambda: self._move_geometry(1)), 0)
         rm = QPushButton("✕")
         rm.setFixedSize(18, 18)
-        rm.setToolTip("Remove the shared resample from all channels")
+        rm.setToolTip(S1.RESAMPLE_REMOVE_TIP)
         rm.setStyleSheet(SECONDARY_BTN_STYLE)
         rm.clicked.connect(lambda _c=False: self._remove_geometry())
         top.addWidget(rm, 0)
@@ -3841,7 +3776,7 @@ class DataPreparationWidget(QWidget):
         summary.setStyleSheet("color: #8ec2de; font-size: 10px; border: none;")
         outer.addWidget(summary)
 
-        linktag = QLabel("⇄ linked · all channels")
+        linktag = QLabel(S1.RESAMPLE_LINK_TAG)
         linktag.setStyleSheet("color: #7fb8d6; font-size: 9px; border: none;")
         outer.addWidget(linktag)
         return chip
@@ -3867,11 +3802,13 @@ class DataPreparationWidget(QWidget):
             str(cfg.get("method", "linear")).lower(),
             str(cfg.get("method", "linear")))
         if cfg.get("mode") == "iso":
-            return f"isotropic → {float(cfg.get('target_um', 1.0)):g} µm · {method}"
+            return S1.RESAMPLE_SUMMARY_ISO.format(v=float(cfg.get('target_um', 1.0)),
+                                                  method=method)
         factors = list(cfg.get("factors", (1.0, 1.0, 1.0))) + [1.0, 1.0, 1.0]
         z, y, x = factors[:3]
-        return (f"rescale  Z {float(z):g} · Y {float(y):g} · X {float(x):g}"
-                f"  · {method}")
+        return (S1.RESAMPLE_SUMMARY_PER_AXIS.format(v=float(z), v2=float(y),
+                                                    v3=float(x),
+                                                    method=method))
 
     def _method_label_to_key(self, label: str) -> str:
         for key, disp in self._GEO_METHOD_LABELS.items():
@@ -3909,7 +3846,7 @@ class DataPreparationWidget(QWidget):
                 bucket + (" · all channels" if bucket == "Geometry" else ""))
             heading.setEnabled(False)
             for op in ops:
-                action = menu.addAction(op.label)
+                action = menu.addAction(S1.op_label(op.key, op.label))
                 # closure-free (final fix pass U4): the pick rides on the
                 # action and the slot is a bound method -- a lambda on a
                 # QAction nothing keeps is the navigator's GC crash class
@@ -4041,24 +3978,42 @@ class DataPreparationWidget(QWidget):
         "iso" | "aniso" (radio Isotropic → "iso", Per-axis → "aniso")."""
         if self._recipe.geometry is None:
             return
+        from ..ui_shell.theme import (
+            PANEL_HELP_STYLE, STEP1_ACCENT, _DIALOG_BTN_CANCEL,
+            dialog_confirm_btn_style, fit_spin_box_width, mark_dialog_wrap,
+        )
         cfg = self._geometry_config()
         dialog = QDialog(self)
-        dialog.setWindowTitle("Resample — shared across all channels")
-        dialog.setStyleSheet(
-            "QDialog { background: #2b2b2b; }"
-            "QLabel { color: #cccccc; font-size: 11px; border: none; }")
-        form = QVBoxLayout(dialog)
-        form.setContentsMargins(14, 12, 14, 12)
-        form.setSpacing(9)
+        dialog.setWindowTitle(S1.RESAMPLE_DIALOG_TITLE)
+        # the settings-dialog family in Step 1's blue, the radios included
+        dialog.setStyleSheet(_frame.dialog_sheet(STEP1_ACCENT, radios=True))
+        frm = _frame.build_frame(dialog, S1.RESAMPLE_DIALOG_TITLE)
+        page = frm.body
+        frm.body_layout.setSpacing(9)
 
-        note = QLabel("Geometry applies to every channel identically.")
-        note.setStyleSheet("color: #8f8f8f; font-size: 10px; border: none;")
-        form.addWidget(note)
+        note = QLabel(S1.RESAMPLE_DIALOG_NOTE, parent=page)
+        note.setStyleSheet(PANEL_HELP_STYLE)
+        frm.body_layout.addWidget(note)
 
-        mode_row = QHBoxLayout()
-        mode_row.addWidget(QLabel("Mode"))
-        iso_radio = QRadioButton("Isotropic")
-        aniso_radio = QRadioButton("Per-axis")
+        # one label column: Mode, then Target or Factors, then Method
+        form = QGridLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setHorizontalSpacing(8)
+        form.setVerticalSpacing(9)
+        form.setColumnStretch(1, 1)
+        frm.body_layout.addLayout(form)
+        frm.body_layout.addStretch(1)
+
+        def _row_label(text):
+            lbl = QLabel(text, parent=page)
+            lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            return lbl
+
+        mode_w = mark_dialog_wrap(QWidget(page))
+        mode_row = QHBoxLayout(mode_w)
+        mode_row.setContentsMargins(0, 0, 0, 0)
+        iso_radio = QRadioButton("Isotropic", parent=mode_w)
+        aniso_radio = QRadioButton("Per-axis", parent=mode_w)
         grp = QButtonGroup(dialog)
         grp.addButton(iso_radio)
         grp.addButton(aniso_radio)
@@ -4066,76 +4021,84 @@ class DataPreparationWidget(QWidget):
         mode_row.addWidget(iso_radio)
         mode_row.addWidget(aniso_radio)
         mode_row.addStretch(1)
-        form.addLayout(mode_row)
+        form.addWidget(_row_label("Mode"), 0, 0)
+        form.addWidget(mode_w, 0, 1)
 
         # Isotropic row.
-        iso_w = QWidget()
+        iso_lbl = _row_label("Target")
+        iso_w = mark_dialog_wrap(QWidget(page))
         iso_l = QHBoxLayout(iso_w)
         iso_l.setContentsMargins(0, 0, 0, 0)
         iso_l.setSpacing(6)
-        iso_l.addWidget(QLabel("Target"))
-        tgt = QDoubleSpinBox()
+        tgt = QDoubleSpinBox(iso_w)
         tgt.setRange(0.001, 100000.0)
         tgt.setDecimals(3)
         tgt.setSingleStep(0.1)
         tgt.setValue(float(cfg.get("target_um", 1.0)))
         tgt.setSuffix(" µm")
-        tgt.setStyleSheet(INPUT_STYLE)
         iso_l.addWidget(tgt)
         iso_l.addStretch(1)
-        form.addWidget(iso_w)
+        form.addWidget(iso_lbl, 1, 0)
+        form.addWidget(iso_w, 1, 1)
 
         # Per-axis row.
-        aniso_w = QWidget()
+        aniso_lbl = _row_label("Factors")
+        aniso_w = mark_dialog_wrap(QWidget(page))
         aniso_l = QHBoxLayout(aniso_w)
         aniso_l.setContentsMargins(0, 0, 0, 0)
         aniso_l.setSpacing(6)
-        aniso_l.addWidget(QLabel("Factors"))
         factors = list(cfg.get("factors", (1.0, 1.0, 1.0))) + [1.0, 1.0, 1.0]
         axis_spins = {}
         for ax, val in zip(("Z", "Y", "X"), factors[:3]):
-            aniso_l.addWidget(QLabel(ax))
-            sp = QDoubleSpinBox()
+            aniso_l.addWidget(QLabel(ax, parent=aniso_w))
+            sp = QDoubleSpinBox(aniso_w)
             sp.setRange(0.001, 100000.0)
             sp.setDecimals(3)
             sp.setSingleStep(0.1)
             sp.setValue(float(val))
-            sp.setFixedWidth(66)
-            sp.setStyleSheet(INPUT_STYLE)
             aniso_l.addWidget(sp)
             axis_spins[ax] = sp
         aniso_l.addStretch(1)
-        form.addWidget(aniso_w)
+        form.addWidget(aniso_lbl, 2, 0)
+        form.addWidget(aniso_w, 2, 1)
 
-        method_row = QHBoxLayout()
-        method_row.addWidget(QLabel("Method"))
-        method = QComboBox()
+        method_w = mark_dialog_wrap(QWidget(page))
+        method_row = QHBoxLayout(method_w)
+        method_row.setContentsMargins(0, 0, 0, 0)
+        method = QComboBox(method_w)
         method.addItems(list(self._GEO_METHOD_LABELS.values()))
         method.setCurrentText(self._GEO_METHOD_LABELS.get(
             str(cfg.get("method", "linear")).lower(), "Linear"))
-        method.setStyleSheet(INPUT_STYLE)
         method_row.addWidget(method)
         method_row.addStretch(1)
-        form.addLayout(method_row)
+        form.addWidget(_row_label("Method"), 3, 0)
+        form.addWidget(method_w, 3, 1)
+
+        for spin in (tgt, *axis_spins.values()):
+            fit_spin_box_width(spin)
 
         def _sync_mode() -> None:
             iso = iso_radio.isChecked()
+            iso_lbl.setVisible(iso)
             iso_w.setVisible(iso)
+            aniso_lbl.setVisible(not iso)
             aniso_w.setVisible(not iso)
         iso_radio.toggled.connect(lambda _c=False: _sync_mode())
-        _sync_mode()
 
-        btns = QHBoxLayout()
-        btns.addStretch(1)
-        cancel = QPushButton("Cancel")
-        cancel.setStyleSheet(SECONDARY_BTN_STYLE)
+        cancel = _frame.foot_button(dialog, "Cancel", _DIALOG_BTN_CANCEL)
         cancel.clicked.connect(dialog.reject)
-        done = QPushButton("Done")
-        done.setStyleSheet(PRIMARY_BTN_STYLE_TEAL)
+        done = _frame.foot_button(
+            dialog, "Done", dialog_confirm_btn_style(STEP1_ACCENT))
         done.clicked.connect(dialog.accept)
-        btns.addWidget(cancel)
-        btns.addWidget(done)
-        form.addLayout(btns)
+        frm.foot.addWidget(cancel)
+        frm.foot.addWidget(done)
+        # measured with both rows shown, so the wider of the two sets the
+        # width and switching the mode never makes the window jump; then
+        # measured again for the height of the row in view
+        _frame.fit_to_screen(dialog, frm)
+        dialog.setMinimumWidth(dialog.width())
+        _sync_mode()
+        _frame.fit_to_screen(dialog, frm)
 
         if dialog.exec_() and self._recipe.geometry is not None:
             self._recipe.geometry.config = {
@@ -4344,13 +4307,11 @@ class DataPreparationWidget(QWidget):
         ready = bool(getattr(self, "_preview_region_ready", False))
         btn.setEnabled(has_channels and ready)
         if not has_channels:
-            tip = "Load a source with channels first"
+            tip = S1.APPLY_PREPROCESS_NEEDS_CHANNELS_TIP
         elif not ready:
-            tip = "Place a preview region first"
+            tip = S1.PREVIEW_BTN_NEEDS_REGION_TIP
         else:
-            tip = ("Preview the recipe on the placed region and draw the "
-                   "before → after intensity histogram (approximate — CLAHE / "
-                   "bleach / geometry differ on the whole volume)")
+            tip = (S1.PREVIEW_BTN_TIP)
         btn.setToolTip(tip)
 
     def set_preview_status(self, message: str, ok: bool = True,
@@ -4482,7 +4443,7 @@ class DataPreparationWidget(QWidget):
             b.setCheckable(True)
             b.setStyleSheet(toggle_btn_style(lut))
             b.setToolTip(
-                f"Show the raw→processed histogram for channel “{name}”.")
+                S1.RECIPE_HIST_CHANNEL_TIP.format(name=name))
             b.setChecked(i == self._recipe_hist_selected_channel)
             b.clicked.connect(
                 lambda _c=False, idx=i: self._on_recipe_hist_channel_selected(idx))
@@ -4571,8 +4532,8 @@ class DataPreparationWidget(QWidget):
         self._apply_recipe_hist_x_axis(stats)
         self._recipe_plot_widget.setLabel(
             "left",
-            "log(1 + voxels per million voxels)" if log_y
-            else "voxels per million voxels")
+            S1.RECIPE_AXIS_LOG_PER_MILLION if log_y
+            else S1.RECIPE_AXIS_PER_MILLION)
 
         self.recipe_hist_stat_label.setText(self._format_recipe_stat(stats))
         self.recipe_hist_stat_label.setVisible(True)
@@ -4585,9 +4546,7 @@ class DataPreparationWidget(QWidget):
         if recipe is not None and getattr(recipe, "geometry", None) is not None:
             self.recipe_hist_stat_label.setText(
                 self.recipe_hist_stat_label.text()
-                + "  ·  resize changes how many voxels there are — both curves "
-                "are shown as voxels per million voxels, so they stay "
-                "comparable")
+                + S1.RECIPE_STAT_RESIZE_NOTE)
 
         # If a recipe edit greyed this histogram, a view toggle just re-plotted
         # it at full opacity — re-apply the stale visuals so it stays visibly
@@ -4636,11 +4595,10 @@ class DataPreparationWidget(QWidget):
                 item.setOpacity(0.30)
             except Exception:
                 pass
-        self.recipe_histogram_hint.setText("recipe changed — re-Preview")
+        self.recipe_histogram_hint.setText(S1.RECIPE_STALE_HINT)
         self.recipe_histogram_hint.setVisible(True)
         if getattr(self, "recipe_hist_stat_label", None) is not None:
-            self.recipe_hist_stat_label.setText(
-                "recipe changed — re-Preview to refresh")
+            self.recipe_hist_stat_label.setText(S1.RECIPE_STALE_STAT)
 
     def _add_recipe_clip_markers(self, plot) -> None:
         """Vertical clip lines at ``u = 0`` (p0.1) and ``u = 1`` (p99.5) + faint
@@ -4687,14 +4645,14 @@ class DataPreparationWidget(QWidget):
                 ax.setTicks([major, []])
             except Exception:
                 pass
-            self._recipe_plot_widget.setLabel("bottom", "raw intensity (DN)")
+            self._recipe_plot_widget.setLabel("bottom", S1.RECIPE_AXIS_RAW_DN)
         else:
             try:
                 ax.setTicks(None)   # restore auto ticks
             except Exception:
                 pass
             self._recipe_plot_widget.setLabel(
-                "bottom", "normalized intensity (0 = p0.1, 1 = p99.5 of raw)")
+                "bottom", S1.RECIPE_AXIS_NORMALIZED)
 
     @staticmethod
     def _fmt_dn(v) -> str:
@@ -4719,17 +4677,15 @@ class DataPreparationWidget(QWidget):
         Render an honest note instead (the histogram falls back to a min-max
         frame purely to avoid a div-by-zero; it is not what normalize does)."""
         if stats.get("degenerate"):
-            return ("degenerate intensity range — normalize collapses this "
-                    "region to 0 (preview region only)")
+            return (S1.RECIPE_STAT_DEGENERATE)
         p_lo = self._fmt_dn(stats.get("p_lo", 0.0))
         p_hi = self._fmt_dn(stats.get("p_hi", 0.0))
         lo = float(stats.get("pct_clipped_low", 0.0))
         hi = float(stats.get("pct_clipped_high", 0.0))
         mb = float(stats.get("median_before_u", 0.0))
         ma = float(stats.get("median_after_u", 0.0))
-        return (f"raw {p_lo}–{p_hi} (p0.1/p99.5)  ·  "
-                f"clipped {lo:.1f}%↓ {hi:.1f}%↑  ·  "
-                f"median {mb:.2f}→{ma:.2f}  ·  preview region only")
+        return (S1.RECIPE_STAT_LINE.format(p_lo=p_lo, p_hi=p_hi, lo=lo, hi=hi,
+                                           mb=mb, ma=ma))
 
     def mark_recipe_preview_stale(self) -> None:
         """Grey the shown histogram + show a "recipe changed — re-Preview" hint
@@ -4757,7 +4713,7 @@ class DataPreparationWidget(QWidget):
                       f"{verb} ch{ci} ({self._recipe_channel_names[ci]}): {keys}")
         self._log("PREPROC-STUB", f"{verb}: engine not wired yet (Brick 2/3)")
         self.preprocess_status_label.setText(
-            f"— {verb.lower()} logged the recipe (engine not wired yet)")
+            S1.PREPROCESS_STATUS_LOGGED.format(v=verb.lower()))
 
     # ---- recipe persistence (widget ⇄ controller) ----
 
@@ -4801,31 +4757,43 @@ class DataPreparationWidget(QWidget):
         except OSError:
             exists = False
         if exists:
-            try:
-                entries = os.listdir(path)
-            except OSError:
-                entries = []
-            tiffs = [f for f in entries if f.endswith((".tiff", ".tif"))]
-            jsons = [f for f in entries if f.endswith("_metadata.json")]
+            # Patches live in artifacts/step1/patches/; older workspaces kept
+            # them at the root, so both folders count.  A state file or a
+            # patches folder alone already marks a workspace in use.
+            patches_dir = str(step1_patches_dir(path))
+            entries = []
+            for folder in (path, patches_dir):
+                try:
+                    entries += os.listdir(folder)
+                except OSError:
+                    pass
+            # One count per name (a patch in both folders is one patch), any
+            # letter case (.TIF too).
+            names = {f.lower() for f in entries}
+            tiffs = [f for f in names if f.endswith((".tiff", ".tif"))]
+            jsons = [f for f in names if f.endswith("_metadata.json")]
+            in_use = (os.path.isfile(os.path.join(path, "step1_state.json"))
+                      or os.path.isdir(patches_dir))
             if tiffs:
                 self.workspace_status_label.setText(
-                    f"\u2714  Existing workspace \u2014 {len(tiffs)} patch(es), "
-                    f"{len(jsons)} metadata file(s)"
+                    S1.WORKSPACE_STATUS_EXISTING_WORKSPACE_PATCH.format(
+                        n=len(tiffs), n2=len(jsons))
                 )
                 self.workspace_status_label.setStyleSheet(
                     "font-size: 10px; color: #6abf69;"
                 )
-            else:
-                self.workspace_status_label.setText(
-                    "\u2714  Directory exists \u2014 empty (ready for export)"
+            elif in_use:
+                self.workspace_status_label.setText(S1.WORKSPACE_STATUS_EXISTING_WORKSPACE_NO)
+                self.workspace_status_label.setStyleSheet(
+                    "font-size: 10px; color: #888888;"
                 )
+            else:
+                self.workspace_status_label.setText(S1.WORKSPACE_STATUS_DIRECTORY_EXISTS_EMPTY)
                 self.workspace_status_label.setStyleSheet(
                     "font-size: 10px; color: #5ba4cf;"
                 )
         else:
-            self.workspace_status_label.setText(
-                "\u26a0  Directory does not exist \u2014 will be created on export"
-            )
+            self.workspace_status_label.setText(S1.WORKSPACE_STATUS_DIRECTORY_DOES_NOT)
             self.workspace_status_label.setStyleSheet(
                 "font-size: 10px; color: #d4a843;"
             )
@@ -4853,11 +4821,9 @@ class DataPreparationWidget(QWidget):
         # ③ had no subsection header at all; the primary panel should be
         # labelled like its siblings.
         controls_layout.addLayout(self._make_subsection_header(
-            "Channels", "step1_draw_channels.md"))
+            "Channels", *self._help_for("Channels")))
 
-        self.image_layer_label = QLabel(
-            "Name, colour, and the order they are stacked."
-        )
+        self.image_layer_label = QLabel(S1.CHANNELS_DESC)
         self.image_layer_label.setWordWrap(True)
         self.image_layer_label.setStyleSheet(FLOW_SUBTITLE_STYLE)
 
@@ -4878,7 +4844,7 @@ class DataPreparationWidget(QWidget):
         # "no user-facing layer picker in the new design".  Hidden, not
         # deleted — `controller.py:498,528` still reads the combo, and the name is frozen:
         # the controller binds it.  Same pattern as `transpose_button`.
-        self.bbox_layer_label = QLabel("Bounding box layer:")
+        self.bbox_layer_label = QLabel(S1.BBOX_LAYER_LABEL)
         self.bbox_layer_label.setVisible(False)
         self.bbox_layer_combo = QComboBox()
         self.bbox_layer_combo.setVisible(False)
@@ -4887,7 +4853,7 @@ class DataPreparationWidget(QWidget):
         # Geometry's Size presets, not in its own labelled spinbox.  Frozen names
         # (`start_fixed_drawing` reads the spinbox), so hidden not deleted — the
         # pattern already used for `transpose_button` and `bbox_layer_combo`.
-        self.bbox_size_label = QLabel("Fixed ROI size:")
+        self.bbox_size_label = QLabel(S1.BBOX_SIZE_LABEL)
         self.bbox_size_label.setVisible(False)
         self.bbox_size_spinbox = QSpinBox()
         self.bbox_size_spinbox.setRange(1, 4096)
@@ -4896,36 +4862,24 @@ class DataPreparationWidget(QWidget):
         self.bbox_size_spinbox.setVisible(False)
 
         self.free_bbox_button = QPushButton("▭ Free")
-        self.free_bbox_button.setToolTip(
-            "Sticky: drag on the image to draw rectangles. Each one is a patch."
-        )
+        self.free_bbox_button.setToolTip(S1.FREE_BBOX_BTN_TIP)
         self.fixed_bbox_button = QPushButton(
             f"⊹ Fixed {self.bbox_size_spinbox.value()}³")
-        self.fixed_bbox_button.setToolTip(
-            "Click on the image to drop a box at the fixed size. Change the "
-            "size with Geometry's presets."
-        )
+        self.fixed_bbox_button.setToolTip(S1.FIXED_BBOX_BTN_TIP)
         self.edit_bbox_button = QPushButton("✎ Edit")
         self.edit_bbox_button.setCheckable(True)
         self.edit_bbox_button.setEnabled(False)
-        self.edit_bbox_button.setToolTip(
-            "Select, move and resize existing boxes — needs the box geometry "
-            "model"
-        )
+        self.edit_bbox_button.setToolTip(S1.EDIT_BBOX_BTN_TIP)
 
         # Undo/redo (M1).  These are in v1 because the redesign's own new
         # gestures — slider-driven geometry, drag-resize, delete — make an undo
         # stack mandatory rather than nice.  The stack itself is.
         self.undo_box_button = QPushButton("⟲ Undo")
         self.undo_box_button.setEnabled(False)
-        self.undo_box_button.setToolTip(
-            "Undo the last box change — needs the box undo stack"
-        )
+        self.undo_box_button.setToolTip(S1.UNDO_BOX_BTN_TIP)
         self.redo_box_button = QPushButton("⟳ Redo")
         self.redo_box_button.setEnabled(False)
-        self.redo_box_button.setToolTip(
-            "Redo the last undone box change — needs the box undo stack"
-        )
+        self.redo_box_button.setToolTip(S1.REDO_BOX_BTN_TIP)
 
         # ── ③ box tool (Phase 1, EpiCycle-Viz model) ──────────────────────
         # The Free/Fixed 2D-rectangle draw is RETIRED (design D2): boxes are
@@ -4941,21 +4895,13 @@ class DataPreparationWidget(QWidget):
 
         self.box3d_mode_button = QPushButton("📦 Box mode")
         self.box3d_mode_button.setCheckable(True)
-        self.box3d_mode_button.setToolTip(
-            "Place ROI boxes to extract. Toggle ON to place / edit; toggle OFF "
-            "keeps the placed boxes visible + movable (only the drop-guide goes "
-            "away). Use napari's own 2D/3D button (bottom-left of the viewer) to "
-            "inspect in 3D.")
+        self.box3d_mode_button.setToolTip(S1.BOX3D_MODE_BTN_TIP)
         self.box_add_button = QPushButton("➕ Add box")
-        self.box_add_button.setToolTip(
-            "Drop a box at the CURRENT view (navigate/zoom there first), sized "
-            "by the S/M/L preset. Full depth by default — narrow Z in Geometry.")
+        self.box_add_button.setToolTip(S1.BOX_ADD_BTN_TIP)
         self.box_delete_button = QPushButton("🗑 Delete box")
-        self.box_delete_button.setToolTip("Remove the selected box.")
+        self.box_delete_button.setToolTip(S1.BOX_DELETE_BTN_TIP)
         self.box_place_check = QCheckBox("⌖ Click-to-place")
-        self.box_place_check.setToolTip(
-            "In 2D, click a slice to drop a new box at the cursor (same S/M/L "
-            "size).")
+        self.box_place_check.setToolTip(S1.BOX_PLACE_CHECK_TIP)
 
         # ── Size presets: the STICKY size the next
         # Add / click-to-place uses, as a fraction of the field.  Clicking one
@@ -4967,8 +4913,7 @@ class DataPreparationWidget(QWidget):
                 ("L", 0.5, "Large — 1/2 of the field")):
             _b = QPushButton(_label)
             _b.setToolTip(
-                f"{_tip}. Sets the size for the next Add box / click-to-place, "
-                "and resizes the selected box.")
+                S1.BOX_SML_TIP.format(tip=_tip))
             _b.clicked.connect(
                 lambda _c=False, f=_frac: self.controller.set_box_size_fraction(f))
             self.box_size_preset_buttons.append(_b)
@@ -4978,10 +4923,7 @@ class DataPreparationWidget(QWidget):
         # from `_apply_theme`, and shipping both renders two box glyphs.  The
         # draw buttons below DO keep their glyphs — they have no qtawesome icon.
         self.extract_roi = QPushButton("Extract checked")
-        self.extract_roi.setToolTip(
-            "Extract the ticked, not-yet-captured boxes. The ticked channels "
-            "become the patch's channels."
-        )
+        self.extract_roi.setToolTip(S1.EXTRACT_ROI_TIP)
 
         self.progress_bar = QProgressBar()
 
@@ -4996,12 +4938,10 @@ class DataPreparationWidget(QWidget):
         # `self._channel_included`; these set every current name True / False,
         # rebuild the rows so the checkboxes reflect it, and refresh the readout.
         self.channel_select_all_button = QPushButton("Select all")
-        self.channel_select_all_button.setToolTip(
-            "Include every channel in the extract")
+        self.channel_select_all_button.setToolTip(S1.CHANNEL_SELECT_ALL_BTN_TIP)
         self.channel_select_all_button.setStyleSheet(SECONDARY_BTN_STYLE)
         self.channel_deselect_all_button = QPushButton("Deselect all")
-        self.channel_deselect_all_button.setToolTip(
-            "Exclude every channel — then tick just the ones to extract")
+        self.channel_deselect_all_button.setToolTip(S1.CHANNEL_DESELECT_ALL_BTN_TIP)
         self.channel_deselect_all_button.setStyleSheet(SECONDARY_BTN_STYLE)
         _chan_btn_row = QHBoxLayout()
         _chan_btn_row.setSpacing(4)
@@ -5010,8 +4950,7 @@ class DataPreparationWidget(QWidget):
         _chan_btn_row.addStretch(1)
         controls_layout.addLayout(_chan_btn_row)
 
-        self.channel_empty_label = QLabel(
-            "No channels — load a source in Load & Adjust.")
+        self.channel_empty_label = QLabel(S1.CHANNEL_EMPTY)
         self.channel_empty_label.setWordWrap(True)
         self.channel_empty_label.setStyleSheet(DIM_LABEL_STYLE)
         controls_layout.addWidget(self.channel_empty_label)
@@ -5038,18 +4977,15 @@ class DataPreparationWidget(QWidget):
             # renders `&&` literally.  Only QPushButton and menu text process
             # mnemonics — that is why the accordion titles need `&&` and these
             # do not.
-            "Draw & ROIs", "step1_draw_boxes.md"))
+            "Draw & ROIs", *self._help_for("Draw & ROIs")))
 
-        _ddesc = QLabel(
-            "Draw boxes, then extract them. Boxes stay editable until exported "
-            "in Review & Library."
-        )
+        _ddesc = QLabel(S1.DRAW_DESC)
         _ddesc.setWordWrap(True)
         _ddesc.setStyleSheet(FLOW_SUBTITLE_STYLE)
         controls_layout.addWidget(_ddesc)
 
         self.clear_shapes_button = QPushButton("Clear")
-        self.clear_shapes_button.setToolTip("Remove all drawn ROI shapes")
+        self.clear_shapes_button.setToolTip(S1.CLEAR_SHAPES_BTN_TIP)
 
         # [▭Free][⊹Fix 256³][✎Edit] then ⟲Undo ⟳Redo.
         draw_row = QHBoxLayout()
@@ -5089,8 +5025,7 @@ class DataPreparationWidget(QWidget):
         box_create_row.addWidget(self.box_place_check)
         controls_layout.addLayout(box_create_row)
 
-        _esc = QLabel("Full depth by default — narrow Z in Geometry. "
-                      "Drag rows to reorder.")
+        _esc = QLabel(S1.DRAW_DEPTH_NOTE)
         # WORD-WRAP (Part B fix 2026-07-27): without it a long single line
         # forces a wide minimumSizeHint on the LEFT column, pinning the ③
         # splitter so it could not be dragged.  Wrapping lets the column shrink
@@ -5114,8 +5049,7 @@ class DataPreparationWidget(QWidget):
         self.draw_box_list = BoxListPanel(self, thumb=0, absent_status="new",
                                           row_actions="box",
                                           count_noun="extractable")
-        self.draw_box_list.set_empty_text(
-            "No boxes yet — turn on 3D box mode, then Add box or Click-to-place.")
+        self.draw_box_list.set_empty_text(S1.BOXES_EMPTY)
         self.box_list = self.draw_box_list.list
         # C1: dimmed per-row Z×Y×X size (painted from Qt.UserRole+8; item text
         # stays the pure patch name).
@@ -5167,17 +5101,14 @@ class DataPreparationWidget(QWidget):
 
         # ── Geometry ──
         geom_header = self._make_subsection_header(
-            "Geometry", "step1_draw_geometry.md")
+            "Geometry", *self._help_for("Geometry"))
         layout.addLayout(geom_header)
 
-        self.geometry_target_label = QLabel("no box selected")
+        self.geometry_target_label = QLabel(S1.GEOMETRY_NO_BOX)
         self.geometry_target_label.setStyleSheet(DIM_LABEL_STYLE)
         layout.addWidget(self.geometry_target_label)
 
-        _gdesc = QLabel(
-            "The selected box, in voxels. Drag on the image or type an exact "
-            "value."
-        )
+        _gdesc = QLabel(S1.GEOMETRY_DESC)
         _gdesc.setWordWrap(True)
         _gdesc.setStyleSheet(FLOW_SUBTITLE_STYLE)
         layout.addWidget(_gdesc)
@@ -5212,9 +5143,7 @@ class DataPreparationWidget(QWidget):
             btn = QPushButton(f"{size}³")
             btn.setFixedWidth(48)
             btn.setToolTip(
-                f"Set the next box's XY size to {size} voxels (full depth by "
-                f"default — narrow Z in the Size group). Resizes the selected "
-                f"box too.")
+                S1.BOX_PRESET_SIZE_TIP.format(size=size))
             btn.clicked.connect(
                 lambda _c=False, s=size: self.controller.set_box_size_voxels(s))
             self.box_preset_buttons.append(btn)
@@ -5224,21 +5153,16 @@ class DataPreparationWidget(QWidget):
         self.box_custom_size_spin.setRange(1, _GEOM_MAX)
         self.box_custom_size_spin.setValue(256)
         self.box_custom_size_spin.setFixedWidth(72)
-        self.box_custom_size_spin.setToolTip(
-            "A custom absolute XY voxel size for the next box.")
+        self.box_custom_size_spin.setToolTip(S1.BOX_CUSTOM_SIZE_SPIN_TIP)
         self.box_custom_apply_button = QPushButton("Set")
-        self.box_custom_apply_button.setToolTip(
-            "Use this custom XY voxel size for the next box (and resize the "
-            "selected one).")
+        self.box_custom_apply_button.setToolTip(S1.BOX_CUSTOM_APPLY_BTN_TIP)
         self.box_custom_apply_button.clicked.connect(
             lambda: self.controller.set_box_size_voxels(
                 self.box_custom_size_spin.value()))
         preset_row.addWidget(self.box_custom_size_spin)
         preset_row.addWidget(self.box_custom_apply_button)
         self.box_lock_size_check = QCheckBox("lock")
-        self.box_lock_size_check.setToolTip(
-            "Freeze the SELECTED box — disable its move/resize until you "
-            "uncheck.  Per-box; a new box starts unlocked.")
+        self.box_lock_size_check.setToolTip(S1.BOX_LOCK_SIZE_CHECK_TIP)
         # Disabled until a box is selected in box mode; the box tool enables it
         # on select/add and reflects the selected box's own lock state.
         self.box_lock_size_check.setEnabled(False)
@@ -5266,15 +5190,10 @@ class DataPreparationWidget(QWidget):
         self.box_edge_shrink_button = QPushButton("Shrink")
         self.box_edge_shrink_button.setCheckable(True)
         self.box_edge_shrink_button.setChecked(True)
-        self.box_edge_shrink_button.setToolTip(
-            "Shrink a box that reaches the volume edge to fit — the extracted "
-            "region is unchanged and the handle stays on the drawn box "
-            "(default).")
+        self.box_edge_shrink_button.setToolTip(S1.BOX_EDGE_SHRINK_BTN_TIP)
         self.box_edge_keep_button = QPushButton("Keep size")
         self.box_edge_keep_button.setCheckable(True)
-        self.box_edge_keep_button.setToolTip(
-            "Keep the box's size and slide it inward off the edge — this "
-            "changes the extracted region near an edge.")
+        self.box_edge_keep_button.setToolTip(S1.BOX_EDGE_KEEP_BTN_TIP)
         self._box_edge_group = QButtonGroup(self)
         self._box_edge_group.setExclusive(True)
         self._box_edge_group.addButton(self.box_edge_shrink_button)
@@ -5290,7 +5209,7 @@ class DataPreparationWidget(QWidget):
         edge_row.addStretch(1)
         layout.addLayout(edge_row)
 
-        self.box_keys_hint = QLabel("keys ←/→ nudge 1 vx · shift 10")
+        self.box_keys_hint = QLabel(S1.BOX_KEYS_HINT)
         self.box_keys_hint.setWordWrap(True)   # Part B: don't pin the editor column
         self.box_keys_hint.setStyleSheet(DIM_LABEL_STYLE)
         layout.addWidget(self.box_keys_hint)
@@ -5417,7 +5336,8 @@ class DataPreparationWidget(QWidget):
         spin = self.bbox_size_spinbox
         size = max(spin.minimum(), min(int(size), spin.maximum()))
         spin.setValue(size)
-        self.fixed_bbox_button.setText(f"⊹ Fixed {size}³")
+        self.fixed_bbox_button.setText(S1.FIXED_BBOX_BTN_LABEL.format(
+            size=size))
         self._log("STEP1-BOX", f"fixed draw size = {size}³")
 
     # ------------------------------------------------------------------
@@ -5459,13 +5379,10 @@ class DataPreparationWidget(QWidget):
         # ── Header + description + search/sort span the FULL panel (the
         # master/detail split line falls after the search row).
         lib_header = self._make_subsection_header(
-            "Patch library", "step1_review_library.md")
+            "Patch library", *self._help_for("Patch library"))
         outer.addLayout(lib_header)
 
-        self.extracted_roi_label = QLabel(
-            "Every patch extracted from this workspace, saved on disk. Select "
-            "one to see its depth profile, trim it, or open the capture view."
-        )
+        self.extracted_roi_label = QLabel(S1.LIBRARY_DESC)
         self.extracted_roi_label.setWordWrap(True)
         self.extracted_roi_label.setStyleSheet(FLOW_SUBTITLE_STYLE)
         outer.addWidget(self.extracted_roi_label)
@@ -5499,8 +5416,7 @@ class DataPreparationWidget(QWidget):
         # disk), so a "select all" master is meaningless — hide it.  ③'s
         # `draw_box_list.select_all_check` stays visible + functional.
         self.library_box_list.select_all_check.setVisible(False)
-        self.library_box_list.set_empty_text(
-            "No patches yet — draw boxes in Draw & Extract, then Extract.")
+        self.library_box_list.set_empty_text(S1.LIBRARY_BOX_LIST_EMPTY)
         self.extracted_roi_list = self.library_box_list.list
 
         # "Show locations" + the Snapshot split button go INLINE in the list's
@@ -5508,10 +5424,7 @@ class DataPreparationWidget(QWidget):
         # separate strip above the list.
         self.show_locations_check = QCheckBox("Show locations")
         self.show_locations_check.setTristate(True)
-        self.show_locations_check.setToolTip(
-            "Draw every saved patch's bounding box in the source volume so you "
-            "can see where each patch came from.  Use a row's eye to show just "
-            "one.")
+        self.show_locations_check.setToolTip(S1.SHOW_LOCATIONS_CHECK_TIP)
         self.library_box_list.set_header_left(
             self.show_locations_check, self._build_snapshot_button(),
             self._build_scalebar_button())
@@ -5527,13 +5440,13 @@ class DataPreparationWidget(QWidget):
         det.setContentsMargins(10, 0, 0, 0)
         det.setSpacing(6)
 
-        self.selected_roi_label = QLabel("Selected ROI: -")
+        self.selected_roi_label = QLabel(S1.SELECTED_ROI_NONE)
         self.selected_roi_label.setWordWrap(True)   # long patch names wrap
         self.selected_roi_label.setStyleSheet(
             "font-size: 11px; font-weight: bold; color: #dddddd;")
         det.addWidget(self.selected_roi_label)
 
-        _pdesc = QLabel("signal at each depth")
+        _pdesc = QLabel(S1.ZRANGE_PLOT_CAPTION)
         _pdesc.setStyleSheet(FLOW_SUBTITLE_STYLE)
         det.addWidget(_pdesc)
 
@@ -5552,7 +5465,7 @@ class DataPreparationWidget(QWidget):
         det.addWidget(self.plot_area, 0)
 
         det.addLayout(self._make_subsection_header(
-            "Z-truncate", "step1_review_zrange.md"))
+            "Z-truncate", *self._help_for("Z-truncate")))
 
         # Numeric start/end beside the draggable band — a span cannot hit an
         # exact slice.  These WRITE the range; leaving them enabled and
@@ -5568,11 +5481,10 @@ class DataPreparationWidget(QWidget):
         z_row.addWidget(QLabel("to"), 0)
         z_row.addWidget(self.ztrunc_end_spin, 1)
         self.auto_select_zrange_button = QPushButton("snap")
-        self.auto_select_zrange_button.setToolTip(
-            "Snap the range to the slices that carry signal")
+        self.auto_select_zrange_button.setToolTip(S1.AUTO_SELECT_ZRANGE_BTN_TIP)
         z_row.addWidget(self.auto_select_zrange_button, 0)
         det.addLayout(z_row)
-        _zhint = QLabel("drag the shaded edges on the plot")
+        _zhint = QLabel(S1.ZRANGE_HINT)
         _zhint.setStyleSheet(DIM_LABEL_STYLE)
         det.addWidget(_zhint)
 
@@ -5582,9 +5494,7 @@ class DataPreparationWidget(QWidget):
         # is "Trim" — a destructive crop-in-place of the patch, not the old inert
         # "record the range" no-op.
         self.set_select_zrange_button = QPushButton("Trim")
-        self.set_select_zrange_button.setToolTip(
-            "Crop this saved patch to the selected Z range — overwrites the "
-            "patch on disk (can't be undone)")
+        self.set_select_zrange_button.setToolTip(S1.SET_SELECT_ZRANGE_BTN_TIP)
         z_actions = QHBoxLayout()
         z_actions.setSpacing(6)
         z_actions.addWidget(self.set_select_zrange_button)
@@ -5596,7 +5506,7 @@ class DataPreparationWidget(QWidget):
         _dhdr.setStyleSheet(DIM_LABEL_STYLE)
         det.addWidget(_dhdr)
 
-        self.selected_zrange_label = QLabel("Selected Z-range: -")
+        self.selected_zrange_label = QLabel(S1.SELECTED_ZRANGE_NONE)
         self.selected_zrange_label.setStyleSheet(DIM_LABEL_STYLE)
         det.addWidget(self.selected_zrange_label)
 
@@ -5617,7 +5527,7 @@ class DataPreparationWidget(QWidget):
             self.patch_detail_values[key] = v
         det.addLayout(kv)
         # Frozen-ish single-line form kept for any caller that still writes it.
-        self.patch_details_label = QLabel("— select a patch")
+        self.patch_details_label = QLabel(S1.PATCH_DETAILS_NONE)
         self.patch_details_label.setVisible(False)
         det.addWidget(self.patch_details_label)
 
@@ -5655,11 +5565,7 @@ class DataPreparationWidget(QWidget):
         # the name; mirrors how `export_all_ready_roi` is retired just below.  Both
         # are `setVisible(False)` so they occupy no space at the ④ bottom.
         self.save_reviewed_roi = QPushButton("Export checked → Library")
-        self.save_reviewed_roi.setToolTip(
-            "Write every ticked patch to the workspace. Names are allocated "
-            "here, at export, so a patch's number depends on when it is "
-            "committed."
-        )
+        self.save_reviewed_roi.setToolTip(S1.SAVE_REVIEWED_ROI_TIP)
         self.save_reviewed_roi.setVisible(False)
         outer.addWidget(self.save_reviewed_roi)
 
@@ -5743,7 +5649,8 @@ class DataPreparationWidget(QWidget):
         if hi < lo:
             return
         self.controller.selected_z_range = (lo, hi)
-        self.selected_zrange_label.setText(f"Selected Z-range: {lo} to {hi}")
+        self.selected_zrange_label.setText(S1.SELECTED_ZRANGE_LINE.format(
+            lo=lo, hi=hi))
 
     def _refresh_patch_details(self, *_args) -> None:
         """Fill the details block for the selected patch.
@@ -5756,14 +5663,14 @@ class DataPreparationWidget(QWidget):
         if item is None:
             for v in values.values():
                 v.setText("—")
-            self.patch_details_label.setText("— select a patch")
+            self.patch_details_label.setText(S1.PATCH_DETAILS_NONE)
             return
         name = item.text()
         detail = self.library_box_list._detail_of(name)
         # Post-F1 every patch is written to disk AT Extract — there is no separate
         # export step and ④ has no tick/lock UI, so the old "in memory until
         # exported" / "locked" notes were false.  Both statuses are on disk.
-        note = "saved on disk"
+        note = S1.PATCH_SAVED_NOTE
         source = self.display_name_edit.text().strip() or "—"
         if "size" in values:
             values["size"].setText(detail or "—")
@@ -5810,10 +5717,7 @@ class DataPreparationWidget(QWidget):
         _hdr.setStyleSheet(SECTION_HEADER_STYLE)
         lay.addWidget(_hdr)
 
-        _desc = QLabel(
-            "Source loading, extraction and export events, plus errors that "
-            "would otherwise only reach the console."
-        )
+        _desc = QLabel(S1.DIAGNOSTICS_DESC)
         _desc.setWordWrap(True)
         _desc.setStyleSheet(FLOW_SUBTITLE_STYLE)
         lay.addWidget(_desc)
@@ -5838,10 +5742,11 @@ class DataPreparationWidget(QWidget):
             from .logic import format_bytes
             vm = psutil.virtual_memory()
             self.system_status_label.setText(
-                f"Memory: {format_bytes(vm.available)} free of "
-                f"{format_bytes(vm.total)}")
+                S1.SYSTEM_STATUS_MEMORY_FREE.format(v=format_bytes(vm.available),
+                                                    v2=format_bytes(vm.total)))
         except Exception as exc:
-            self.system_status_label.setText(f"Memory: unavailable ({exc})")
+            self.system_status_label.setText(S1.SYSTEM_STATUS_MEMORY_UNAVAILABLE.format(
+                exc=exc))
 
     # ------------------------------------------------------------------
     # Progressive default-open
@@ -5874,7 +5779,7 @@ class DataPreparationWidget(QWidget):
         start_dir = (self.output_file_path.text().strip()
                      or getattr(self, "remembered_workspace", "") or "")
         base_dir = QFileDialog.getExistingDirectory(
-            self, "Select Workspace Folder", start_dir
+            self, S1.WORKSPACE_DIALOG_CAPTION, start_dir
         )
         if not base_dir:
             return
@@ -6166,7 +6071,7 @@ class DataPreparationWidget(QWidget):
         """
         self.transpose_button.setChecked(text == "ZCYX")
         self.axis_order_hint.setText(
-            "not detected — confirm" if text != "ZYX" else "single channel")
+            S1.AXIS_ORDER_HINT if text != "ZYX" else "single channel")
         self._log("STEP1-AXES", f"order set to {text}")
 
     def apply_axis_order(self, order, hint) -> None:
@@ -6297,7 +6202,7 @@ class DataPreparationWidget(QWidget):
         # ① shows the channels read-only, with a pointer to ③.
         summary = " ".join(f"▪{n}" for n in layer_names) or "—"
         self.session_channels_label.setText(
-            f"Channels: {summary} · named in Draw & Extract")
+            S1.SESSION_CHANNELS_LINE.format(summary=summary))
 
     def _sync_recipe_channels(self, layer_names) -> None:
         """Reconcile `self._recipe` to the DETECTED channel set + rebuild the
@@ -6355,7 +6260,7 @@ class DataPreparationWidget(QWidget):
         # set BEFORE the `toggled` connect so the programmatic `setChecked`
         # cannot fire the handler during construction.
         check = QCheckBox()
-        check.setToolTip("Include this channel in the extract")
+        check.setToolTip(S1.CHANNEL_TICK_TIP)
         # Rounded amber indicator (the app's polished checkbox look, from
         # theme.make_pair_card) so the widget checkbox reads as intentional +
         # on-theme rather than a bare default square (P4 — match the box-list feel).
@@ -6386,7 +6291,7 @@ class DataPreparationWidget(QWidget):
             f"background-color: "
             f"{_channel_display_hex(index)};"
             f" border-radius: 2px;")
-        swatch.setToolTip("Display colour for this channel")
+        swatch.setToolTip(S1.CHANNEL_SWATCH_TIP)
         lay.addWidget(swatch, 0)
 
         label = QLabel()
@@ -6523,7 +6428,7 @@ class DataPreparationWidget(QWidget):
         names = self.checked_channel_names()
         self.channel_order_label.setText(
             "Extraction order: " + ", ".join(names) if names
-            else "No channels ticked — the extract needs at least one."
+            else S1.CHANNELS_NONE_TICKED
         )
 
     def channel_pairs(self) -> list:
@@ -6808,14 +6713,16 @@ class DataPreparationWidget(QWidget):
         self.export_status_label.setStyleSheet(f"font-size: 10px; color: {color};")
 
     def set_selected_roi_status(self, roi_name: str, z_range) -> None:
-        self.selected_roi_label.setText(f"Selected ROI: {roi_name or '-'}")
+        self.selected_roi_label.setText(S1.SELECTED_ROI_LINE.format(
+            v=roi_name or '-'))
         if z_range and len(z_range) == 2:
             self.selected_zrange_label.setText(
-                f"Selected Z-range: {int(z_range[0])} to {int(z_range[1])}"
+                S1.SELECTED_ZRANGE_LINE_SHOWN.format(v=int(z_range[0]),
+                                                     v2=int(z_range[1]))
             )
             self.seed_ztrunc_spins(z_range)
         else:
-            self.selected_zrange_label.setText("Selected Z-range: -")
+            self.selected_zrange_label.setText(S1.SELECTED_ZRANGE_NONE)
 
     def seed_ztrunc_spins(self, z_range) -> None:
         """Point the Z-truncate spinboxes AT the range they are editing.

@@ -73,12 +73,14 @@ RECON_HELP_LINES = {
         "recorded with the result."),
     # the three visible knobs above the groups
     "batch_size_sb": (
-        "How many slices go to the graphics card together; lower it if the "
-        "card runs out of memory."),
+        "How many 224 × 224 tiles go to the graphics card together. This "
+        "version does not pass it on yet, so changing it has no effect."),
     "method_combo": (
         "The way the three views are joined into 3D cells. Only Direct is "
         "offered."),
-    "n_cpu_sb": "How many processor cores the 3D build uses.",
+    "n_cpu_sb": (
+        "How many processor cores the flow-consistency check uses; nothing "
+        "else reads it, and that check is off by default."),
     # Smooth before joining
     "ps_smooth_probs_cb": (
         "Blur each view's cell-probability map before the views are joined, "
@@ -120,8 +122,8 @@ RECON_HELP_LINES = {
         "once."),
     # Combine the probabilities
     "ccp_ksize_sb": (
-        "How many neighbouring voxels are pooled when the three views' "
-        "probabilities are joined into 3D."),
+        "The width, in voxels, of the window the local variance is measured "
+        "in when the three views' probabilities are joined into 3D."),
     "ccp_alpha_sb": (
         "A small count added before pooling so no single view dominates; "
         "higher evens the views out more."),
@@ -142,22 +144,26 @@ RECON_HELP_LINES = {
         "Pieces of the 3D mask with fewer voxels than this are removed."),
     "post_fill_cb": "Fill holes inside the 3D mask.",
     "post_closing_sb": (
-        "Close small gaps in the mask; the number is the size of the tool in "
-        "voxels."),
+        "Close small gaps in the mask; the number is the radius of the tool, "
+        "in voxels."),
     "post_dilation_sb": "Grow the mask outwards by this many voxels.",
     "post_extra_erode_sb": (
         "Shrink the mask by this many voxels after the steps above."),
     # Combine the flows
     "ccg_ksize_sb": (
-        "How many neighbouring voxels are pooled when the three views' flows "
-        "are joined into 3D."),
+        "The width, in voxels, of the window the local variance is measured "
+        "in when the three views' flows are joined into 3D."),
     "ccg_alpha_sb": (
         "A small count added before pooling so no single view dominates."),
     "ccg_smooth_sigma_sb": "Blur each view's flows before they are joined.",
-    "ccg_post_sigma_sb": "Blur the 3D flows after they are joined.",
+    "ccg_post_sigma_sb": (
+        "Blur the 3D flows after they are joined. Not read by the installed "
+        "u-Segment3D 0.1.1, so it has no effect."),
     # Group into cells
     "cc_min_area_sb": (
-        "Clusters of fewer voxels than this are not made into cells."),
+        "Drops clusters of this many voxels or fewer instead of making them "
+        "into cells. Not read by the installed u-Segment3D 0.1.1, so it has "
+        "no effect."),
     "cc_thresh_factor_sb": (
         "Where points count as crowded: the average density plus this many "
         "spreads."),

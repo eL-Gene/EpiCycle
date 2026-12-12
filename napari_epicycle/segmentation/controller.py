@@ -6,7 +6,7 @@ from typing import Optional
 
 import numpy as np
 from qtpy.QtCore import QObject, QThread, Qt, Signal
-from qtpy.QtWidgets import QFileDialog, QMessageBox
+from qtpy.QtWidgets import QFileDialog
 
 from packages.epicycle_domain import StackSegmentationJobSpec
 from packages.epicycle_io import FileArtifactRegistry
@@ -72,485 +72,10 @@ def _category_word(column, value) -> str:
         return "noise" if v == -1 else f"G{v + 1}"
     return str(value)
 
-_FEATURE_REFERENCE_HTML = """\
-<html>
-<head><style>
-body { font-family: 'Segoe UI', sans-serif; color: #e0e0e0; background: #1a1a2e;
-       margin: 16px; line-height: 1.5; }
-h1 { color: #6abf69; font-size: 20px; border-bottom: 2px solid #6abf69;
-     padding-bottom: 6px; margin-top: 0; }
-h2 { color: #8bc34a; font-size: 15px; margin-top: 20px; margin-bottom: 4px;
-     border-bottom: 1px solid rgba(139,195,74,0.3); padding-bottom: 3px; }
-h3 { color: #a78bca; font-size: 13px; margin-top: 14px; margin-bottom: 2px; }
-table { border-collapse: collapse; width: 100%; margin: 6px 0 10px 0; }
-th { text-align: left; padding: 5px 8px; background: #2d2d4e; color: #6abf69;
-     font-size: 12px; border-bottom: 1px solid #444; }
-td { padding: 4px 8px; font-size: 12px; border-bottom: 1px solid #2a2a3e; }
-tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
-code { font-family: 'Consolas', monospace; color: #80deea; background: #2d2d4e;
-       padding: 1px 4px; border-radius: 2px; font-size: 11px; }
-.note { color: #ff9800; font-size: 11px; font-style: italic; margin: 4px 0; }
-.eq { color: #80deea; font-family: 'Consolas', monospace; font-size: 12px;
-      background: #1e1e3e; padding: 4px 8px; border-radius: 3px; display: block;
-      margin: 4px 0; }
-</style></head>
-<body>
-
-<h1>QC Feature Reference</h1>
-<p style="color:#999; font-size:12px;">
-~50 features extracted per label. All measurements respect voxel spacing when configured.
-Features marked with &#x26A0; are skipped during post-smooth re-extraction.
-</p>
-
-<h2>Core Morphology (18 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-Basic shape measurements from <code>skimage.measure.regionprops</code>.
-Always computed for every label.
-</p>
-<table>
-<tr><th>Feature</th><th>What it measures</th><th>Why it matters</th></tr>
-<tr><td><code>area</code></td><td>Total volume of the cell mask (voxels or &micro;m&sup3;)</td><td>Cell size &mdash; abnormally large may be merged, tiny may be fragments</td></tr>
-<tr><td><code>area_filled</code></td><td>Volume with all internal holes filled</td><td>Compare with <code>area</code> to detect hollow cells</td></tr>
-<tr><td><code>equivalent_diameter</code></td><td>Diameter of a sphere with the same volume</td><td>Size-normalized comparison across shapes</td></tr>
-<tr><td><code>extent</code></td><td>Fraction of bounding box filled by the cell</td><td>Low extent = sparse/elongated, high = compact/cubic</td></tr>
-<tr><td><code>euler_number</code></td><td>Topological invariant: 1 = solid, &lt;1 = has holes or tunnels</td><td>Detects donut-shaped artifacts or merged cells with gaps</td></tr>
-<tr><td><code>sphericity</code></td><td>How sphere-like the bounding box proportions are</td>
-    <td>Cells far from spherical may be elongated or merged</td></tr>
-<tr><td><code>aspect_ratio</code></td><td>Longest / shortest bounding box edge</td><td>High = very elongated</td></tr>
-<tr><td><code>bbox_volume</code></td><td>Volume of the axis-aligned bounding box</td><td>Context for compactness</td></tr>
-<tr><td><code>compactness</code></td>
-    <td><span class="eq">area / bbox_volume</span></td>
-    <td>1.0 = fills entire bounding box (cube). Lower = more irregular</td></tr>
-<tr><td><code>z_span</code></td><td>Extent of the cell along Z</td><td>Anisotropy indicator &mdash; very short Z = flat, very tall = columnar</td></tr>
-<tr><td><code>z_elongation</code></td>
-    <td><span class="eq">z_span / max(Y_span, X_span)</span></td>
-    <td>&gt;1 = vertically elongated, &lt;1 = flat/lateral</td></tr>
-<tr><td><code>xy_elongation</code></td>
-    <td><span class="eq">max(Y, X) / min(Y, X)</span></td>
-    <td>&gt;1 = elliptical cross-section, 1.0 = circular</td></tr>
-<tr><td><code>fill_ratio</code></td>
-    <td><span class="eq">area / area_filled</span></td>
-    <td>1.0 = no internal holes. &lt;1 = has cavities</td></tr>
-<tr><td><code>ellipsoid_solidity</code></td><td>Volume / volume of best-fit ellipsoid (from inertia tensor)</td>
-    <td>&gt;1 = label extends beyond ellipsoid, &lt;1 = label is smaller</td></tr>
-<tr><td><code>major_axis_z_angle</code></td><td>Angle between major inertia axis and Z (degrees)</td>
-    <td>0&deg; = vertical cell, 90&deg; = horizontal</td></tr>
-<tr><td><code>inertia_elongation</code></td>
-    <td><span class="eq">I&#x2080; / I&#x2082;</span> (largest / smallest eigenvalue)</td>
-    <td>Higher = more elongated along one axis</td></tr>
-<tr><td><code>inertia_flatness</code></td>
-    <td><span class="eq">I&#x2081; / I&#x2082;</span> (middle / smallest eigenvalue)</td>
-    <td>Higher = more disc-like vs rod-like</td></tr>
-</table>
-
-<h2>Surface Features (4 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-Computed via marching cubes triangle mesh (<code>skimage.measure.marching_cubes</code>).
-</p>
-<table>
-<tr><th>Feature</th><th>What it measures</th><th>Equation / Detail</th></tr>
-<tr><td><code>surface_area</code></td><td>Total triangle mesh surface area</td><td>Respects voxel spacing. Sensitive to surface roughness.</td></tr>
-<tr><td><code>true_sphericity</code></td><td>How close to a perfect sphere</td>
-    <td><span class="eq">&Psi; = 36&pi; &middot; V&sup2; / SA&sup3;</span>1.0 = perfect sphere. Lower = more irregular.</td></tr>
-<tr><td><code>roughness</code></td><td>Surface irregularity</td>
-    <td><span class="eq">SA / convex_hull_SA</span>&gt;1 = surface has bumps/indentations beyond convex hull.</td></tr>
-<tr><td><code>solidity</code></td><td>How convex the shape is</td>
-    <td><span class="eq">V / convex_hull_V</span>1.0 = perfectly convex. Lower = concavities/lobes.</td></tr>
-</table>
-
-<h2>Intensity Features (4 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-From the segmentation channel image. Only computed when an intensity image is available.
-</p>
-<table>
-<tr><th>Feature</th><th>Description</th></tr>
-<tr><td><code>intensity_mean</code></td><td>Average pixel brightness inside the cell mask</td></tr>
-<tr><td><code>intensity_std</code></td><td>Variation in brightness (high = heterogeneous staining)</td></tr>
-<tr><td><code>intensity_min</code></td><td>Darkest voxel in the mask</td></tr>
-<tr><td><code>intensity_max</code></td><td>Brightest voxel in the mask</td></tr>
-</table>
-
-<h2>Boundary / Interior Features (4 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-The cell mask is eroded (2 iterations) to separate a boundary shell from the interior.
-Useful for membrane-stained samples where correctly segmented cells have bright boundaries.
-</p>
-<table>
-<tr><th>Feature</th><th>What it measures</th><th>Interpretation</th></tr>
-<tr><td><code>boundary_intensity_mean</code></td><td>Mean brightness in the 2-voxel outer shell</td>
-    <td>Should be high for membrane-stained cells</td></tr>
-<tr><td><code>interior_intensity_mean</code></td><td>Mean brightness in the eroded core</td>
-    <td>Should be low for membrane-stained cells</td></tr>
-<tr><td><code>boundary_interior_ratio</code></td>
-    <td><span class="eq">boundary_mean / interior_mean</span></td>
-    <td>&gt;1 = bright membrane, dark interior (good). ~1 = merged cells share internal membrane signal.</td></tr>
-<tr><td><code>z_intensity_variation</code></td><td>Std of per-Z-slice mean intensities</td>
-    <td>High = inconsistent staining or Z-artifact</td></tr>
-</table>
-
-<h2>Probability Consensus Features (12 features) &#x26A0;</h2>
-<p style="color:#aaa; font-size:12px;">
-From the multi-view probability volume produced by u-Segment3D.
-<span class="note">&#x26A0; Skipped during post-smooth re-extraction (probability volume no longer aligns with smoothed boundaries).</span>
-</p>
-<table>
-<tr><th>Group</th><th>Features</th><th>What they measure</th></tr>
-<tr><td>Confidence</td><td><code>prob_mean</code>, <code>prob_p10</code>, <code>prob_std</code></td>
-    <td>Overall segmentation confidence. Low prob_p10 = weak evidence at cell edges.</td></tr>
-<tr><td>Spatial Pattern</td><td><code>prob_boundary_mean</code>, <code>prob_interior_mean</code>, <code>prob_boundary_drop</code></td>
-    <td>How probability drops at boundaries. Large drop = well-defined edges.</td></tr>
-<tr><td>Mass</td><td><code>prob_weighted_volume</code>, <code>prob_soft_hard_ratio</code></td>
-    <td>Soft volume vs hard mask size. Low ratio = mask extends beyond confident region.</td></tr>
-<tr><td>Uncertainty</td><td><code>prob_boundary_entropy</code>, <code>prob_mask_entropy</code></td>
-    <td>Shannon entropy of probability values. High = uncertain segmentation.</td></tr>
-<tr><td>Edge Sharpness</td><td><code>prob_edge_gradient</code>, <code>prob_edge_gradient_std</code></td>
-    <td>Gradient magnitude at boundaries. High = sharp edges (good).</td></tr>
-</table>
-
-<h2>Neighbor / Adjacency Features (4 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-Computed via graduated dilation to detect touching labels.
-</p>
-<table>
-<tr><th>Feature</th><th>Description</th></tr>
-<tr><td><code>neighbor_count</code></td><td>Number of distinct labels touching this cell</td></tr>
-<tr><td><code>nearest_neighbor_distance</code></td><td>EDT-based distance to closest neighbor (voxels)</td></tr>
-<tr><td><code>max_contact_fraction</code></td><td>Largest shared surface area / total surface. High = one dominant neighbor.</td></tr>
-<tr><td><code>background_fraction</code></td><td>Fraction of surface touching background (0). High = isolated cell.</td></tr>
-</table>
-
-<h2>Skeleton Topology (3 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-Medial-axis skeleton via <code>skimage.morphology.skeletonize</code>.
-</p>
-<table>
-<tr><th>Feature</th><th>Description</th></tr>
-<tr><td><code>skeleton_branches</code></td><td>Number of branches. High = complex/lobulated shape.</td></tr>
-<tr><td><code>skeleton_nodes</code></td><td>Number of branch points (junctions).</td></tr>
-<tr><td><code>skeleton_length</code></td><td>Total skeleton path length (voxels).</td></tr>
-</table>
-
-<h2>Per-Channel Intensity (10 features &times; N channels)</h2>
-<p style="color:#aaa; font-size:12px;">
-Step 4 only. For each checked channel in the Intensity Channels UI, these features are
-extracted using the user-assigned channel name as the column prefix.
-</p>
-<table>
-<tr><th>Feature</th><th>What it measures</th></tr>
-<tr><td><code>{name}_intensity_mean</code></td><td>Average brightness from this channel inside the cell</td></tr>
-<tr><td><code>{name}_intensity_median</code></td><td>Median brightness (robust to outlier pixels)</td></tr>
-<tr><td><code>{name}_intensity_std</code></td><td>Variation in brightness</td></tr>
-<tr><td><code>{name}_intensity_min/max</code></td><td>Intensity range</td></tr>
-<tr><td><code>{name}_intensity_sum</code></td><td>Total integrated fluorescence (proxy for protein amount)</td></tr>
-<tr><td><code>{name}_intensity_cv</code></td>
-    <td><span class="eq">std / mean</span>Normalized variability. Comparable across different brightness levels.</td></tr>
-<tr><td><code>{name}_boundary_intensity_mean</code></td><td>Mean brightness at the 2-voxel boundary shell</td></tr>
-<tr><td><code>{name}_interior_intensity_mean</code></td><td>Mean brightness in the eroded interior</td></tr>
-<tr><td><code>{name}_boundary_interior_ratio</code></td>
-    <td><span class="eq">boundary / interior</span>
-    &gt;1 = signal concentrated at membrane (e.g. membrane protein).
-    ~1 = cytoplasmic/uniform. &lt;1 = nuclear/interior enriched.</td></tr>
-</table>
-
-<h2>Composite Score (1 feature)</h2>
-<p style="color:#aaa; font-size:12px;">
-Aggregated outlier score across all numeric features.
-</p>
-<table>
-<tr><th>Feature</th><th>Equation</th><th>Interpretation</th></tr>
-<tr><td><code>qc_score</code></td>
-    <td><span class="eq">qc_score = (1/N) &Sigma; |z&#x1D62;|</span>
-    where <code>z&#x1D62;</code> = median-based robust z-score per feature,
-    winsorized to &plusmn;10&sigma;.</td>
-    <td>Higher = more unusual cell. Good cells cluster near 0.
-    Use histogram threshold lines to set triage cutoffs.</td></tr>
-</table>
-
-<h1 style="margin-top:30px; border-bottom-color:#a78bca;">
-Preprocessing &amp; Scoring Pipeline
-</h1>
-<p style="color:#999; font-size:12px;">
-Applied before PCA, UMAP, clustering, and composite scoring.
-This pipeline ensures that all features contribute proportionally
-regardless of scale, distribution, or outliers.
-</p>
-
-<h2>Step 1: Log-Transform (Skewness Correction)</h2>
-<p style="color:#aaa; font-size:12px;">
-Right-skewed features are <code>log1p</code>-transformed to compress
-heavy tails. Without this, a few extremely large cells dominate
-PCA variance and hide biological variation.
-</p>
-
-<h3>Curated features (always transformed)</h3>
-<p style="color:#aaa; font-size:12px;">
-These 18 features are known to be right-skewed in cell segmentation data.
-They are log-transformed regardless of measured skewness in the current dataset.
-</p>
-<table>
-<tr><th>Category</th><th>Features</th><th>Why log-transform</th></tr>
-<tr><td>Size</td>
-    <td><code>area</code>, <code>area_filled</code>, <code>equivalent_diameter</code>,
-        <code>bbox_volume</code>, <code>z_span</code>, <code>surface_area</code>,
-        <code>axis_major_length</code>, <code>axis_minor_length</code></td>
-    <td>Cell volumes follow log-normal distributions in tissue.
-        Epithelial cells range from small basal to large superficial &mdash;
-        multiplicative growth produces log-normal size distributions.</td></tr>
-<tr><td>Intensity</td>
-    <td><code>intensity_mean</code>, <code>intensity_std</code>,
-        <code>intensity_min</code>, <code>intensity_max</code>,
-        <code>boundary_intensity_mean</code>, <code>interior_intensity_mean</code></td>
-    <td>Fluorescence is inherently multiplicative (photon counting &times;
-        staining efficiency &times; exposure). Raw intensities are
-        log-normal by physics.</td></tr>
-<tr><td>Distance</td>
-    <td><code>nearest_neighbor_distance</code>, <code>skeleton_length</code></td>
-    <td>Right-skewed by geometry &mdash; isolated cells or cells with
-        long processes create heavy right tails.</td></tr>
-<tr><td>Probability</td>
-    <td><code>prob_weighted_volume</code>, <code>prob_soft_hard_ratio</code></td>
-    <td><code>prob_weighted_volume</code>: proportional to cell volume (log-normal).
-        <code>prob_soft_hard_ratio</code>: V_soft/|M|, unbounded above 1
-        (right-skewed in under-segmented cells).</td></tr>
-</table>
-
-<h3>Auto-detected features (adaptive)</h3>
-<p style="color:#aaa; font-size:12px;">
-Additional features with |skewness| &gt; 1.0 (Fisher's definition) are
-also log-transformed. This catches per-channel intensity features
-(e.g., <code>nuclei_intensity_sum</code>) and any other new features
-not in the curated list. The threshold of 1.0 follows the
-<a style="color:#80deea;">pycytominer</a> convention.
-</p>
-
-<h3>Excluded from log-transform</h3>
-<p style="color:#aaa; font-size:12px;">
-Bounded [0, 1] features are never log-transformed &mdash;
-<code>log1p</code> would compress their already-small range unhelpfully.
-</p>
-<table>
-<tr><th>Feature</th><th>Range</th><th>Why excluded</th></tr>
-<tr><td><code>extent</code>, <code>compactness</code>, <code>fill_ratio</code></td>
-    <td>[0, 1]</td><td>Volume ratios &mdash; 1.0 = perfectly fills reference shape</td></tr>
-<tr><td><code>solidity</code>, <code>true_sphericity</code>, <code>sphericity</code>,
-    <code>ellipsoid_solidity</code></td>
-    <td>[0, 1]</td><td>Shape measures &mdash; 1.0 = perfectly convex/spherical</td></tr>
-<tr><td><code>prob_mean</code>, <code>prob_p10</code>, <code>prob_boundary_mean</code>,
-    <code>prob_interior_mean</code></td>
-    <td>[0, 1]</td><td>Probability values are bounded by definition</td></tr>
-<tr><td><code>background_fraction</code>, <code>max_contact_fraction</code></td>
-    <td>[0, 1]</td><td>Surface fraction ratios</td></tr>
-</table>
-
-<h2>Step 2: Robust Standardization</h2>
-<p style="color:#aaa; font-size:12px;">
-Each feature is centered and scaled using <strong>median / MAD</strong>
-(median absolute deviation) instead of mean / std.
-</p>
-<table>
-<tr><th>Operation</th><th>Equation</th><th>Why</th></tr>
-<tr><td>Center</td>
-    <td><span class="eq">x&#x0302; = x - median(x)</span></td>
-    <td>Median is robust to outliers (unlike mean)</td></tr>
-<tr><td>Scale</td>
-    <td><span class="eq">z = x&#x0302; / (MAD &times; 1.4826)</span></td>
-    <td>MAD &times; 1.4826 &asymp; &sigma; for normal data.
-        Unlike std, MAD is not inflated by outliers,
-        so outliers retain visibly extreme z-scores.</td></tr>
-</table>
-
-<h2>Step 3: Winsorization</h2>
-<p style="color:#aaa; font-size:12px;">
-Z-scores are clipped to &plusmn;10. Without this, a single extreme
-outlier can get z=500+ (since MAD is insensitive to outliers,
-their z-scores are not self-dampened) and hijack an entire
-principal component.
-</p>
-<span class="eq">z_final = clip(z, -10, +10)</span>
-
-<h2>Step 4: PCA Feature Selection</h2>
-<p style="color:#aaa; font-size:12px;">
-PCA and composite scoring use a curated subset of 18 features
-selected for statistical independence (one representative per
-correlated group). Configurable via QC Settings dialog.
-</p>
-<table>
-<tr><th>Category</th><th>Features (18 total)</th></tr>
-<tr><td>Morphology</td>
-    <td><code>area</code>, <code>extent</code>, <code>equivalent_diameter</code></td></tr>
-<tr><td>Shape</td>
-    <td><code>aspect_ratio</code>, <code>compactness</code>,
-        <code>true_sphericity</code>, <code>solidity</code></td></tr>
-<tr><td>Orientation</td>
-    <td><code>major_axis_z_angle</code>, <code>inertia_elongation</code></td></tr>
-<tr><td>Surface</td>
-    <td><code>surface_area</code></td></tr>
-<tr><td>Intensity</td>
-    <td><code>intensity_mean</code>, <code>boundary_interior_ratio</code></td></tr>
-<tr><td>Topology</td>
-    <td><code>neighbor_count</code>, <code>nearest_neighbor_distance</code>,
-        <code>skeleton_branches</code></td></tr>
-<tr><td>Probability</td>
-    <td><code>prob_mean</code>, <code>prob_boundary_drop</code>,
-        <code>prob_boundary_entropy</code></td></tr>
-</table>
-<p style="color:#999; font-size:11px;">
-<em>Note: Per-channel intensity features are not included in the default
-PCA set but can be added via the QC Settings dialog.</em>
-</p>
-
-<h2>Z-Stratified Cross-Section (6 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-Epithelial polarity features. Analyzes how cross-section area changes along the
-cell's Z-extent. Captures pyramidal, columnar, and inverted cell shapes.
-</p>
-<table>
-<tr><th>Feature</th><th>What it measures</th><th>Interpretation</th></tr>
-<tr><td><code>basal_area</code></td><td>Mean area in bottom 20% of Z-range</td>
-    <td>Large = wide base</td></tr>
-<tr><td><code>apical_area</code></td><td>Mean area in top 20% of Z-range</td>
-    <td>Large = wide top</td></tr>
-<tr><td><code>apical_basal_area_ratio</code></td>
-    <td><span class="eq">apical / basal</span></td>
-    <td>&lt;0.5 = pyramidal (wide base). ~1.0 = columnar. &gt;2.0 = inverted.</td></tr>
-<tr><td><code>max_cross_section_z_relative</code></td>
-    <td>Z of widest slice, normalized [0,1]</td>
-    <td>0 = widest at bottom. 0.5 = barrel/vase. 1 = widest at top.</td></tr>
-<tr><td><code>cross_section_taper</code></td>
-    <td><span class="eq">slope(area vs Z)</span></td>
-    <td>Negative = tapering upward (pyramid). Positive = expanding. ~0 = columnar.</td></tr>
-<tr><td><code>cross_section_bulge</code></td>
-    <td><span class="eq">RMS(residual) / mean(area)</span></td>
-    <td>Low = clean taper/column. High = vase, barrel, or dumbbell (merge signal).</td></tr>
-</table>
-
-<h2>Neighbor Birth-Radius Filtration (6 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-Instead of evaluating neighbors at a single fixed radius, records the full
-filtration &mdash; which neighbors appear at each dilation step.
-Eliminates the "what radius?" question.
-</p>
-<table>
-<tr><th>Feature</th><th>What it measures</th><th>Interpretation</th></tr>
-<tr><td><code>nn_count_r1</code></td><td>Neighbors at radius 1 (direct contact)</td>
-    <td>The "hard" neighbor count &mdash; masks physically touching.</td></tr>
-<tr><td><code>nn_count_r3</code></td><td>Neighbors within radius 3</td>
-    <td>Includes near-neighbors across typical 1-2 voxel gaps.</td></tr>
-<tr><td><code>nn_birth_median</code></td><td>Median birth radius across all neighbors</td>
-    <td>More robust than nearest_neighbor_distance (which is just the minimum).
-    Typical gap width to neighbors.</td></tr>
-<tr><td><code>nn_birth_std</code></td><td>Std of birth radii</td>
-    <td>Low = uniform packing. High = heterogeneous (some touching, some distant).</td></tr>
-<tr><td><code>nn_accumulation_rate</code></td>
-    <td><span class="eq">slope(cumulative count vs radius)</span></td>
-    <td>Steep = dense tissue. Flat = sparse region.</td></tr>
-<tr><td><code>nn_accumulation_knee</code></td><td>Radius at 80% of total neighbors</td>
-    <td>Early (r=1-2) = tight packing. Late (r=5+) = scattered.</td></tr>
-</table>
-
-<h2>Neighbor Quality (3 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-First contextual features &mdash; compare a cell's size to its neighbors.
-Catches cells that look fine individually but don't fit their local context.
-</p>
-<table>
-<tr><th>Feature</th><th>What it measures</th><th>Interpretation</th></tr>
-<tr><td><code>mean_neighbor_size_ratio</code></td>
-    <td><span class="eq">cell volume / mean(neighbor volumes)</span></td>
-    <td>~1.0 = similar size (normal). &gt;2.0 = much larger (merge). &lt;0.5 = much smaller (fragment).</td></tr>
-<tr><td><code>neighbor_size_cv</code></td>
-    <td><span class="eq">std(neighbor volumes) / mean(neighbor volumes)</span></td>
-    <td>High = cell at boundary between different-sized populations.</td></tr>
-<tr><td><code>contact_weighted_neighbor_size_ratio</code></td>
-    <td>Like mean ratio but weighted by contact area</td>
-    <td>Emphasizes neighbors that share more boundary surface.</td></tr>
-</table>
-
-<h2>Named Composite Signals (4 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-Targeted outlier scores for specific failure modes. Built from weighted robust
-z-scores of existing primitives. Give biologists actionable categories.
-</p>
-<table>
-<tr><th>Feature</th><th>Inputs</th><th>Interpretation</th></tr>
-<tr><td><code>merge_signal</code></td>
-    <td>boundary_interior_ratio (&minus;), inertia_elongation (+),
-    skeleton_branches (+), euler_number (&minus;),
-    cross_section_bulge (+), mean_neighbor_size_ratio (+)</td>
-    <td>"How merge-like is this cell?" High = suspicious.</td></tr>
-<tr><td><code>fragment_signal</code></td>
-    <td>area (&minus;), neighbor_count (&minus;),
-    background_fraction (+), mean_neighbor_size_ratio (&minus;)</td>
-    <td>"How fragment-like?" High = suspicious.</td></tr>
-<tr><td><code>boundary_confidence</code></td>
-    <td>prob_edge_gradient (+), 1&minus;prob_boundary_entropy (+),
-    prob_boundary_mean (+)</td>
-    <td>"How confident is the boundary?" High = good.
-    &#x26A0; Requires probability features.</td></tr>
-<tr><td><code>shape_abnormality</code></td>
-    <td>apical_basal_area_ratio (+), cross_section_taper (+),
-    inertia_elongation (+), true_sphericity (&minus;)</td>
-    <td>"How unusual is the shape?" Population-relative outlier score.</td></tr>
-</table>
-<p style="color:#999; font-size:11px;">
-<em>(+) = high value contributes to signal. (&minus;) = inverted (low value contributes).
-All use median/MAD robust z-scores, winsorized to &plusmn;10.</em>
-</p>
-
-<h2>Z-Stratified Neighbor Topology (4 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-Tracks which neighbors are present at different Z-levels within the cell.
-Captures 3D neighborhood arrangement along the apical-basal axis.
-Minimum Z-span guard: cells &lt; 5 Z-slices get 0 (unreliable).
-</p>
-<table>
-<tr><th>Feature</th><th>What it measures</th><th>Interpretation</th></tr>
-<tr><td><code>basal_neighbor_count</code></td>
-    <td>Distinct neighbors in bottom third of Z-range</td>
-    <td>High = many basal contacts</td></tr>
-<tr><td><code>apical_neighbor_count</code></td>
-    <td>Distinct neighbors in top third of Z-range</td>
-    <td>High = many apical contacts</td></tr>
-<tr><td><code>neighbor_z_turnover</code></td>
-    <td><span class="eq">1 &minus; |basal &cap; apical| / |basal &cup; apical|</span></td>
-    <td>0 = same neighbors top and bottom (columnar packing).
-    1 = completely different (multilayer, fold).
-    <strong>The most informative single scalar for 3D tissue organization.</strong></td></tr>
-<tr><td><code>neighbor_persistence_ratio</code></td>
-    <td><span class="eq">|basal &cap; apical| / total neighbors</span></td>
-    <td>High = stable columnar packing (neighbors span full height).
-    Low = transient contacts.</td></tr>
-</table>
-
-<h2>Border Cell Detection (1 feature)</h2>
-<p style="color:#aaa; font-size:12px;">
-Flags labels touching any volume face (Z=0, Z=max, Y=0, Y=max, X=0, X=max).
-Border cells have truncated morphology and are excluded from PCA fitting.
-</p>
-<table>
-<tr><th>Feature</th><th>Type</th><th>Interpretation</th></tr>
-<tr><td><code>is_border_cell</code></td><td>Binary (0/1)</td>
-    <td>1 = touches volume boundary. Excluded from PCA/standardization
-    fitting but projected as supplementary points.</td></tr>
-</table>
-
-<h2>Position / Centroid (3 features)</h2>
-<p style="color:#aaa; font-size:12px;">
-Center of mass of the cell mask, in voxel coordinates. Useful for spatial
-analysis and verifying Z-orientation. Excluded from PCA by default.
-</p>
-<table>
-<tr><th>Feature</th><th>Axis</th><th>Use</th></tr>
-<tr><td><code>centroid-0</code></td><td>Z</td>
-    <td>Depth in tissue (basal-apical position). Color-by-Z reveals stratification.</td></tr>
-<tr><td><code>centroid-1</code></td><td>Y</td>
-    <td>Lateral position.</td></tr>
-<tr><td><code>centroid-2</code></td><td>X</td>
-    <td>Lateral position.</td></tr>
-</table>
-
-</body></html>
-"""
+#: where What is measured? opens the Workbench guide: its Features tab,
+#: the table of every measured feature, which links each one to the
+#: feature catalogue
+FEATURE_REFERENCE_SECTION = "the-features-tab"
 
 # Active status label style — green accent matching Step 4 "Apply" theme
 _ACTIVE_STATUS_STYLE = (
@@ -1860,7 +1385,8 @@ class SegmentStackController:
         if show and notices:
             try:
                 from ..ui_shell.theme import themed_notice
-                themed_notice(self.ui, "Step 4 state", "\n\n".join(notices))
+                themed_notice(self.ui, "Step 4 state", "\n\n".join(notices),
+                              accent="green")
             except Exception as exc:      # noqa: BLE001
                 print(f"[STEP4-STATE] notice not shown: {exc}")
 
@@ -1905,7 +1431,8 @@ class SegmentStackController:
             if show:
                 try:
                     from ..ui_shell.theme import themed_notice
-                    themed_notice(self.ui, "Step 4 state", notice)
+                    themed_notice(self.ui, "Step 4 state", notice,
+                                  accent="green")
                 except Exception as exc:      # noqa: BLE001
                     print(f"[STEP4-STATE] notice not shown: {exc}")
             if write:
@@ -2797,7 +2324,7 @@ class SegmentStackController:
         RefinementRegistryDialog.show_dialog(
             parent=self.ui, rows=rows, on_use=self._on_model_use,
             on_open=self._on_model_open, on_init=None,
-            step2_models=step2, show_init=False)
+            step2_models=step2, show_init=False, accent=TH.STEP4_ACCENT)
 
     def _on_model_use(self, row):
         """Use in the picker: the row's model becomes
@@ -6513,40 +6040,16 @@ class SegmentStackController:
         return "\n    transforms: " + " | ".join(parts)
 
     def _show_feature_reference(self):
-        """Show a styled dialog listing all QC features."""
-        from qtpy.QtWidgets import (
-            QDialog, QVBoxLayout, QDialogButtonBox,
-        )
-        from qtpy.QtCore import QUrl
-        try:
-            from qtpy.QtWidgets import QTextBrowser
-        except ImportError:
-            from qtpy.QtWidgets import QTextEdit as QTextBrowser
-
-        dlg = QDialog()
-        dlg.setWindowTitle(S4T.FEATURE_REFERENCE_TITLE)
-        dlg.resize(760, 620)
-        dlg.setStyleSheet("background: #1a1a2e; color: #e0e0e0;")
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(0, 0, 0, 8)
-
-        browser = QTextBrowser()
-        browser.setOpenExternalLinks(False)
-        browser.setStyleSheet(
-            "QTextBrowser { border: none; background: #1a1a2e; }"
-        )
-        browser.setHtml(_FEATURE_REFERENCE_HTML)
-        lay.addWidget(browser)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.Close)
-        buttons.setStyleSheet(
-            "QPushButton { background: #2d2d4e; color: #e0e0e0; "
-            "border: 1px solid #444; padding: 6px 20px; border-radius: 3px; }"
-            "QPushButton:hover { background: #3d3d5e; }"
-        )
-        buttons.rejected.connect(dlg.close)
-        lay.addWidget(buttons)
-        dlg.exec_()
+        """What is measured?: the Workbench guide in the help window, at
+        its Features tab (which links each feature to the catalogue), in
+        Step 4's green, the way every Step 4 ``?`` opens its guide."""
+        from ..ui_shell._guides import guide_path
+        from .analysis_widget import WORKBENCH_GUIDE, WORKBENCH_GUIDE_CRUMB
+        # looked up at click time, as the ``?`` buttons do
+        TH.themed_help_dialog(
+            self.ui, S4T.FEATURE_REFERENCE_TITLE,
+            str(guide_path(WORKBENCH_GUIDE)), accent=TH.STEP4_ACCENT,
+            section=FEATURE_REFERENCE_SECTION, crumb=WORKBENCH_GUIDE_CRUMB)
 
     def _extract_features(self):
         """Show Extract Features dialog with full feature transparency."""
@@ -8179,9 +7682,6 @@ class SegmentStackController:
                 f"not in the table (it goes as it was finalized)")
 
         import pandas as pd
-        from qtpy.QtWidgets import (
-            QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout,
-        )
         from napari_epicycle.fusion_reconstruction.qc_features import (
             merge_patch_csvs, save_patch_csv,
         )
@@ -8202,42 +7702,12 @@ class SegmentStackController:
         shared_only = True
         if missing_cols:
             # The column-intersection question, kept
-            qd = QDialog(self.ui)
-            qd.setWindowTitle(S4T.EXPORT_FILE_TITLE)
-            qd.setMinimumWidth(450)
-            qd.setStyleSheet(
-                "QDialog { background: #2b2b2b; border: 1px solid "
-                "rgba(255,255,255,0.12); border-radius: 6px; } QLabel { "
-                "color: #dddddd; font-size: 11px; }")
-            lay = QVBoxLayout(qd)
-            lay.setContentsMargins(20, 16, 20, 16)
-            lay.setSpacing(8)
-            parts = [S4T.EXPORT_COLS_SHARED.format(n=len(shared_cols)),
-                     S4T.EXPORT_COLS_NOT_SHARED.format(
-                         n=len(missing_cols))]
-            for col in sorted(missing_cols):
-                missing_from = [s for s, c in per_stack_cols.items()
-                                if col not in c]
-                if len(missing_from) <= 2:
-                    parts.append(S4T.EXPORT_COLS_MISSING_FROM.format(
-                        col=col, stacks=", ".join(missing_from)))
-            parts.append(S4T.EXPORT_COLS_RULE)
-            info = QLabel("\n".join(parts))
-            info.setWordWrap(True)
-            lay.addWidget(info)
-            shared_only_cb = QCheckBox(S4T.EXPORT_COLS_SHARED_ONLY)
-            shared_only_cb.setChecked(True)
-            lay.addWidget(shared_only_cb)
-            btns = QDialogButtonBox()
-            btns.addButton(S4T.CANCEL_BTN, QDialogButtonBox.RejectRole)
-            btns.addButton(S4T.EXPORT_COLS_EXPORT_BTN,
-                           QDialogButtonBox.AcceptRole)
-            btns.accepted.connect(qd.accept)
-            btns.rejected.connect(qd.reject)
-            lay.addWidget(btns)
-            if qd.exec_() != QDialog.Accepted:
+            from ._export_columns_dialog import ask_export_columns_differ
+            answer = ask_export_columns_differ(
+                self.ui, shared_cols, missing_cols, per_stack_cols)
+            if answer is None:
                 return
-            shared_only = shared_only_cb.isChecked()
+            shared_only = answer
 
         from datetime import date as _date
         default_name = str(
@@ -8583,15 +8053,15 @@ print("SKIPPED_IDS:" + ",".join(str(i) for i in _skipped))
                                              closing=True))
         except Exception as exc:      # noqa: BLE001
             print(f"[APP-CLOSE] step 4 unsaved-work check failed: {exc!r}")
-            reply = QMessageBox.question(
+            # the family Yes / No, No the default (Escape and the window's
+            # close answer No); synchronous, parented to the panel
+            return bool(TH.themed_question(
                 self.ui,
                 "Closing EpiCycle",
                 "EpiCycle could not check for unsaved work.\n\n"
                 "Close anyway?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            return reply == QMessageBox.Yes
+                accent="green", default="no",
+            ))
 
     def on_step_exit(self):
         """Called when user navigates away from Step 4.  Returns False to
@@ -8624,7 +8094,7 @@ print("SKIPPED_IDS:" + ",".join(str(i) for i in _skipped))
                         from ..ui_shell import theme as _TH
                         _TH.themed_notice(self.ui,
                                           S4T.STEP_EXIT_SAVE_FAILED_TITLE,
-                                          msg)
+                                          msg, accent="green")
                     except Exception as exc:      # noqa: BLE001
                         print(f"[STEP4-LOCK] exit notice failed: {exc}")
                     acc = getattr(self.ui, "accordion", None)

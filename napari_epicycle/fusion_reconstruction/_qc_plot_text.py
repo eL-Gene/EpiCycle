@@ -36,8 +36,8 @@ PLOT_HELP_LINES = {
 }
 
 #: The UMAP plot before there is a UMAP.
-UMAP_EMPTY = ("No UMAP yet.|Press UMAP under QC Features. It takes about "
-              "45 s for 3,000 labels.")
+UMAP_EMPTY = ("No UMAP yet.|Press UMAP under QC Features. The first run of "
+              "a session takes about a minute; later ones about 20 s.")
 #: The t-SNE plot before there is a t-SNE.
 TSNE_EMPTY = ("No t-SNE yet.|Press tSNE under QC Features. It takes about "
               "20 s for 3,000 labels.")

@@ -197,8 +197,14 @@ _FEATURE_DESCRIPTIONS = {
     "xy_elongation": "max(Y, X) / min(Y, X). >1 = elliptical cross-section, 1.0 = circular.",
     "ellipsoid_solidity": "Volume / best-fit ellipsoid volume. >1 = extends beyond, <1 = smaller.",
     "major_axis_z_angle": "Angle between major inertia axis and Z (degrees). 0° = vertical, 90° = horizontal.",
-    "inertia_elongation": "I₀/I₂ (largest/smallest eigenvalue). Higher = more elongated.",
-    "inertia_flatness": "I₁/I₂ (middle/smallest eigenvalue). Higher = more disc-like.",
+    "inertia_elongation": (
+        "The square root of the largest over the smallest inertia "
+        "eigenvalue, √(I₀/I₂): 1.0 for a sphere, higher for a more "
+        "elongated shape."),
+    "inertia_flatness": (
+        "The square root of the middle over the largest inertia eigenvalue, "
+        "√(I₁/I₀): 1.0 for a sphere or a rod, lower (down to about 0.71) "
+        "for a flatter, more disc-like shape."),
     "axis_major_length": "Length of the longest principal axis.",
     "axis_minor_length": "Length of the shortest principal axis.",
     # Orientation
@@ -216,8 +222,14 @@ _FEATURE_DESCRIPTIONS = {
     "inertia_eigval_minor": "Smallest inertia eigenvalue. Low = elongated along that axis.",
     # Surface
     "surface_area": "Triangle mesh surface area (marching cubes). Sensitive to roughness.",
-    "true_sphericity": "Ψ = 36π·V²/SA³. 1.0 = perfect sphere. Lower = irregular.",
-    "roughness": "SA / convex_hull_SA. >1 = bumps/indentations beyond convex hull.",
+    "true_sphericity": (
+        "The surface area of a sphere with the same volume divided by the "
+        "object's surface area, π^(1/3)·(6V)^(2/3)/SA: 1.0 for a perfect "
+        "sphere, lower for an irregular shape."),
+    "roughness": (
+        "The object's surface area divided by that of a sphere with the "
+        "same volume (the inverse of true sphericity): 1.0 for a smooth "
+        "sphere, higher for a bumpier or less round shape."),
     "solidity": "V / convex_hull_V. 1.0 = perfectly convex. Lower = concavities/lobes.",
     "discrete_compactness": "Bribiesca C_d = (n - A_v/6) / (n - n^(2/3)). 1.0 = perfect cube; voxel-face based, orthogonal to true_sphericity.",
     # NOTE: Per-seg-channel intensity descriptions removed.
@@ -366,6 +378,15 @@ _SPARK_H = 16
 #: split out with the features in a left column.
 WORKBENCH_NARROW_W = 578
 WORKBENCH_WIDE_W = 1000
+#: The dock's ``?`` (in the see row, right of Colours in viewer): the
+#: Workbench guide, opened on its first card, in Step 4's green with the
+#: window's crumb.  A card the guide lacks (or a guide not written yet)
+#: falls back to card 1 / the "not yet written" page.
+WORKBENCH_GUIDE = "step4_workbench.md"
+WORKBENCH_GUIDE_CARD = "the-plot"
+WORKBENCH_GUIDE_CRUMB = "Step 4 › Workbench"
+#: what the see row's margins give to its label for the ``?`` (px)
+_SEE_ROW_GIVE = 3
 #: The left feature column at the wide width.
 WORKBENCH_LEFT_COL_W = 420
 #: Resize hysteresis (Appendix B R6): the feature panel moves
@@ -892,9 +913,14 @@ class AnalysisControlsWidget(QWidget):
         see_row.setStyleSheet(
             "#wbSeeRow { border-bottom: 1px solid #555555; }")
         see_lay = QHBoxLayout(see_row)
-        see_lay.setContentsMargins(10, 4, 10, 6)
+        # the 22 px ``?`` is 6 px taller than the line: 3 px of the row's
+        # top and bottom margins move into the label's own, so the row and
+        # the text keep their height and place (one line or wrapped)
+        see_lay.setContentsMargins(10, 4 - _SEE_ROW_GIVE, 10,
+                                   6 - _SEE_ROW_GIVE)
         see_lay.setSpacing(10)
         self.see_label = QLabel(see_row)
+        self.see_label.setContentsMargins(0, _SEE_ROW_GIVE, 0, _SEE_ROW_GIVE)
         self.see_label.setTextFormat(Qt.RichText)
         self.see_label.setWordWrap(True)
         self.see_label.setStyleSheet("color: #cccccc; font-size: 12px;")
@@ -906,6 +932,15 @@ class AnalysisControlsWidget(QWidget):
             "QCheckBox { color: #dddddd; font-size: 12px; }")
         self.sync_viewer_colors_cb.toggled.connect(self._on_sync_viewer_toggled)
         see_lay.addWidget(self.sync_viewer_colors_cb)
+        # the dock's ``?``: never greyed (K5), so the guide stays readable
+        # while a job holds the marks and maps
+        from napari_epicycle.ui_shell._guides import guide_path
+        from napari_epicycle.ui_shell.theme import STEP4_ACCENT, help_button
+        self.workbench_help_btn = help_button(
+            see_row, str(guide_path(WORKBENCH_GUIDE)), T.WB_WINDOW_TITLE,
+            accent=STEP4_ACCENT, card=WORKBENCH_GUIDE_CARD,
+            crumb=WORKBENCH_GUIDE_CRUMB)
+        see_lay.addWidget(self.workbench_help_btn, 0, Qt.AlignVCenter)
         root.addWidget(see_row)
 
         # ── the main area: [left column (wide only)] | splitter ──

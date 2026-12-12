@@ -1,0 +1,4 @@
+# The Step 1 guides' quotes that do not match the page today (S1-1 scaffold).
+# One per line: <guide>TAB<quote>.  The writer fixes each (requote the screen's
+# words, or drop the quote) and removes its line; test_step1_guide_parity.py
+# fails on a new drift and on a line that no longer applies.

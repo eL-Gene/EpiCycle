@@ -91,6 +91,20 @@ SESSION_LIST_MAX_H = list_cap_px(MODE_WIDE)
 GUIDE_SESSION = "step4_session.md"
 GUIDE_SEGMENT = "step4_segment.md"
 GUIDE_MEASURE = "step4_measure_tidy.md"
+#: each ``?``'s quick card in its guide, by slug (a retitled card keeps its
+#: slug only if the guide keeps it; a slug the guide lacks opens card 1)
+CARD_SESSION_WORKSPACE = "workspace"
+CARD_SESSION_STACKS = "where-the-stacks-come-from"
+CARD_SEGMENT_MODEL = "model"
+CARD_SEGMENT_STACKS = "the-buttons"
+CARD_SEGMENT_SETTINGS = "start-from"
+CARD_MEASURE_STACKS = "stacks"
+CARD_MEASURE = "measure"
+CARD_REVIEW = "review"
+CARD_TIDY = "tidy"
+#: Fix by hand is grey (it comes after the release), so its ``?`` opens the
+#: guide's section, not a card
+SECTION_FIX_BY_HAND = "fix-by-hand"
 
 _AMBER = "#d4a843"
 LOCK_LINE_STYLE = lock_line_style()
@@ -313,10 +327,12 @@ class SegmentStack(QWidget):
     # Small builders
     # ------------------------------------------------------------------
 
-    def _sub_header(self, title: str, guide: str = "") -> QHBoxLayout:
+    def _sub_header(self, title: str, guide: str = "", *, card: str = None,
+                    section: str = None) -> QHBoxLayout:
         return sub_header(self, title, _guide_path(guide) if guide else "",
                           accent=STEP4_ACCENT,
-                          help_buttons=self._help_buttons, guide=guide)
+                          help_buttons=self._help_buttons, guide=guide,
+                          card=card, section=section)
 
     @staticmethod
     def _desc(text: str) -> QLabel:
@@ -354,7 +370,8 @@ class SegmentStack(QWidget):
 
         # Workspace
         layout.addLayout(self._sub_header(T.SESSION_WORKSPACE_TITLE,
-                                          GUIDE_SESSION))
+                                          GUIDE_SESSION,
+                                          card=CARD_SESSION_WORKSPACE))
         layout.addWidget(self._desc(T.SESSION_WORKSPACE_DESC))
         self.workdir_line = QLineEdit()
         self.workdir_line.setPlaceholderText(T.SESSION_WORKSPACE_PLACEHOLDER)
@@ -368,7 +385,8 @@ class SegmentStack(QWidget):
 
         # Stacks
         layout.addLayout(self._sub_header(T.SESSION_STACKS_TITLE,
-                                          GUIDE_SESSION))
+                                          GUIDE_SESSION,
+                                          card=CARD_SESSION_STACKS))
         layout.addWidget(self._desc(T.SESSION_STACKS_DESC))
         self.session_stacks_status = QLabel(T.STACKS_NONE)
         self.session_stacks_status.setStyleSheet(STATUS_LABEL_STYLE)
@@ -488,7 +506,8 @@ class SegmentStack(QWidget):
         left_lay.setSpacing(4)
         self.seg_left = left
 
-        left_lay.addLayout(self._sub_header(T.SEG_MODEL_TITLE, GUIDE_SEGMENT))
+        left_lay.addLayout(self._sub_header(T.SEG_MODEL_TITLE, GUIDE_SEGMENT,
+                                            card=CARD_SEGMENT_MODEL))
         left_lay.addWidget(self._desc(T.SEG_MODEL_DESC))
         act = QHBoxLayout()
         act.setSpacing(8)
@@ -531,7 +550,8 @@ class SegmentStack(QWidget):
         left_lay.addWidget(self._hidden_model_state)
 
         left_lay.addWidget(self._sep())
-        left_lay.addLayout(self._sub_header(T.SEG_STACKS_TITLE, GUIDE_SEGMENT))
+        left_lay.addLayout(self._sub_header(T.SEG_STACKS_TITLE, GUIDE_SEGMENT,
+                                            card=CARD_SEGMENT_STACKS))
         left_lay.addWidget(self._desc(T.SEG_STACKS_DESC))
 
         self.stacks_list = StackListWidget()
@@ -646,7 +666,8 @@ class SegmentStack(QWidget):
 
     def _build_segment_settings(self, lay: QVBoxLayout) -> None:
         self._adv_engine_labels = {}
-        lay.addLayout(self._sub_header(T.SEG_SETTINGS_TITLE, GUIDE_SEGMENT))
+        lay.addLayout(self._sub_header(T.SEG_SETTINGS_TITLE, GUIDE_SEGMENT,
+                                       card=CARD_SEGMENT_SETTINGS))
         lay.addWidget(self._desc(T.SEG_SETTINGS_DESC))
         sf = QHBoxLayout()
         sf.setSpacing(8)
@@ -881,9 +902,10 @@ class SegmentStack(QWidget):
     # ③ Measure & tidy: two pinned columns, like ②
     # ------------------------------------------------------------------
 
-    def _mt_header(self, title: str, chip) -> QHBoxLayout:
-        """A block's header row: the title, its ``?``, a right-aligned
-        status chip (``.sub.s6``)."""
+    def _mt_header(self, title: str, chip, *, card: str = None,
+                   section: str = None) -> QHBoxLayout:
+        """A block's header row: the title, its ``?`` (opened on *card*, or
+        at *section*), a right-aligned status chip (``.sub.s6``)."""
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
@@ -892,7 +914,7 @@ class SegmentStack(QWidget):
         row.addWidget(lbl)
         self._mt_titles.append(lbl)
         btn = help_button(self, _guide_path(GUIDE_MEASURE), title,
-                          accent=STEP4_ACCENT)
+                          accent=STEP4_ACCENT, card=card, section=section)
         row.addWidget(btn)
         self._help_buttons.append((btn, GUIDE_MEASURE))
         if chip is not None:
@@ -944,7 +966,8 @@ class SegmentStack(QWidget):
         left_lay.setSpacing(6)
         self.mt_left = left
 
-        left_lay.addLayout(self._sub_header(T.MT_STACKS_TITLE, GUIDE_MEASURE))
+        left_lay.addLayout(self._sub_header(T.MT_STACKS_TITLE, GUIDE_MEASURE,
+                                            card=CARD_MEASURE_STACKS))
         left_lay.addWidget(self._desc(T.MT_STACKS_DESC))
 
         self.qc_stacks_list = StackListWidget()
@@ -1015,7 +1038,8 @@ class SegmentStack(QWidget):
         # 1. Measure
         self.mt_chip_measure = self._chip()
         lay.addLayout(self._mt_header(T.MT_MEASURE_TITLE,
-                                      self.mt_chip_measure))
+                                      self.mt_chip_measure,
+                                      card=CARD_MEASURE))
         lay.addWidget(self._desc(T.MEASURE_DESC))
         self.extract_features_btn = QPushButton(T.MEASURE_BTN_FIRST)
         self.extract_features_btn.setSizePolicy(QSizePolicy.Ignored,
@@ -1034,7 +1058,8 @@ class SegmentStack(QWidget):
         self.mt_chip_review.setSizePolicy(QSizePolicy.Ignored,
                                           QSizePolicy.Preferred)
         self.mt_chip_review.setStyleSheet(CHIP_STYLE)
-        lay.addLayout(self._mt_header(T.MT_REVIEW_TITLE, self.mt_chip_review))
+        lay.addLayout(self._mt_header(T.MT_REVIEW_TITLE, self.mt_chip_review,
+                                      card=CARD_REVIEW))
         lay.addWidget(self._desc(T.REVIEW_DESC))
         self.delete_bad_btn = QPushButton(T.REMOVE_BAD_BTN)
         self.undo_btn = QPushButton(T.UNDO_BTN)
@@ -1043,7 +1068,8 @@ class SegmentStack(QWidget):
 
         # 3. Tidy
         self.mt_chip_tidy = self._chip()
-        lay.addLayout(self._mt_header(T.MT_TIDY_TITLE, self.mt_chip_tidy))
+        lay.addLayout(self._mt_header(T.MT_TIDY_TITLE, self.mt_chip_tidy,
+                                      card=CARD_TIDY))
         lay.addWidget(self._desc(T.TIDY_DESC))
         self.smooth_strength_combo = QComboBox()
         self.smooth_strength_combo.addItems(list(T.SMOOTH_STRENGTHS))
@@ -1056,7 +1082,8 @@ class SegmentStack(QWidget):
         # 4. Fix by hand (after the release: always grey, no handler)
         self.mt_chip_fix = self._chip()
         self.mt_chip_fix.setText(T.MT_CHIP_FIX_LATER)
-        lay.addLayout(self._mt_header(T.MT_FIX_TITLE, self.mt_chip_fix))
+        lay.addLayout(self._mt_header(T.MT_FIX_TITLE, self.mt_chip_fix,
+                                      section=SECTION_FIX_BY_HAND))
         lay.addWidget(self._desc(T.FIX_DESC))
         self.fix_by_hand_btn = QPushButton(T.FIX_BY_HAND_BTN)
         self.fix_by_hand_btn.setEnabled(False)

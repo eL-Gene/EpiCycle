@@ -376,7 +376,7 @@ class _FakeAnnotator:
 
     # The teardown seams the Add rebuild added to `_accept_add` (B2: the
     # walls picture, the two workers, the side callbacks, the ball layer,
-    # Place markers, Numbers...; follow-up brick A3: the outline tick; the
+    # Place markers, Size & position...; follow-up brick A3: the outline tick; the
     # S1 refresh).  No-ops here: this file tests the stats, not the exits
     # (`tests/annotator/test_add_exits.py` does).
     def _drop_add_walls(self):

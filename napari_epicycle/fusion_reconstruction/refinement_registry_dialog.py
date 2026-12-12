@@ -43,6 +43,7 @@ from qtpy.QtCore import Qt
 from qtpy.QtGui import QColor
 from qtpy.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QDialog,
     QFileDialog,
     QFrame,
@@ -51,11 +52,15 @@ from qtpy.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
+
+from ..ui_shell.theme import PANEL_GOLD, dialog_accent, themed_table_style
+from . import _step3_pr_text as _PT
 
 
 # Module-level constant — modular pretrained model catalog.  Add new
@@ -73,40 +78,59 @@ PRETRAINED_MODELS = (
 )
 
 
-# Style tokens — copied verbatim from extraction_config_dialog.py so
-# the two dialogs render identically (dark bg, subtle borders, darker
-# spinbox fills, amber primary action).
+# Style tokens -- once copied from extraction_config_dialog.py, when the
+# two dialogs shared one look.  The extraction dialog has since moved to
+# the shared settings-dialog style in the theme; these are this dialog's
+# own until it moves too.  Everything coloured in the window follows the
+# caller's accent (``accent=``, Step 3's gold by default): the primary
+# button and the table's selection and header.  Built so that the gold
+# accent gives, byte for byte, the strings this window always had.
 _BG = "#2b2b2b"
-_BG_CONTENT = "#1e1e2e"
 _TEXT = "#e0e0e0"
 _TEXT_DIM = "#999999"
-_ACCENT = "#d4a843"
-_ACCENT_BG = "rgba(212,168,67,0.20)"
-_ACCENT_BORDER = "rgba(212,168,67,0.40)"
 
-_DIALOG_STYLESHEET = (
-    f"QDialog {{ background: {_BG}; border: 1px solid "
-    f"rgba(255,255,255,0.12); border-radius: 6px; }}"
-    f"QLabel {{ color: {_TEXT}; font-size: 11px; }}"
-    f"QTableWidget {{ background: {_BG_CONTENT}; color: {_TEXT}; "
-    f"border: 1px solid rgba(255,255,255,0.10); border-radius: 4px; "
-    f"gridline-color: rgba(255,255,255,0.06); }}"
-    f"QHeaderView::section {{ background: rgba(255,255,255,0.04); "
-    f"color: {_TEXT_DIM}; font-size: 10px; font-weight: bold; "
-    f"padding: 4px 6px; border: none; "
-    f"border-bottom: 1px solid rgba(255,255,255,0.10); }}"
-    f"QTableWidget::item:selected {{ background: {_ACCENT_BG}; "
-    f"color: {_TEXT}; }}"
-)
 
-_BTN_PRIMARY_STYLE = (
-    f"QPushButton {{ background: {_ACCENT_BG}; color: {_TEXT}; "
-    f"border: 1px solid {_ACCENT_BORDER}; border-radius: 3px; "
-    f"padding: 4px 14px; font-weight: bold; }}"
-    f"QPushButton:hover {{ background: {_ACCENT}; color: black; }}"
-    f"QPushButton:disabled {{ background: rgba(212,168,67,0.06); "
-    f"color: {_TEXT_DIM}; border: 1px solid rgba(255,255,255,0.10); }}"
-)
+def _accent_rgba(hex_accent: str, alpha: str) -> str:
+    """``rgba(r,g,b,alpha)`` of a ``#rrggbb`` with *alpha* written as
+    given (``"0.20"`` stays ``0.20``, as the old strings had it)."""
+    r = int(hex_accent[1:3], 16)
+    g = int(hex_accent[3:5], 16)
+    b = int(hex_accent[5:7], 16)
+    return f"rgba({r},{g},{b},{alpha})"
+
+
+def _dialog_stylesheet(accent: str = PANEL_GOLD) -> str:
+    """The window's ground and its labels (the table has its own sheet:
+    ``themed_table_style`` in the accent, on this ground).  The accent
+    is taken for symmetry; nothing on the ground is in the accent."""
+    dialog_accent(accent)
+    return (
+        f"QDialog {{ background: {_BG}; border: 1px solid "
+        f"rgba(255,255,255,0.12); border-radius: 6px; }}"
+        f"QLabel {{ color: {_TEXT}; font-size: 11px; }}"
+    )
+
+
+def _btn_primary_style(accent: str = PANEL_GOLD) -> str:
+    """The primary button ("Use for re-prediction") in *accent* (a
+    family accent name or a ``#rrggbb``)."""
+    hx = dialog_accent(accent)
+    return (
+        f"QPushButton {{ background: {_accent_rgba(hx, '0.20')}; "
+        f"color: {_TEXT}; "
+        f"border: 1px solid {_accent_rgba(hx, '0.40')}; "
+        f"border-radius: 3px; "
+        f"padding: 4px 14px; font-weight: bold; }}"
+        f"QPushButton:hover {{ background: {hx}; color: black; }}"
+        f"QPushButton:disabled {{ background: {_accent_rgba(hx, '0.06')}; "
+        f"color: {_TEXT_DIM}; border: 1px solid rgba(255,255,255,0.10); }}"
+    )
+
+
+_TABLE_NO_FOCUS_BOX = "QTableWidget { outline: 0; }"
+
+_DIALOG_STYLESHEET = _dialog_stylesheet(PANEL_GOLD)
+_BTN_PRIMARY_STYLE = _btn_primary_style(PANEL_GOLD)
 
 _BTN_SECONDARY_STYLE = (
     f"QPushButton {{ background: rgba(255,255,255,0.05); "
@@ -118,7 +142,67 @@ _BTN_SECONDARY_STYLE = (
     f"color: rgba(255,255,255,0.20); }}"
 )
 
+# A missing fact reads as Step 3's model details window words it; a cell
+# that does not apply to the row (a pretrained model's pair counts) keeps
+# its dash.
+_NOT_RECORDED = _PT.PROV_NOT_RECORDED
+_NOT_APPLICABLE = "\u2014"
+_COPY_PATH_TIP = (
+    "Copies the full path of the selected model (a refined model's "
+    "folder, a Step 2 model's file)."
+)
+
+
+def _shown_time(stamp) -> str:
+    """A recorded time as the window shows it: local time,
+    ``YYYY-MM-DD HH:MM`` (the model details window's own formatter); a
+    blank is "not recorded"; text that is not a time is shown as it is."""
+    if stamp is None or (isinstance(stamp, str) and not stamp.strip()):
+        return _NOT_RECORDED
+    try:
+        from ._model_provenance import local_time
+        shown = local_time(stamp)
+    except Exception as exc:      # noqa: BLE001
+        print(f"[REGISTRY-DLG] time not formatted: {exc}")
+        shown = None
+    return shown if shown else str(stamp)
+
+
+def _init_cell(summary) -> str:
+    """A refined row's Init: its summary, or "not recorded" when it is
+    blank.  A row whose reader does not read the init at all says so with
+    the dash (Step 4's model list), and the dash is kept: nothing was
+    looked for, so "not recorded" would claim too much."""
+    text = str(summary or "").strip()
+    return text if text else _NOT_RECORDED
+
+
+def _pairs_cell(payload: dict, bucket: str) -> str:
+    """A refined row's pair count for *bucket*: the count; "not
+    recorded" when the bucket was trained but its count is missing; the
+    dash when the model has no such bucket."""
+    n = payload.get(f"{bucket}_pairs")
+    if n is not None:
+        return str(n)
+    mode = str(payload.get("mode") or "")
+    trained = (bool(payload.get(f"{bucket}_weights"))
+               or mode in ("Both", bucket.capitalize()))
+    return _NOT_RECORDED if trained else _NOT_APPLICABLE
+
+
 _BTN_CANCEL_STYLE = _BTN_SECONDARY_STYLE
+
+
+class _SectionGroundDelegate(QStyledItemDelegate):
+    """Paints a cell's own ground (the section rows' grey band) under its
+    text: with an ``::item`` rule in the table's style sheet Qt no longer
+    draws an item's background brush itself."""
+
+    def paint(self, painter, option, index):     # noqa: D401 -- Qt
+        brush = index.data(Qt.BackgroundRole)
+        if brush is not None:
+            painter.fillRect(option.rect, brush)
+        super().paint(painter, option, index)
 
 
 class RefinementRegistryDialog(QDialog):
@@ -135,13 +219,18 @@ class RefinementRegistryDialog(QDialog):
         pretrained_models: Optional[List[tuple]] = None,
         step2_models: Optional[List[dict]] = None,
         show_init: bool = True,
+        accent: str = PANEL_GOLD,
     ) -> None:
         super().__init__(parent)
+        # Step 3 keeps its gold; Step 4 passes its green.  A name of the
+        # family's accents or a #rrggbb; anything else raises, so a typo
+        # never turns the window silently gold.
+        self._accent = dialog_accent(accent)
         self.setWindowTitle("Select model")
         self.setMinimumWidth(820)
         self.setMinimumHeight(440)
         self.setSizeGripEnabled(True)
-        self.setStyleSheet(_DIALOG_STYLESHEET)
+        self.setStyleSheet(_dialog_stylesheet(self._accent))
 
         self._rows: List[dict] = list(rows or [])
         self._pretrained_models: List[tuple] = (
@@ -198,7 +287,7 @@ class RefinementRegistryDialog(QDialog):
         outer.addWidget(desc)
 
         # ── Table ────────────────────────────────────────────────────
-        self._table = QTableWidget(0, 6)
+        self._table = QTableWidget(0, 6, self)
         self._table.setHorizontalHeaderLabels([
             "Name", "Mode", "Lateral", "Axial", "Created", "Init",
         ])
@@ -206,6 +295,17 @@ class RefinementRegistryDialog(QDialog):
         self._table.setSelectionMode(QAbstractItemView.SingleSelection)
         self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self._table.verticalHeader().setVisible(False)
+        # The family table (Step 3's New run / Manage runs) in the
+        # window's accent, on the window's own ground.  No alternating
+        # tint: the section rows carry their own ground, which an
+        # alternate row's tint would paint over.  No dotted focus box on
+        # the current cell: the selected row is already marked.
+        self._table.setShowGrid(False)
+        self._table.setAlternatingRowColors(False)
+        self._table.setStyleSheet(
+            themed_table_style(self._accent) + _TABLE_NO_FOCUS_BOX
+        )
+        self._table.setItemDelegate(_SectionGroundDelegate(self._table))
         h = self._table.horizontalHeader()
         h.setSectionResizeMode(0, QHeaderView.Stretch)
         h.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -329,7 +429,7 @@ class RefinementRegistryDialog(QDialog):
         apply_button_icon = self._apply_button_icon
 
         self._use_btn = QPushButton("Use for re-prediction")
-        self._use_btn.setStyleSheet(_BTN_PRIMARY_STYLE)
+        self._use_btn.setStyleSheet(_btn_primary_style(self._accent))
         self._use_btn.setToolTip(
             "Set the selected model as the active prediction source "
             "(copies lateral + axial paths into Predict + Reconstruct)."
@@ -353,7 +453,7 @@ class RefinementRegistryDialog(QDialog):
         self._init_btn = QPushButton("Set as init source")
         self._init_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
         self._init_btn.setToolTip(
-            "Populate Fine-Tuning's Init = 'From prior refinement' "
+            "Populate Fine-Tuning's Init = 'Refined on your 3D patches' "
             "with the selected row's paths so the next training run "
             "uses it as a starting point."
         )
@@ -364,6 +464,16 @@ class RefinementRegistryDialog(QDialog):
         # Step 4 has no "use as init": it passes
         # show_init=False and the button is hidden.  Step 3 is unchanged.
         self._init_btn.setVisible(bool(show_init))
+
+        # Copy path: the selected row's full path on the clipboard (as
+        # the model details window's Copy path does).
+        self._copy_btn = QPushButton(_PT.PROV_COPY_PATH, self)
+        self._copy_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
+        self._copy_btn.setToolTip(_COPY_PATH_TIP)
+        if apply_button_icon:
+            apply_button_icon(self._copy_btn, "mdi6.content-copy")
+        self._copy_btn.clicked.connect(self._handle_copy_clicked)
+        btn_row.addWidget(self._copy_btn)
 
         btn_row.addStretch(1)
 
@@ -454,18 +564,10 @@ class RefinementRegistryDialog(QDialog):
                 cells = [
                     payload.get("name", "?"),
                     payload.get("mode", "?"),
-                    (
-                        str(payload["lateral_pairs"])
-                        if payload.get("lateral_pairs") is not None
-                        else "—"
-                    ),
-                    (
-                        str(payload["axial_pairs"])
-                        if payload.get("axial_pairs") is not None
-                        else "—"
-                    ),
-                    payload.get("created", "") or "—",
-                    payload.get("init_summary", "—") or "—",
+                    _pairs_cell(payload, "lateral"),
+                    _pairs_cell(payload, "axial"),
+                    _shown_time(payload.get("created")),
+                    _init_cell(payload.get("init_summary")),
                 ]
             elif kind == "step2_run":
                 # Header columns: Name | Mode | Lateral | Axial | Created | Init
@@ -500,16 +602,14 @@ class RefinementRegistryDialog(QDialog):
                 )
                 weights_path = payload.get("weights_path", "") or ""
                 # "Created" — the scanner gives an epoch float (mtime);
-                # render it as a YYYY-MM-DD date when present.
+                # shown below in local time, YYYY-MM-DD HH:MM, when present.
                 created_cell = payload.get("created", "") or ""
                 if not created_cell:
                     mtime = payload.get("mtime")
                     if mtime:
                         try:
                             from datetime import datetime as _dt
-                            created_cell = _dt.fromtimestamp(
-                                float(mtime)
-                            ).strftime("%Y-%m-%d")
+                            created_cell = _dt.fromtimestamp(float(mtime))
                         except (ValueError, OSError, OverflowError):
                             created_cell = ""
                 cells = [
@@ -517,7 +617,7 @@ class RefinementRegistryDialog(QDialog):
                     bucket.capitalize(),  # Mode
                     "—",                  # Lateral (no pair count)
                     "—",                  # Axial (no pair count)
-                    created_cell or "—",  # Created
+                    _shown_time(created_cell),  # Created
                     init_label,           # Init (short label; path in tooltip)
                 ]
                 if weights_path:
@@ -583,6 +683,7 @@ class RefinementRegistryDialog(QDialog):
         rows are name-only — no folder, no init.
         """
         sel = self._selected_row()
+        self._copy_btn.setEnabled(bool(self._selected_path()))
         if sel is None:
             self._use_btn.setEnabled(False)
             self._open_btn.setEnabled(False)
@@ -593,6 +694,20 @@ class RefinementRegistryDialog(QDialog):
         has_disk_model = kind in ("refined", "step2_run")
         self._open_btn.setEnabled(has_disk_model)
         self._init_btn.setEnabled(has_disk_model)
+
+    def _selected_path(self) -> str:
+        """The selected row's full path, or "" (no selection, a
+        pretrained name, a row with no path): a refined model's folder,
+        a Step 2 model's weights file."""
+        sel = self._selected_row()
+        if sel is None:
+            return ""
+        kind, payload = sel
+        if kind == "refined":
+            return str(payload.get("bundle_dir") or "")
+        if kind == "step2_run":
+            return str(payload.get("weights_path") or "")
+        return ""
 
     # ----------------------------------------------------------------
     # Action button handlers
@@ -638,6 +753,15 @@ class RefinementRegistryDialog(QDialog):
             self._on_open(payload_tagged)
         except Exception as exc:
             print(f"[REGISTRY-DLG] on_open raised: {exc}")
+
+    def _handle_copy_clicked(self) -> None:
+        path = self._selected_path()
+        if not path:
+            return
+        clip = QApplication.clipboard()
+        if clip is not None:
+            clip.setText(path)
+        print(f"[REGISTRY-DLG] path copied: {path}")
 
     def _handle_init_clicked(self) -> None:
         sel = self._selected_row()
@@ -734,6 +858,7 @@ class RefinementRegistryDialog(QDialog):
         pretrained_models: Optional[List[tuple]] = None,
         step2_models: Optional[List[dict]] = None,
         show_init: bool = True,
+        accent: str = PANEL_GOLD,
     ) -> None:
         """Open the dialog modally.  No return value — the dialog's
         actions trigger the callbacks while it's open.
@@ -746,6 +871,9 @@ class RefinementRegistryDialog(QDialog):
         (from the controller's ``_list_all_model_sources`` scanner,
         filtered to ``source_type ∈ {"step2_run", "step2_legacy"}``).
         When non-empty it renders a "Step 2 Run Models" section.
+
+        ``accent`` colours the window (Step 3's gold by default; Step 4
+        passes its green); the words are the same for every step.
         """
         dlg = cls(
             parent=parent,
@@ -756,6 +884,8 @@ class RefinementRegistryDialog(QDialog):
             pretrained_models=pretrained_models,
             step2_models=step2_models,
             show_init=show_init,
+            accent=accent,
         )
         dlg.exec_()
+        dlg.deleteLater()        # answered: nothing reads it after this
         print("[REGISTRY-DLG] closed")

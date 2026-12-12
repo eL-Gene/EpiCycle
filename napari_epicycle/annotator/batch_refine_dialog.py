@@ -2,7 +2,7 @@
 
 A non-modal, "dumb view" QWidget that lets the user pick a *target* set
 of labels and build an ordered *recipe* of geometry-only refine steps
-(SDF Smooth / Dilate-Erode / Fill Holes), then drives the
+(Smooth (signed distance) / Dilate/Erode / Fill Holes), then drives the
 Preview / Run / Accept / Reject flow via **injected callbacks**.
 
 Architecture (view-only):
@@ -32,6 +32,7 @@ from qtpy.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -39,6 +40,7 @@ from qtpy.QtWidgets import (
     QPushButton,
     QRadioButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -172,8 +174,10 @@ _SCROLL_AREA_STYLE = (
     + SCROLLBAR_STYLE
 )
 
-# Method combo entries → RefineStep.method strings.
-_METHOD_DISPLAY = ["SDF Smooth", "Dilate/Erode", "Fill Holes"]
+# Method combo entries → RefineStep.method strings.  The names and the
+# knob words below are the Refine tab's own, so one step reads the same in
+# both places (a test compares them).
+_METHOD_DISPLAY = ["Smooth (signed distance)", "Dilate/Erode", "Fill Holes"]
 _METHOD_KEYS = ["sdf", "dilate_erode", "fill_holes"]
 _AXES = ["3D", "XY", "XZ", "YZ"]
 
@@ -256,38 +260,45 @@ class _RecipeRow(QFrame):
         except ValueError:
             idx = 0
         self._method_combo.setCurrentIndex(idx)
-        self._param_stack.setCurrentIndex(idx)
+        self._on_method_changed(idx)
 
     # ---- param pages ----
 
     def _build_sdf_page(self) -> None:
+        # Three lines (the Refine tab's words are long); the other pages
+        # stay one line -- see ``_on_method_changed``.
         page = QWidget(parent=self._param_stack)
         page.setStyleSheet("background: transparent;")
-        lay = QHBoxLayout(page)
+        lay = QGridLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
+        lay.setHorizontalSpacing(6)
+        lay.setVerticalSpacing(2)
 
-        lay.addWidget(QLabel("σz", parent=page))
+        lay.addWidget(QLabel("Blur through depth", parent=page), 0, 0)
         self._sdf_sigma_z = QDoubleSpinBox(parent=page)
         self._sdf_sigma_z.setRange(0.1, 10.0)
         self._sdf_sigma_z.setSingleStep(0.1)
         self._sdf_sigma_z.setValue(1.5)
         self._sdf_sigma_z.setStyleSheet(INPUT_STYLE)
-        lay.addWidget(self._sdf_sigma_z)
+        lay.addWidget(self._sdf_sigma_z, 0, 1)
 
-        lay.addWidget(QLabel("σxy", parent=page))
+        lay.addWidget(QLabel("Blur within a slice", parent=page), 1, 0)
         self._sdf_sigma_xy = QDoubleSpinBox(parent=page)
         self._sdf_sigma_xy.setRange(0.1, 10.0)
         self._sdf_sigma_xy.setSingleStep(0.1)
         self._sdf_sigma_xy.setValue(1.5)
         self._sdf_sigma_xy.setStyleSheet(INPUT_STYLE)
-        lay.addWidget(self._sdf_sigma_xy)
+        lay.addWidget(self._sdf_sigma_xy, 1, 1)
 
-        self._sdf_topo = QCheckBox("topo", parent=page)
+        self._sdf_topo = QCheckBox("Keep the object in one piece", parent=page)
         self._sdf_topo.setChecked(True)
-        self._sdf_topo.setToolTip("Preserve topology (skeleton restoration).")
-        lay.addWidget(self._sdf_topo)
-        lay.addStretch(1)
+        self._sdf_topo.setToolTip(
+            "If the blur would cut the object apart, a thin core holds it "
+            "together. Either way only the biggest piece is kept, so an object "
+            "already in pieces loses the rest."
+        )
+        lay.addWidget(self._sdf_topo, 2, 0, 1, 2)
+        lay.setColumnStretch(2, 1)
 
         self._param_stack.addWidget(page)  # index 0
 
@@ -298,7 +309,7 @@ class _RecipeRow(QFrame):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
 
-        lay.addWidget(QLabel("radius", parent=page))
+        lay.addWidget(QLabel("Radius", parent=page))
         self._de_radius = QSpinBox(parent=page)
         self._de_radius.setRange(-10, 10)
         self._de_radius.setSingleStep(1)
@@ -307,7 +318,7 @@ class _RecipeRow(QFrame):
         self._de_radius.setStyleSheet(INPUT_STYLE)
         lay.addWidget(self._de_radius)
 
-        lay.addWidget(QLabel("axis", parent=page))
+        lay.addWidget(QLabel("Orientation", parent=page))
         self._de_axis = QComboBox(parent=page)
         self._de_axis.addItems(_AXES)
         self._de_axis.setStyleSheet(INPUT_STYLE)
@@ -323,7 +334,7 @@ class _RecipeRow(QFrame):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
 
-        lay.addWidget(QLabel("axis", parent=page))
+        lay.addWidget(QLabel("Orientation", parent=page))
         self._fill_axis = QComboBox(parent=page)
         self._fill_axis.addItems(_AXES)
         self._fill_axis.setStyleSheet(INPUT_STYLE)
@@ -336,6 +347,15 @@ class _RecipeRow(QFrame):
 
     def _on_method_changed(self, idx: int) -> None:
         self._param_stack.setCurrentIndex(idx)
+        # A stack is as tall as its tallest page; a hidden page's height is
+        # Ignored, so a one-line step stays one line.  Its WIDTH still
+        # counts: the window opens wide enough for the widest page, and a
+        # step switched to another method keeps its buttons in view.
+        for i in range(self._param_stack.count()):
+            self._param_stack.widget(i).setSizePolicy(
+                QSizePolicy.Preferred,
+                QSizePolicy.Preferred if i == idx else QSizePolicy.Ignored)
+        self._param_stack.updateGeometry()
 
     # ---- public API ----
 
@@ -386,7 +406,7 @@ class _RecipeRow(QFrame):
         except ValueError:
             idx = 0
         self._method_combo.setCurrentIndex(idx)
-        self._param_stack.setCurrentIndex(idx)
+        self._on_method_changed(idx)
         p = dict(getattr(step, "params", {}) or {})
         if key == "sdf":
             if "sigma_z" in p:
@@ -704,7 +724,8 @@ class BatchRefineDialog(QWidget):
         recipe_btn_row.addStretch(1)
         self._preset_btn = QPushButton("Smooth+Fill", parent=self._recipe_section)
         self._preset_btn.setStyleSheet(SECONDARY_BTN_STYLE)
-        self._preset_btn.setToolTip("Replace recipe with [SDF Smooth, Fill Holes].")
+        self._preset_btn.setToolTip(
+            "Replace the recipe with Smooth (signed distance), then Fill Holes.")
         self._preset_btn.clicked.connect(self._on_preset_clicked)
         recipe_btn_row.addWidget(self._preset_btn)
         recipe_lay.addLayout(recipe_btn_row)
@@ -807,7 +828,23 @@ class BatchRefineDialog(QWidget):
         self._rows.append(row)
         self._rows_layout.addWidget(row)
         self._renumber_rows()
+        self._fit_rows_width(row)
         return row
+
+    def _fit_rows_width(self, row: _RecipeRow) -> None:
+        """A scroll area does not pass its rows' width up to the window, so
+        hold it at least as wide as a row (every row is: each counts its
+        widest method page) plus its frame and a vertical scroll bar, and
+        the ✕ of every step stays in view whatever its method."""
+        try:
+            sb = self._scroll.verticalScrollBar()
+            need = (row.minimumSizeHint().width()
+                    + 2 * self._scroll.frameWidth()
+                    + sb.sizeHint().width())
+            if need > self._scroll.minimumWidth():
+                self._scroll.setMinimumWidth(need)
+        except RuntimeError:  # pragma: no cover -- a deleted wrapper
+            pass
 
     def _renumber_rows(self) -> None:
         n = len(self._rows)

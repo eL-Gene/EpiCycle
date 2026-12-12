@@ -284,7 +284,10 @@ def test_the_size_letters_are_not_clipped(panel, qapp, key):
 def test_the_box_row_still_fits(panel, qapp):
     panel.update_add_ui_state(box_active=True)
     qapp.processEvents()
-    assert panel._add_box_container.minimumSizeHint().width() <= 286
+    # 320 px offscreen since "Numbers…" became "Size & position…" (the
+    # same bound as the redesign test's; live it is 263 px of the 268 px
+    # the row has at the 316 px design viewport)
+    assert panel._add_box_container.minimumSizeHint().width() <= 320
     # the decision that made it fit: "Size" is off the row
     assert panel._add_size_label.isHidden()
 

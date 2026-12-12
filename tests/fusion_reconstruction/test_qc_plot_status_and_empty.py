@@ -319,4 +319,4 @@ def test_umap_with_no_table_shows_the_host_sentence_not_the_map_one(wb):
     assert S.plot_texts(wb) == [PLOT_NO_PATCH.replace("|", "\n")]
     wb.set_features(S.five_tier_df())          # a table, but no UMAP yet
     assert S.plot_texts(wb) == [UMAP_EMPTY.replace("|", "\n")]
-    assert "3,000 labels" in S.plot_texts(wb)[0]
+    assert "Press UMAP" in S.plot_texts(wb)[0]   # the map sentence, not the host one

@@ -1079,6 +1079,9 @@ class TrainingAnnotationController:
                         {"source": base_model, "bucket": bucket})
             # Non-scratch init_spec wins; widgets are ignored.
             spec_path = (spec or {}).get("path", "")
+            if not spec_path and spec_mode == "pretrained":
+                # A real Pretrained spec names its pick here (no "path").
+                spec_path = (spec or {}).get("pretrained_name") or ""
             display = spec_mode if not spec_path else f"{spec_mode}: {spec_path}"
             return ("override", "round0_locked", {"display": display})
 
@@ -2414,11 +2417,10 @@ class TrainingAnnotationController:
         # Add qtawesome icon.
         icon_name = self._STATUS_ICONS.get(status)
         if icon_name and color is not None:
-            try:
-                import qtawesome as qta
-                item.setIcon(qta.icon(icon_name, color=color))
-            except Exception:
-                pass
+            from napari_epicycle.ui_shell.theme import _qta_icon_or_none
+            icon = _qta_icon_or_none(icon_name, color)
+            if icon is not None:
+                item.setIcon(icon)
         # Phase 8e provenance tooltip (only set if record carries import data)
         if record is not None and hasattr(item, "setToolTip"):
             tooltip = self._build_provenance_tooltip(record)
@@ -6951,33 +6953,18 @@ class TrainingAnnotationController:
         if status not in self._RESEGMENT_GUARDED_STATUSES:
             return True
 
+        from ..ui import _step2_text as _T2
         if status == "curating":
-            title = "Replace the drawing on this slice?"
-            body = (
-                f"You have drawn on {slice_label}.\n\n"
-                "Running the model again will replace everything you drew "
-                "here, and this cannot be undone.\n\n"
-                "Until you accept this slice again, it also stops being used "
-                "to train from earlier rounds.\n\n"
-                "If you want a fresh prediction, cancel and discard the slice "
-                "first.\n\nReplace your drawing?"
-            )
-            cancel_msg = (
-                f"[STEP2] Left {slice_label} alone — it still has your "
-                "drawing.  Discard the slice first if you want a fresh "
-                "prediction."
-            )
+            title = _T2.RESEGMENT_DRAWN_TITLE
+            body = _T2.RESEGMENT_DRAWN_BODY.format(slice_label=slice_label)
+            cancel_msg = _T2.RESEGMENT_DRAWN_KEPT.format(
+                slice_label=slice_label)
         else:
-            title = "Replace a slice you already finished?"
-            body = (
-                f"You have already marked {slice_label} as {status}.\n\n"
-                "Running the model again will replace the mask you "
-                "approved.\n\nReplace it?"
-            )
-            cancel_msg = (
-                f"[STEP2] Left {slice_label} alone — you had already marked "
-                f"it {status}."
-            )
+            title = _T2.RESEGMENT_DONE_TITLE
+            body = _T2.RESEGMENT_DONE_BODY.format(
+                slice_label=slice_label, status=status)
+            cancel_msg = _T2.RESEGMENT_DONE_KEPT.format(
+                slice_label=slice_label, status=status)
 
         reply = QMessageBox.question(
             self.ui,
@@ -8024,11 +8011,11 @@ class TrainingAnnotationController:
         )
         if has_finalized:
             from qtpy.QtWidgets import QMessageBox
+            from ..ui import _step2_text as _T2
             reply = QMessageBox.question(
                 self.ui,
-                "Discard finalized slices?",
-                f"{len(selected)} slice(s) selected, some are finalized.\n"
-                "Discarding will remove them from the training set.\n\nContinue?",
+                _T2.DISCARD_FINALIZED_TITLE,
+                _T2.DISCARD_FINALIZED_BODY.format(n=len(selected)),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -9263,6 +9250,10 @@ class TrainingAnnotationController:
             pretrained = prior_checkpoints.get(view_type)
             if not pretrained and starting_ckpt and Path(starting_ckpt).is_file():
                 pretrained = starting_ckpt
+            # What this view's trainer is given.  Only a Pretrained run's
+            # round 0 changes it (below): the run's pick replaces the
+            # Training setup's Starting model for that round alone.
+            view_config = config_snapshot
             # Commit 2 audit H1 fix (2026-05-26): on round 0, if no
             # prior checkpoint AND no manual `starting_ckpt`, resolve
             # the active run's `created_from` (init_spec from the New
@@ -9270,8 +9261,8 @@ class TrainingAnnotationController:
             # fix, init_spec was written to run_manifest.json but never
             # read at training time — round 0 of an "inherited"/"fork"/
             # "step3_refined"/"browse" run silently trained from scratch.
-            # `scratch` and `pretrained` modes correctly return None
-            # (the latter falls through to config["model_type"]).
+            # `scratch` and `pretrained` modes return None (no file); a
+            # Pretrained run's round 0 is given its pick as the model type.
             if not pretrained:
                 try:
                     from napari_epicycle.hitl_training_annotation import (
@@ -9329,6 +9320,22 @@ class TrainingAnnotationController:
                                 print(f"[STEP2-TRAIN] H1 round-0 init: "
                                       f"resolved {init_spec.get('mode')!r} -> "
                                       f"{resolved}")
+                            elif (init_spec
+                                  and init_spec.get("mode") == "pretrained"
+                                  and str(init_spec.get("pretrained_name")
+                                          or "").strip()):
+                                # The Cellpose built-in picked in New Run.
+                                # Passed as is: a name the trainer does not
+                                # know fails there ("Unknown base_model"),
+                                # never quietly trains from something else.
+                                _pick = str(init_spec["pretrained_name"]).strip()
+                                view_config = dict(config_snapshot,
+                                                   model_type=_pick)
+                                print(f"[STEP2-TRAIN] H1 round-0 init: "
+                                      f"'pretrained' -> Cellpose {_pick!r} "
+                                      f"(the Starting model "
+                                      f"{config_snapshot.get('model_type', 'scratch')!r} "
+                                      f"is not used this round)")
                             elif init_spec and init_spec.get("mode") not in (
                                 None, "scratch", "pretrained"
                             ):
@@ -9350,7 +9357,7 @@ class TrainingAnnotationController:
             elif pretrained:
                 init_src = f"checkpoint: {pretrained}"
             else:
-                base_model = config_snapshot.get("model_type", "scratch")
+                base_model = view_config.get("model_type", "scratch")
                 init_src = f"base Cellpose model: {base_model}" if base_model != "scratch" else "scratch (random weights)"
             progress_cb(view_start, f"Training {view_type} — init from {init_src}")
 
@@ -9458,7 +9465,7 @@ class TrainingAnnotationController:
             try:
                 result = self.training_manager.run_training(
                     round_id=round_id,
-                    config=config_snapshot,
+                    config=view_config,
                     working_dir=working_dir_snapshot,
                     training_samples=view_samples,
                     view_type=view_type,
@@ -9551,7 +9558,7 @@ class TrainingAnnotationController:
                             view_type=view_type,
                             losses=losses,
                             val_losses=val_losses,
-                            config=config_snapshot,
+                            config=view_config,
                             n_train_pairs=len(view_samples),
                             pretrained_model=pretrained,
                             weights_filename=weights_filename,
@@ -9580,7 +9587,16 @@ class TrainingAnnotationController:
                               f"so this is hygiene-only.")
 
         if not round_losses:
-            raise RuntimeError(f"No successful training view for {round_id}.")
+            # Say why: a refused start (for example "Unknown base_model")
+            # is otherwise only in `failed_views`, which this error drops.
+            _why = "; ".join(
+                f"{f.get('view_type')}: {f.get('error')}"
+                for f in round_backend["failed_views"] if f.get("error")
+            )
+            raise RuntimeError(
+                f"No successful training view for {round_id}."
+                + (f" {_why}" if _why else "")
+            )
 
         progress_cb(90, "Saving artifacts...")
         # M-1 fix (2026-05-26): snapshot is_new_layout in the round
@@ -10739,9 +10755,18 @@ class TrainingAnnotationController:
                 init_path = None
                 init_combo_text = "From scratch (random weights)"
             elif _spec_mode == "pretrained":
-                init_mode = "pretrained"
-                init_path = first_round_init_spec.get("pretrained_name")
-                init_combo_text = f"Cellpose pretrained: {init_path}"
+                # Recorded from what round 0 really trained from: a
+                # start-from-a-file path when one won (the same order as
+                # every other Initialization), else the name the trainer
+                # was given as `config["model_type"]` -- the run's pick.
+                if pretrained_model and Path(pretrained_model).is_file():
+                    init_mode = "browse"
+                    init_path = str(pretrained_model)
+                    inherited_from_external_path = init_path
+                    inherited_from_external_label = Path(init_path).name
+                    init_combo_text = f"External file: {inherited_from_external_label}"
+                else:
+                    first_round_init_spec = None   # the checks below
             elif _spec_mode == "inherited":
                 init_mode = "inherited"
                 init_path = pretrained_model and str(pretrained_model) or None
@@ -11271,6 +11296,7 @@ class TrainingAnnotationController:
         if not failed:
             return
 
+        from ..ui import _step2_text as _T2
         buckets = []
         for entry in failed:
             view_type = str((entry or {}).get("view_type", "?"))
@@ -11279,9 +11305,8 @@ class TrainingAnnotationController:
             bucket = "lateral" if view_type.lower() in ("xy", "spatial", "lateral") else "axial"
             if bucket not in buckets:
                 buckets.append(bucket)
-            self._append_ui_log(
-                f"[TRAIN FAILED] {bucket} ({view_type}) {stage}: {error}"
-            )
+            self._append_ui_log(_T2.TRAIN_FAILED_LINE.format(
+                bucket=bucket, view_type=view_type, stage=stage, error=error))
         bucket_text = " and ".join(buckets)
         # 1b#3: "only the other view's model was trained" is a lie when BOTH
         # buckets failed.  Say what actually happened.
@@ -11289,16 +11314,12 @@ class TrainingAnnotationController:
             b for b in (successful_buckets or set()) if b not in buckets
         )
         if survivors:
-            outcome = (
-                f"Only the {' and '.join(survivors)} model was trained this "
-                f"round."
-            )
+            outcome = _T2.TRAIN_FAILED_ONLY.format(
+                buckets=" and ".join(survivors))
         else:
-            outcome = "No model was trained this round."
-        self._append_ui_log(
-            f"[TRAIN FAILED] No model was produced for {bucket_text}; "
-            f"those slices stay staged so you can retry.  {outcome}"
-        )
+            outcome = _T2.TRAIN_FAILED_NONE
+        self._append_ui_log(_T2.TRAIN_FAILED_SUMMARY.format(
+            buckets=bucket_text, outcome=outcome))
 
         if not self._can_show_modal():
             # Headless / no event loop — the log lines above are the record.
@@ -11307,14 +11328,10 @@ class TrainingAnnotationController:
             from qtpy.QtWidgets import QMessageBox
             box = QMessageBox(getattr(self, "ui", None))
             box.setIcon(QMessageBox.Warning)
-            box.setWindowTitle("Training incomplete")
-            box.setText(
-                f"Training failed for the {bucket_text} view(s)."
-            )
+            box.setWindowTitle(_T2.TRAIN_FAILED_TITLE)
+            box.setText(_T2.TRAIN_FAILED_TEXT.format(buckets=bucket_text))
             box.setInformativeText(
-                f"{outcome} The failed view's slices remain staged — see the "
-                "training log for the error."
-            )
+                _T2.TRAIN_FAILED_INFO.format(outcome=outcome))
             box.setStandardButtons(QMessageBox.Ok)
             box.exec_() if hasattr(box, "exec_") else box.exec()
         except Exception as _e:
@@ -12742,10 +12759,20 @@ class TrainingAnnotationController:
             # made and switched to.
             allow_create_only=self._step2_write_target() == "run",
         )
-        if not dialog.exec_():
+        # Deleted once it returns (its answer read first): a window parented
+        # to the panel and never deleted stays a hidden child of it, one more
+        # per opening, with the callbacks it holds.
+        try:
+            accepted = bool(dialog.exec_())
+            result = dialog.get_result() if accepted else None
+        finally:
+            try:
+                dialog.deleteLater()
+            except Exception:      # noqa: BLE001 -- a fake dialog
+                pass
+        if not accepted:
             return
 
-        result = dialog.get_result()
         if result is None:
             return
         try:
@@ -12837,9 +12864,19 @@ class TrainingAnnotationController:
             active_display_name=active_display_name,
             parent=getattr(self, "ui", None),
         )
-        if not dialog.exec_():
+        # Deleted once it returns (its answer read first): a window parented
+        # to the panel and never deleted stays a hidden child of it, one more
+        # per opening, with the callbacks it holds.
+        try:
+            accepted = bool(dialog.exec_())
+            result = dialog.get_result() if accepted else None
+        finally:
+            try:
+                dialog.deleteLater()
+            except Exception:      # noqa: BLE001 -- a fake dialog
+                pass
+        if not accepted:
             return
-        result = dialog.get_result()
         if result is None:
             return
 
@@ -13209,7 +13246,14 @@ class TrainingAnnotationController:
         )
         # Wire a fresh-data provider so the panel can reload after each action
         panel.set_summaries_provider(self._list_runs_for_ui)
-        panel.exec_()
+        try:
+            panel.exec_()
+        finally:
+            # the same rule as New Run: never left a hidden child
+            try:
+                panel.deleteLater()
+            except Exception:      # noqa: BLE001 -- a fake panel
+                pass
         # Final refresh after panel closes (catches edits made via the
         # panel that weren't already picker-refreshed)
         try:
@@ -13391,9 +13435,19 @@ class TrainingAnnotationController:
             active_display_name=active_display_name,
             parent=getattr(self, "ui", None),
         )
-        if not dialog.exec_():
+        # Deleted once it returns (its answer read first): a window parented
+        # to the panel and never deleted stays a hidden child of it, one more
+        # per opening, with the callbacks it holds.
+        try:
+            accepted = bool(dialog.exec_())
+            result = dialog.get_result() if accepted else None
+        finally:
+            try:
+                dialog.deleteLater()
+            except Exception:      # noqa: BLE001 -- a fake dialog
+                pass
+        if not accepted:
             return
-        result = dialog.get_result()
         if result is None:
             return
 

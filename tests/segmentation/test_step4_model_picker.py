@@ -125,6 +125,9 @@ def test_change_opens_the_picker_with_every_runs_bundles(
         assert seen["show_init"] is False and seen["on_init"] is None
         assert [r["name"] for r in seen["rows"]] == ["wound-v2"]
         assert seen["on_use"] == w.controller._on_model_use
+        # the picker opens in Step 4's green
+        from napari_epicycle.ui_shell.theme import STEP4_ACCENT
+        assert seen["accent"] == STEP4_ACCENT
     finally:
         close(w)
 

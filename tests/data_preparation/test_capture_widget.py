@@ -727,3 +727,482 @@ def test_cut_plane_quads_are_float32():
     q = cut_plane_quads([1, 1, 1], (4, 5, 6))
     for panel in q:
         assert q[panel].dtype == np.float32
+
+
+# --------------------------------------------------------------------------- #
+# The ortho panels keep the patch's physical proportions.
+#
+# Each panel's camera locks its aspect to the voxel size, so a side view shows
+# Z at its true scale against X or Y (the panel letterboxes instead of
+# stretching the image to fill).  Measured on vispy's own camera maths; no GL
+# context is needed for a bare ViewBox.
+# --------------------------------------------------------------------------- #
+
+# (Z, Y, X) of the tour's patch, and the panel's (H, W) in voxels.
+_ZYX = (124, 240, 240)
+_PANEL_HW = {"XY": (240, 240), "XZ": (124, 240), "YZ": (240, 124)}
+
+
+def _drawn_h_over_w(panel, voxel_size, box=(276, 243)):
+    pytest.importorskip("vispy")
+    from vispy.scene.widgets import ViewBox
+
+    from napari_epicycle.data_preparation._capture_widget import (
+        make_ortho_camera,
+    )
+    vb = ViewBox()
+    vb.size = box
+    cam = make_ortho_camera(panel, voxel_size)
+    vb.camera = cam
+    H, W = _PANEL_HW[panel]
+    cam.rect = (0, 0, W, H)
+    p0 = cam.transform.map([0, 0])[:2]
+    p1 = cam.transform.map([W, H])[:2]
+    return abs(p1[1] - p0[1]) / abs(p1[0] - p0[0])
+
+
+@pytest.mark.parametrize("box", [(276, 243), (500, 200), (180, 420)])
+def test_xz_panel_draws_z_at_its_physical_scale(box):
+    got = _drawn_h_over_w("XZ", (2.0, 0.5, 0.5), box)
+    want = (124 * 2.0) / (240 * 0.5)
+    assert got == pytest.approx(want, rel=0.02)
+
+
+def test_yz_panel_draws_z_at_its_physical_scale():
+    got = _drawn_h_over_w("YZ", (2.0, 0.5, 0.5))
+    want = (240 * 0.5) / (124 * 2.0)
+    assert got == pytest.approx(want, rel=0.02)
+
+
+def test_xy_panel_is_square_for_a_square_patch():
+    assert _drawn_h_over_w("XY", (2.0, 0.5, 0.5)) == pytest.approx(1.0, rel=0.02)
+
+
+def test_no_spacing_draws_voxels_as_squares():
+    assert _drawn_h_over_w("XZ", None) == pytest.approx(124 / 240, rel=0.02)
+    assert _drawn_h_over_w("YZ", None) == pytest.approx(240 / 124, rel=0.02)
+    assert _drawn_h_over_w("XY", None) == pytest.approx(1.0, rel=0.02)
+
+
+def test_the_camera_is_flipped_so_row_zero_is_at_the_top():
+    pytest.importorskip("vispy")
+    from napari_epicycle.data_preparation._capture_widget import (
+        make_ortho_camera,
+    )
+    assert tuple(make_ortho_camera("XY", None).flip)[:2] == (False, True)
+
+
+
+# --------------------------------------------------------------------------- #
+# A click belongs to the panel whose plot area contains it.
+#
+# A wheel-zoomed panel's image extends past its own plot area (the canvas
+# clips it), so mapping the click into each image alone let a zoomed XY panel
+# claim a click made inside XZ.  The pick checks the plot area first.
+# --------------------------------------------------------------------------- #
+
+class _FakeNode:
+    def __init__(self, transform, size=None):
+        self._tr = transform
+        self.size = size
+
+    def get_transform(self, map_from="canvas", map_to="visual"):
+        assert (map_from, map_to) == ("canvas", "visual")
+        return self._tr
+
+
+def _two_panel_scene():
+    pytest.importorskip("vispy")
+    from vispy.visuals.transforms import STTransform
+    # XY's plot area: canvas (0..200, 0..200); XZ's: canvas (0..200, 220..420).
+    views = {
+        "XY": _FakeNode(STTransform(translate=(0, 0)), size=(200, 200)),
+        "XZ": _FakeNode(STTransform(translate=(0, -220)), size=(200, 200)),
+    }
+    # XY zoomed 4x on its centre: its image reaches far below its plot area.
+    # XZ framed whole: 240 x 124 voxels over its 200 x 200 area.
+    images = {
+        "XY": _FakeNode(STTransform(scale=(0.25, 0.25), translate=(95, 95))),
+        "XZ": _FakeNode(STTransform(scale=(1.2, 0.62), translate=(0, -136.4))),
+    }
+    hw = {"XY": (240, 240), "XZ": (124, 240), "YZ": (240, 124)}
+    return views, images, hw
+
+
+def test_a_click_in_xz_goes_to_xz_while_xy_is_zoomed():
+    from napari_epicycle.data_preparation._capture_widget import (
+        pick_ortho_panel,
+    )
+    views, images, hw = _two_panel_scene()
+    hit = pick_ortho_panel((100.0, 300.0), views, images, hw)
+    assert hit is not None and hit[0] == "XZ", hit
+    panel, row, col = hit
+    assert (row, col) == (int(80 * 0.62), int(100 * 1.2))
+
+
+def test_a_click_in_xy_still_goes_to_xy():
+    from napari_epicycle.data_preparation._capture_widget import (
+        pick_ortho_panel,
+    )
+    views, images, hw = _two_panel_scene()
+    hit = pick_ortho_panel((100.0, 100.0), views, images, hw)
+    assert hit == ("XY", 120, 120)
+
+
+def test_a_click_in_the_gap_between_panels_is_nobodys():
+    from napari_epicycle.data_preparation._capture_widget import (
+        pick_ortho_panel,
+    )
+    views, images, hw = _two_panel_scene()
+    assert pick_ortho_panel((100.0, 210.0), views, images, hw) is None
+
+
+
+# --------------------------------------------------------------------------- #
+# The real ortho grid, laid out without a GL context (vispy solves its grid
+# layout at draw time; the tests solve it by hand).  Shared by the axis and
+# the cell-size tests below.
+# --------------------------------------------------------------------------- #
+
+def _solve(widget):
+    from vispy.scene.widgets import Grid
+    if isinstance(widget, Grid):
+        widget._update_child_widget_dim()
+    kids = list(getattr(widget, "_widgets", []))
+    kids += [v[-1] for v in getattr(widget, "_grid_widgets", {}).values()]
+    for kid in kids:
+        _solve(kid)
+
+
+def _ortho_grid(voxel_size, size=(683, 614), zyx=(124, 240, 240)):
+    """Build the dialog's three ortho cells + the 3-D cell in a bare widget
+    and lay them out at ``size`` (as the dialog's first draw does, before any
+    data), THEN frame them as a load does and lay out again (the next draw).
+    The order matters: vispy's Grid builds its layout solver once, so a
+    stretch set after that is only seen if the frame step asks for a rebuild."""
+    pytest.importorskip("vispy")
+    pytest.importorskip("qtpy")
+    from types import SimpleNamespace
+
+    from vispy.scene.widgets import Widget
+
+    from napari_epicycle.data_preparation import _capture_widget as cw
+
+    fake = SimpleNamespace(_titles={}, _axis_widgets=[], _panel_axes={},
+                           _voxel_size=cw._parse_voxel_size(voxel_size))
+    root = Widget()
+    outer = root.add_grid(spacing=12, margin=8)
+    views = {}
+    for panel, (r, c), (xl, yl) in (("XY", (0, 0), ("X", "Y")),
+                                    ("YZ", (0, 1), ("Z", "Y")),
+                                    ("XZ", (1, 0), ("X", "Z"))):
+        views[panel] = cw.PatchCaptureDialog._build_ortho_cell(
+            fake, outer, r, c, panel, xl, yl)
+    vb_3d = outer.add_view(row=1, col=1)
+    Z, Y, X = zyx
+    hw = {"XY": (Y, X), "XZ": (Z, X), "YZ": (Y, Z)}
+    root.size = size
+    _solve(root)                     # the first draw, before the volume loads
+    cw.frame_ortho_panels(views, vb_3d, fake._panel_axes, hw, zyx,
+                          fake._voxel_size)
+    _solve(root)                     # the next draw
+    return root, views, fake._panel_axes, hw
+
+
+def _drawn_extent_px(vb, H, W):
+    tr = vb.camera.transform
+    p0 = tr.map([0, 0])[:2]
+    p1 = tr.map([W, H])[:2]
+    return abs(p1[0] - p0[0]), abs(p1[1] - p0[1])
+
+
+@pytest.mark.parametrize("voxel_size", [(2.0, 0.5, 0.5), None])
+def test_the_axes_read_the_data_extent_after_a_resize(voxel_size):
+    root, views, axes, hw = _ortho_grid(voxel_size)
+    root.size = (1093, 614)          # +60 % width
+    _solve(root)
+    for panel, (xaxis, yaxis) in axes.items():
+        H, W = hw[panel]
+        assert sorted(xaxis.axis.domain) == pytest.approx([0, W], abs=1e-3), panel
+        assert sorted(yaxis.axis.domain) == pytest.approx([0, H], abs=1e-3), panel
+
+
+def test_a_letterboxed_axis_spans_the_image_not_the_black_bars():
+    root, views, axes, hw = _ortho_grid((2.0, 0.5, 0.5))
+    for panel, (xaxis, yaxis) in axes.items():
+        H, W = hw[panel]
+        drawn_w, drawn_h = _drawn_extent_px(views[panel], H, W)
+        xs = np.asarray(xaxis.axis.pos)[:, 0]
+        ys = np.asarray(yaxis.axis.pos)[:, 1]
+        assert abs(xs[1] - xs[0]) == pytest.approx(drawn_w, rel=0.02), panel
+        assert abs(ys[1] - ys[0]) == pytest.approx(drawn_h, rel=0.02), panel
+
+
+def test_cells_are_sized_by_the_patch_physical_extent():
+    from napari_epicycle.data_preparation._capture_widget import (
+        _CELL_AXIS_W, _CELL_STRIPS_H, ortho_cell_stretch,
+    )
+
+    def plots(st):
+        return {k: (w - _CELL_AXIS_W, h - _CELL_STRIPS_H)
+                for k, (w, h) in st.items()}
+
+    # physical extents: X*sx = 120, Y*sy = 120, Z*sz = 248
+    p = plots(ortho_cell_stretch((124, 240, 240), (2.0, 0.5, 0.5)))
+    assert p["XZ"][1] / p["XZ"][0] == pytest.approx(248 / 120)
+    assert p["YZ"][0] / p["YZ"][1] == pytest.approx(248 / 120)
+    assert p["XY"][0] / p["XY"][1] == pytest.approx(1.0)
+    # the grid stays a grid: one width per column, one height per row
+    st = ortho_cell_stretch((124, 240, 240), (2.0, 0.5, 0.5))
+    assert st["XY"][0] == st["XZ"][0] and st["YZ"][0] == st["3D"][0]
+    assert st["XY"][1] == st["YZ"][1] and st["XZ"][1] == st["3D"][1]
+    p = plots(ortho_cell_stretch((124, 240, 240), None))
+    assert p["XZ"][1] / p["XZ"][0] == pytest.approx(124 / 240)
+
+
+def test_a_very_thin_stack_keeps_usable_side_cells():
+    from napari_epicycle.data_preparation._capture_widget import (
+        ortho_cell_stretch,
+    )
+    st = ortho_cell_stretch((3, 512, 512), None)
+    # the side cells keep at least a quarter of the XY cell's height
+    assert st["XZ"][1] >= st["XY"][1] / 4.0
+
+
+@pytest.mark.parametrize("voxel_size", [(2.0, 0.5, 0.5), None])
+def test_the_side_views_fill_their_cells(voxel_size):
+    root, views, axes, hw = _ortho_grid(voxel_size)
+    for panel in ("XZ", "YZ", "XY"):
+        H, W = hw[panel]
+        vb = views[panel]
+        drawn_w, drawn_h = _drawn_extent_px(vb, H, W)
+        # each plot area takes its panel's proportions, so the image fills
+        # most of it both ways (the fixed title / axis strips aside)
+        assert drawn_w / vb.size[0] >= 0.8, (panel, drawn_w, vb.size)
+        assert drawn_h / vb.size[1] >= 0.8, (panel, drawn_h, vb.size)
+
+
+
+# --------------------------------------------------------------------------- #
+# What the panels draw with: the spacing, its limit and its stamp.
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("raw", [None, (1.0, 1.0, 1.0), (0, 1, 1), "bad"])
+def test_an_unknown_spacing_draws_square_voxels_and_says_so(raw):
+    from napari_epicycle.data_preparation._capture_widget import (
+        display_spacing,
+    )
+    spacing, note = display_spacing(raw)
+    assert spacing is None
+    assert "Z unknown" in note
+
+
+def test_a_real_spacing_is_drawn_as_it_is():
+    from napari_epicycle.data_preparation._capture_widget import (
+        display_spacing,
+    )
+    assert display_spacing((2.0, 0.5, 0.5)) == ((2.0, 0.5, 0.5), "")
+
+
+def test_an_extreme_spacing_is_limited_to_twenty_to_one_and_says_so():
+    from napari_epicycle.data_preparation._capture_widget import (
+        display_spacing, ortho_camera_aspect,
+    )
+    spacing, note = display_spacing((352.0, 0.5, 0.5))
+    assert spacing == pytest.approx((10.0, 0.5, 0.5))
+    assert "20:1" in note
+    assert ortho_camera_aspect("XZ", spacing) == pytest.approx(1 / 20)
+
+
+def _fake_dialog(voxel_size):
+    from types import SimpleNamespace
+
+    from napari_epicycle.data_preparation import _capture_widget as cw
+    spacing, note = cw.display_spacing(voxel_size)
+    return SimpleNamespace(_titles={}, _axis_widgets=[], _panel_axes={},
+                           _voxel_size=spacing, _spacing_note=note)
+
+
+def test_the_built_panels_carry_the_locked_aspect():
+    pytest.importorskip("vispy")
+    pytest.importorskip("qtpy")
+    from vispy.scene.widgets import Widget
+
+    from napari_epicycle.data_preparation import _capture_widget as cw
+    fake = _fake_dialog((2.0, 0.5, 0.5))
+    outer = Widget().add_grid()
+    want = {"XY": 1.0, "XZ": 0.25, "YZ": 4.0}
+    for i, panel in enumerate(("XY", "XZ", "YZ")):
+        vb = cw.PatchCaptureDialog._build_ortho_cell(
+            fake, outer, i, 0, panel, "a", "b")
+        assert vb.camera.aspect == pytest.approx(want[panel]), panel
+
+
+def test_the_side_view_titles_carry_the_stamp():
+    pytest.importorskip("qtpy")
+    from napari_epicycle.data_preparation import _capture_widget as cw
+    title = cw.PatchCaptureDialog._panel_title
+    unknown = _fake_dialog(None)
+    assert "Z unknown" in title(unknown, "XZ", (1, 2, 3))
+    assert "Z unknown" in title(unknown, "YZ", (1, 2, 3))
+    assert title(unknown, "XY", (1, 2, 3)) == "XY  (z=1)"
+    known = _fake_dialog((2.0, 0.5, 0.5))
+    assert title(known, "XZ", (1, 2, 3)) == "XZ  (y=2)"
+
+
+@pytest.mark.parametrize("voxel_size, scale", [
+    ((2.0, 0.5, 0.25), (0.25, 0.5, 2.0)),
+    (None, (1.0, 1.0, 1.0)),
+])
+def test_the_3d_view_is_scaled_by_the_spacing(voxel_size, scale):
+    pytest.importorskip("vispy")
+    from vispy.scene import Node
+
+    from napari_epicycle.data_preparation import _capture_widget as cw
+    nodes = [Node(), Node()]
+    spacing, _note = cw.display_spacing(voxel_size)
+    cw.apply_volume_spacing(nodes, spacing)
+    for node in nodes:
+        assert tuple(node.transform.scale[:3]) == pytest.approx(scale)
+
+
+
+@pytest.mark.parametrize("voxel_size, centre", [
+    ((2.0, 0.5, 0.5), (60.0, 60.0, 124.0)),
+    (None, (120.0, 120.0, 62.0)),
+])
+def test_the_3d_camera_frames_the_scaled_volume(voxel_size, centre):
+    """The 3-D camera is framed on the volume as drawn (scaled by the
+    spacing), not on the voxel box: a tall volume sits centred, whole."""
+    pytest.importorskip("vispy")
+    from vispy.scene.cameras import TurntableCamera
+    from vispy.scene.widgets import ViewBox
+
+    from napari_epicycle.data_preparation import _capture_widget as cw
+    spacing, _note = cw.display_spacing(voxel_size)
+    vb = ViewBox()
+    vb.size = (300, 300)
+    vb.camera = TurntableCamera()
+    cw.frame_volume_camera(vb.camera, (124, 240, 240), spacing)
+    assert tuple(vb.camera.center) == pytest.approx(centre)
+
+
+
+@pytest.mark.parametrize("voxel_size", [None, (352.0, 0.5, 0.5)])
+def test_a_stamped_side_title_fits_a_narrow_cell(voxel_size):
+    """The stamped XZ / YZ title must fit a side-view cell at a narrow
+    window: at most 40 characters,
+    the slice index included."""
+    pytest.importorskip("qtpy")
+    from napari_epicycle.data_preparation import _capture_widget as cw
+    fake = _fake_dialog(voxel_size)
+    for panel in ("XZ", "YZ"):
+        text = cw.PatchCaptureDialog._panel_title(fake, panel, (123, 239, 239))
+        assert fake._spacing_note in text
+        assert len(text) <= 40, (len(text), text)
+
+
+
+def _fine_axis(length_px, domain):
+    pytest.importorskip("vispy")
+    from vispy.scene import AxisWidget
+
+    from napari_epicycle.data_preparation import _capture_widget as cw
+    w = AxisWidget(orientation="left", tick_font_size=3)
+    cw._install_fine_ticks(w)
+    w.axis.pos = np.array([[0.0, 0.0], [0.0, float(length_px)]])
+    w.axis.domain = domain
+    return w.axis.ticker._get_tick_frac_labels()
+
+
+def test_a_short_axis_gets_few_tick_labels():
+    """Labels piled up on a 107 px axis (7 for 124 slices); at most one
+    label per ~24 px."""
+    _major, _minor, labels = _fine_axis(107, (0.0, 124.0))
+    assert 2 <= len(labels) <= 107 // 24 + 1, labels
+
+
+def test_a_long_axis_keeps_the_fine_ticks():
+    _major, _minor, labels = _fine_axis(400, (0.0, 124.0))
+    assert 6 <= len(labels) <= 10, labels
+
+
+def test_the_left_axis_title_clears_three_digit_ticks():
+    """The "Y" / "Z" title sat on top of 3-digit tick labels: the title's
+    margin leaves room for them beyond the ticks' own margin, and the
+    cell's axis strip is as wide as the axis."""
+    pytest.importorskip("vispy")
+    pytest.importorskip("qtpy")
+    from vispy.scene.widgets import Widget
+
+    from napari_epicycle.data_preparation import _capture_widget as cw
+    fake = _fake_dialog(None)
+    outer = Widget().add_grid()
+    cw.PatchCaptureDialog._build_ortho_cell(fake, outer, 0, 0, "XY", "X", "Y")
+    _xaxis, yaxis = fake._panel_axes["XY"]
+    assert yaxis.axis.axis_label_margin - yaxis.axis.tick_label_margin >= 24
+    assert yaxis.width_max == cw._CELL_AXIS_W
+
+
+
+# --------------------------------------------------------------------------- #
+# The cell proportions and the titles follow the ACTUAL canvas size.
+# --------------------------------------------------------------------------- #
+
+def _resize_like_the_dialog(root, views, hw, voxel_size, size,
+                            zyx=(124, 240, 240)):
+    """What the dialog's canvas-resize hook does at ``size``: re-derive the
+    cell stretch from the real size, then the next draw lays it out."""
+    from napari_epicycle.data_preparation import _capture_widget as cw
+    root.size = size
+    _solve(root)                            # the resize's own draw
+    outer = views["XY"].parent.parent       # the 2 x 2 grid
+    vb_3d = [v[-1] for v in outer._grid_widgets.values()
+             if (v[0], v[1]) == (1, 1)][0]  # the 3-D cell
+    cells = cw.apply_cell_stretch(views, vb_3d, zyx,
+                                  cw.display_spacing(voxel_size)[0],
+                                  canvas=size)
+    _solve(root)                            # the next draw
+    return cells
+
+
+@pytest.mark.parametrize("voxel_size", [(2.0, 0.5, 0.5), None])
+@pytest.mark.parametrize("size", [(683, 614), (1093, 614), (623, 614)])
+def test_the_side_views_fill_their_cells_at_any_window_size(voxel_size, size):
+    root, views, axes, hw = _ortho_grid(voxel_size)
+    _resize_like_the_dialog(root, views, hw, voxel_size, size)
+    for panel in ("XZ", "YZ", "XY"):
+        H, W = hw[panel]
+        vb = views[panel]
+        drawn_w, drawn_h = _drawn_extent_px(vb, H, W)
+        assert drawn_w / vb.size[0] >= 0.8, (size, panel, drawn_w, vb.size)
+        assert drawn_h / vb.size[1] >= 0.8, (size, panel, drawn_h, vb.size)
+
+
+def test_a_title_keeps_the_longest_variant_that_fits():
+    from napari_epicycle.data_preparation._capture_widget import (
+        fit_title_text, title_text_width,
+    )
+    variants = ["YZ  (x=128) · Z unknown · square voxels", "YZ  (x=128)", "YZ"]
+    wide = fit_title_text(variants, 400, font_size=5, dpi=96)
+    assert wide == variants[0]
+    mid = title_text_width(variants[1], 5, 96) + 8
+    assert fit_title_text(variants, mid, font_size=5, dpi=96) == variants[1]
+    assert fit_title_text(variants, 10, font_size=5, dpi=96) == "YZ"
+
+
+@pytest.mark.parametrize("dpi", [96, 144])
+def test_no_title_runs_past_its_cell_at_the_minimum_width(dpi):
+    """At the minimum window the stamped side titles are cut back to what
+    fits their cell (the stamp first, then the index)."""
+    pytest.importorskip("qtpy")
+    from napari_epicycle.data_preparation import _capture_widget as cw
+    root, views, axes, hw = _ortho_grid(None)
+    cells = _resize_like_the_dialog(root, views, hw, None, (623, 614))
+    fake = _fake_dialog(None)
+    for panel in ("XY", "XZ", "YZ"):
+        variants = cw.PatchCaptureDialog._title_variants(fake, panel,
+                                                         (123, 239, 239))
+        width = cells[panel][0]
+        text = cw.fit_title_text(variants, width, font_size=5, dpi=dpi)
+        assert cw.title_text_width(text, 5, dpi) <= width - 8 or text == panel
