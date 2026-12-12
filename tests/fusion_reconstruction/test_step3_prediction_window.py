@@ -47,6 +47,9 @@ _DLG = _REPO / "napari_epicycle" / "fusion_reconstruction" / \
 SP = (2.0, 0.5, 0.5)
 
 
+
+from tests.fusion_reconstruction._platform import windows_font_metrics
+
 @pytest.fixture(scope="module")
 def qapp():
     from qtpy.QtWidgets import QApplication
@@ -1023,6 +1026,7 @@ def test_an_answer_for_a_tab_no_longer_shown_is_dropped(qapp):
         _close(qapp, host, dlg)
 
 
+@windows_font_metrics
 def test_every_well_is_centred_when_its_maps_arrive(qapp):
     """All three in a small window: the input card is drawn first, the two
     map cards when their read lands -- all three end centred on the

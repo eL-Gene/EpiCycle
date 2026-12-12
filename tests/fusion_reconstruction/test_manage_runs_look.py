@@ -33,6 +33,9 @@ _SUMMARIES = [
 ]
 
 
+
+from tests.fusion_reconstruction._platform import windows_font_metrics
+
 @pytest.fixture(scope="module")
 def app():
     from qtpy.QtCore import Qt
@@ -258,6 +261,7 @@ def test_no_hand_colour_or_old_sheet_in_the_source():
     assert re.findall(r"#[0-9a-fA-F]{6}", text) == []
 
 
+@windows_font_metrics
 def test_a_very_long_run_name_is_cut_not_the_window(app, monkeypatch):
     """A 224-character display name once set the list's minimum (1425 px):
     the window could not fit a small screen and Close sat off it.  The
