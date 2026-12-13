@@ -2,52 +2,57 @@
 
 ## 0.1.6 (2026-12-11)
 
-Help you can read at the bench: every `?` in Steps 1 to 4 now opens a short how-to card. The full guide is one click away. The panels' windows now look alike, and some controls have plainer names. Two behaviour bugs are fixed. Step 1's snap then Trim no longer drops a slice. A Step 2 Pretrained run now trains from its model.
+This release is about help and polish. Every `?` button now opens a short how-to card instead of a long guide. The windows of Steps 1 to 4 look alike. A few controls have plainer names. Two real bugs are fixed: Step 1's Trim dropped a slice, and Step 2's New Run ignored the model you picked.
 
-**The help window**
+### Help you can read at the bench
 
-- **Every `?` opens a short card first**, in Steps 1 to 4 and both annotators. You see the steps for the task at hand without reading a whole guide. A card gives one sentence, a few numbered steps, a tip and related cards. It wears the step's colour: blue for Step 1, amber for Steps 2 and 3, green for Step 4. The strip "What do you want to do?" lists the guide's other cards. **Read the full guide** opens the rest by section, with keys and controls drawn as on screen.
-- **Short looping clips** show the move on most Step 3 cards.
-- **Step 3's guides are rewritten** in plain words, task first. An "Under the hood" part gives the method behind each control. Each guide ends with its messages, common problems and related guides.
-- **Two new Step 3 references.** **Terms** explains the guides' words. The **Feature catalogue** covers each QC feature: its meaning, equation, units and needs. It also says how to read a high or low value.
-- **Steps 1, 2 and 4 have new guides.** Step 1's six guides, Step 2's guides and the 2D annotator's Quick Annotate guide are now how-tos. Step 4 gains a Workbench guide behind the Workbench's `?`. **What is measured?** opens it at its Features tab.
+Click any `?` in Steps 1 to 4, or in either annotator, and you get a card: one sentence on what the control does, a few numbered steps, a tip, and links to related cards. The card is coloured for its step: blue for Step 1, amber for Steps 2 and 3, green for Step 4. **Read the full guide** opens the complete text, section by section, with keys and buttons drawn as they look on screen.
 
-**Windows in one look**
+- Step 3's guides are rewritten in plain words, task first. Each has an "Under the hood" part for the method, and ends with its messages and common problems.
+- Most Step 3 cards have a short looping clip of the move.
+- Two new Step 3 references. **Terms** explains the words the guides use. The **Feature catalogue** describes every QC feature: its meaning, equation and units, and how to read a high or low value.
+- Steps 1, 2 and 4 have new guides, written as how-tos. The Workbench has its own `?`.
 
-- **Step 3's dialogs** share EpiCycle's dark settings look and plain field labels. That covers Model details, New run, Manage runs, Edit metadata and both QC settings.
-- **Step 2's windows look like Step 3's**, from History to the Import windows. The title and buttons stay put while the form scrolls, and each window fits a small screen.
-- **Windows wear their step's colour.** Step 1's are blue, the capture viewer included. **Delete patch?** asks in red. Step 4's Measure cells… and its Export question about differing columns are green. **Select model** is green from Step 4 and gold from Step 3.
-- **Times are local.** Step 2's windows and Select model show your computer's clock. A fact never stored reads "not recorded".
-- **The prediction window is rebuilt.** Open it from a predicted patch's eye. Tabs show XY, XZ, YZ and All three. Each shows what the model saw, the object probability and the flows. Views are drawn at true voxel proportions, with a scale bar and colour key. All three uses one scale and linked crosshairs.
-- **History** shows a round as labelled rows: the latest first, or the one whose dot you click. **Copy path** copies the round's record file path, or in Select model the model's path.
-- **New Run** opens with the cursor in Run handle, so Enter no longer opens help. Its Scratch page says round 0 starts from Training setup's Starting model.
-- **Manage Runs** says what Archive does: the run moves to the foot of the Run picker, files kept.
-- **The session history dock** is now "EpiCycle Session History", hidden until you open it from napari's Window menu.
+The help is a first full pass. The wording will keep changing as we read every page again. If a page is unclear or wrong, please open an issue and name it.
 
-**Plainer names**
+### Windows that look alike
+
+- Step 2's and Step 3's windows share one dark look: New run, Manage runs, Model details, Edit metadata, History, the Import windows and both QC settings. The title and buttons stay put while the form scrolls, and every window fits a small screen.
+- Each window wears its step's colour: blue in Step 1, gold in Steps 2 and 3, green in Step 4. "Delete patch?" asks in red.
+- Times are shown on your computer's clock. A fact that was never stored says "not recorded".
+- The prediction window in Step 3 (the eye on a predicted patch) is rebuilt. Tabs show XY, XZ, YZ and all three. Each shows what the model saw, the object probability and the flows, drawn at true voxel proportions with a scale bar and colour key.
+- History shows a round as labelled rows, and **Copy path** copies the round's record file. Manage Runs now says what Archive does: the run moves to the foot of the Run picker, files kept.
+
+### Plainer names
 
 - In Step 3's run windows, "Run handle" is now **Folder name** and "Backend" is **Segmentation tool**.
-- Model Refinement's starting models read **Trained on your 2D slices**, **Refined on your 3D patches**, **Built-in Cellpose**, **A model file** and **From scratch**. Saved runs are unchanged.
+- Model Refinement's starting models read **Trained on your 2D slices**, **Refined on your 3D patches**, **Built-in Cellpose**, **A model file** and **From scratch**. Saved runs are not affected.
 - The 3D annotator's "Refinement" section is now **Fill between slices**.
 
-**Fixes you could feel**
+### Two bugs fixed
 
-- Right-click in a side view opens the Label Navigator, even if never opened or closed with its X.
-- Batch Refine states the real Undo rule, uses the Refine tab's names and keeps its buttons in view.
-- New run's lists, in Steps 2 and 3, are no longer see-through. New run and Manage runs free their memory on close.
-- In Manage runs, buttons no longer overlap and Close stays inside the window at its smallest. A greyed confirm button looks greyed.
-- Model Refinement's View models says the list is this run's.
-- The capture viewer fits a small screen, so Close stays in view. In Measure cells… the whole form scrolls, so the feature list no longer shrinks to one row.
+- **Step 1, Review & Library: snap then Trim dropped the deepest slice.** The Z range set by snap stopped one slice short, so Trim cut the last slice that had signal. It no longer does. If you snapped and trimmed a patch in an earlier version and that slice matters, extract the patch again.
+- **Step 2, New Run: a Pretrained model was not the one trained from.** Choosing a Cellpose built-in such as nuclei set only the Segment model. Round 0 still trained from scratch, while its record named your pick. Round 0 now trains from the model you picked and records what really trained. Later rounds are unchanged.
+
+<details>
+<summary><b>Smaller fixes</b> (click to open)</summary>
+
+- Right-click in a side view opens the Label Navigator, even if it was never opened or was closed with its X.
+- Batch Refine states the real Undo rule and keeps its buttons in view.
+- New run's lists in Steps 2 and 3 are no longer see-through. New run and Manage runs free their memory on close.
+- In Manage runs, buttons no longer overlap and Close stays inside the window. View models says the list is this run's.
+- New Run opens with the cursor in Folder name, so Enter no longer opens help.
+- The capture viewer fits a small screen. In Measure cells… the whole form scrolls, so the feature list keeps its height.
 - Step 1 no longer calls a workspace with patches "empty". An unread source shape shows a dash. The voxel reset button shows its icon.
-- Step 1's capture view draws panels to the voxel size. When Z is unknown it draws square voxels and says so. Clicks reach the panel under the mouse. Axis numbers follow a resize. The 3D view is centred.
+- Step 1's capture view draws to the voxel size and says so when Z is unknown. Clicks reach the panel under the mouse, axis numbers follow a resize, and the 3D view is centred.
 - Step 2's Import Pairs keeps its badge in view.
+- The session history dock is now "EpiCycle Session History", hidden until you open it from napari's Window menu.
 
-**Behaviour fixes**
+</details>
 
-- **Step 1, Review & Library: snap then Trim keeps the last slice with signal.** The Z range set by **snap** stopped one slice short, so Trim dropped the deepest slice with signal. The old workaround was to raise the second number by one. A patch snapped and trimmed in an earlier version may lack that slice. If it matters, extract the patch again from the source.
-- **Step 2, New Run: a Pretrained choice now trains round 0 from that model.** Picking a Cellpose built-in such as nuclei under Initialization used to set only the Segment model. Round 0 trained from Training setup's Starting model, scratch by default, yet its record named your pick. Round 0 now trains from the pick and records what really trained. Later rounds are unchanged.
+### Known limits
 
-**Known limits.** The help is a first full pass, and its wording will change as every page is read again. Clips are on Step 3's cards only so far. Cellpose is the only segmentation tool. The other names in the list stay greyed. From Step 4, Select model still uses Step 3's words, such as Use for re-prediction. u-Segment3D's GPU library still uses the CUDA 11 runtime, as in 0.1.5.
+Clips are on Step 3's cards only so far. Cellpose is the only segmentation tool; the other names in the list stay greyed. From Step 4, Select model still uses Step 3's words, such as "Use for re-prediction". u-Segment3D's GPU library still uses the CUDA 11 runtime, as in 0.1.5.
 
 ## 0.1.5 (2026-11-26)
 
