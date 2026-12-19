@@ -1084,9 +1084,12 @@ class TestRelinkStatusCopy:
         from napari_epicycle.data_preparation.controller import (
             DataPreparationController as C,
         )
+        from napari_epicycle.data_preparation import _step1_text as S1
         src = inspect.getsource(C._refresh_after_relink)
-        assert "Now using " in src
-        assert "Re-linked" not in src
+        # the sentence lives in _step1_text; the method sets that constant
+        assert "SOURCE_STATUS_NOW_USING" in src
+        assert "Now using " in S1.SOURCE_STATUS_NOW_USING
+        assert "Re-linked" not in src and "Re-linked" not in S1.SOURCE_STATUS_NOW_USING
 
 
 # ---------------------------------------------------------------------------

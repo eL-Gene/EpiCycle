@@ -89,7 +89,8 @@ def snapshot() -> dict:
     pw.plot_type_combo.setCurrentText("Scatter")
 
     colour_states = {}
-    for name in ("QC tier", "Cluster", "QC status", "Border cell"):
+    # ("QC status" is not offered: the table has no ``qc_status`` column)
+    for name in ("QC tier", "Cluster", "Border cell"):
         assert pw.set_colour_by(name), name
         ids, rgba = pw.viewer_colours()
         colour_states[name] = {

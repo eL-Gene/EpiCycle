@@ -214,15 +214,21 @@ def test_cancel_is_grey_with_nothing_running(qapp, ws):
         close(w)
 
 
-def test_named_runs_reason_is_on_screen(qapp, ws):
+def test_segmentation_row_points_to_session(qapp, ws):
+    """Segment's Segmentation row only picks: where the rest happens is
+    the last sentence of its help line (no dim line under the row);
+    Delete… is grey with one segmentation and its reason is its help
+    line."""
     w = panel(qapp, ws)
     try:
         w.accordion.setCurrentIndex(1)
         pump(qapp, 5)
-        assert not w.new_run_btn.isEnabled()
-        assert not w.manage_runs_btn.isEnabled()
-        assert w.run_row_note.isVisible()
-        assert w.run_row_note.text() == T.RUN_ROW_AFTER_RELEASE
+        assert w.run_picker_combo.isVisible()
+        assert w.run_picker_combo.toolTip().endswith(
+            "Segmentations are made, renamed and deleted in Session.")
+        assert not hasattr(w, "target_row_pointer")
+        assert not w.delete_target_btn.isEnabled()
+        assert T.TARGET_DELETE_LAST in T.STEP4_HELP_LINES["delete_target_btn"]
     finally:
         close(w)
 

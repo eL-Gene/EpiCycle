@@ -189,7 +189,7 @@ The volume over the filled volume: how solid the object is.
 
 ## Shape
 
-How the object is proportioned: its box's sides, the ellipsoid that matches its spread of mass, and its tilt.
+How the object is proportioned: its box's sides, the ellipsoid that matches its spread of mass and the inertia values behind it, and how round and how filled out it is.
 
 ### sphericity
 
@@ -249,7 +249,7 @@ The object's volume over the volume of the ellipsoid with the same spread of mas
 
 I₀ ≥ I₁ ≥ I₂ are the eigenvalues of the object's inertia tensor; a ≥ b ≥ c are the semi-axes of the solid ellipsoid with the same eigenvalues.
 
-*Reading it:* About 1 for an ellipsoid-like object. Well below 1: the hallmark of a dumbbell, two lobes joined by a neck.
+*Reading it:* About 1 for an ellipsoid-like object. Well below 1: the hallmark of a dumbbell, two lobes joined by a neck. Blank for an object one voxel thin, which has no ellipsoid to fit.
 
 *Units:* none · *Scored as:* as measured (bounded, never logged) · *In the shape notebook* · *Needs:* the objects
 
@@ -265,18 +265,6 @@ n is the object's voxel count and A_v the number of its voxel faces that meet a 
 
 *Units:* none, 0 to 1 · *Scored as:* as measured (bounded, never logged) · *Needs:* the objects
 
-### major_axis_z_angle
-
-The angle between the object's longest axis and the Z axis.
-
-![major_axis_z_angle](catalogue/major_axis_z_angle.png)
-
-v is the unit vector along the longest axis: the inertia tensor's eigenvector of its smallest eigenvalue.
-
-*Reading it:* 0°: standing upright along Z. 90°: lying in the XY plane.
-
-*Units:* degrees, 0 to 90 · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *In the default QC score* · *In the shape notebook* · *Needs:* the objects
-
 ### inertia_elongation
 
 How elongated the object's mass is, whichever way it points.
@@ -285,7 +273,7 @@ How elongated the object's mass is, whichever way it points.
 
 I₀ ≥ I₁ ≥ I₂ are the eigenvalues of the object's inertia tensor.
 
-*Reading it:* 1 for a ball, about 1.4 for a flat disc, large for a rod. Merges along any axis raise it.
+*Reading it:* 1 for a ball, about 1.4 for a flat disc, large for a rod. Merges along any axis raise it. Blank for an object one voxel thin, which has no ellipsoid to fit.
 
 *Units:* none · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *In the default QC score* · *In the shape notebook* · *Needs:* the objects
 
@@ -321,36 +309,6 @@ c is the smallest semi-axis, as under ellipsoid_solidity.
 
 *Units:* µm (voxels when the voxel size is unknown) · *Scored as:* log(1 + x), always · *In the shape notebook* · *Needs:* the objects
 
-## Orientation
-
-Which way the object's three axes point, and the inertia values behind them.
-
-### major_axis_z, major_axis_y, major_axis_x
-
-The direction of the object's longest axis: the Z, Y and X parts of a unit vector.
-
-![major_axis_z, major_axis_y, major_axis_x](catalogue/family_major_axis.png)
-
-The inertia tensor's eigenvector of its smallest eigenvalue. An axis has no front, so the signs may flip from object to object.
-
-*Units:* none, −1 to 1 · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *Needs:* the objects
-
-### mid_axis_z, mid_axis_y, mid_axis_x
-
-The direction of the object's middle axis, in the same form.
-
-*Definition:* The inertia tensor's eigenvector of its middle eigenvalue.
-
-*Units:* none, −1 to 1 · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *Needs:* the objects
-
-### minor_axis_z, minor_axis_y, minor_axis_x
-
-The direction of the object's shortest axis, in the same form.
-
-*Definition:* The inertia tensor's eigenvector of its largest eigenvalue.
-
-*Units:* none, −1 to 1 · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *Needs:* the objects
-
 ### inertia_eigval_major
 
 The largest eigenvalue of the object's inertia tensor.
@@ -379,19 +337,17 @@ The inertia about the longest axis: small for a long object.
 
 *Units:* µm² (voxels when the voxel size is unknown) · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *Needs:* the objects
 
-## Surface
+### solidity
 
-The object's real surface, from a triangle mesh over it, against a ball's and against its own shrink-wrap.
+How much of its convex hull, its shrink-wrap, the object fills.
 
-### surface_area
+![solidity](catalogue/solidity.png)
 
-The area of a triangle mesh laid over the object's surface.
+The hull is fitted to at most 1500 of the object's surface voxels.
 
-*Definition:* The marching-cubes mesh of the object (scikit-image), with the voxel size, summed over its triangles.
+*Reading it:* Above 0.8: a compact object. Below 0.6: a strong merge signal, such as a dumbbell's waist. A compact object can read a little above 1: the hull runs through the surface voxels' centres.
 
-*Reading it:* Large for the volume: a folded or ragged surface.
-
-*Units:* µm² (voxels when the voxel size is unknown) · *Scored as:* log(1 + x), always · *In the default QC score* · *In the shape notebook* · *Needs:* the objects
+*Units:* none, about 0 to 1 · *Scored as:* as measured (bounded, never logged) · *In the default QC score* · *In the shape notebook* · *Needs:* the objects
 
 ### true_sphericity
 
@@ -405,6 +361,62 @@ S is the surface area.
 
 *Units:* none, 0 to 1 · *Scored as:* as measured (bounded, never logged) · *In the default QC score* · *In the shape notebook* · *Needs:* the objects
 
+## Orientation
+
+Which way the object's three axes point, and how far its long axis tilts from z.
+
+### major_axis_z_angle
+
+The angle between the object's longest axis and the Z axis.
+
+![major_axis_z_angle](catalogue/major_axis_z_angle.png)
+
+v is the unit vector along the longest axis: the inertia tensor's eigenvector of its smallest eigenvalue.
+
+*Reading it:* 0°: standing upright along Z. 90°: lying in the XY plane.
+
+*Units:* degrees, 0 to 90 · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *In the default QC score* · *In the shape notebook* · *Needs:* the objects
+
+### major_axis_z, major_axis_y, major_axis_x
+
+The direction of the object's longest axis: the Z, Y and X parts of a unit vector.
+
+![major_axis_z, major_axis_y, major_axis_x](catalogue/family_major_axis.png)
+
+The inertia tensor's eigenvector of its smallest eigenvalue. An axis has no front, so the signs may flip from object to object.
+
+*Units:* none, −1 to 1 · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *Needs:* the objects
+
+### mid_axis_z, mid_axis_y, mid_axis_x
+
+The direction of the object's middle axis, in the same form.
+
+*Definition:* The inertia tensor's eigenvector of its middle eigenvalue.
+
+*Units:* none, −1 to 1 · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *Needs:* the objects
+
+### minor_axis_z, minor_axis_y, minor_axis_x
+
+The direction of the object's shortest axis, in the same form.
+
+*Definition:* The inertia tensor's eigenvector of its largest eigenvalue.
+
+*Units:* none, −1 to 1 · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *Needs:* the objects
+
+## Surface
+
+The object's real surface, from a triangle mesh over it, against a ball's.
+
+### surface_area
+
+The area of a triangle mesh laid over the object's surface.
+
+*Definition:* The marching-cubes mesh of the object (scikit-image), with the voxel size, summed over its triangles.
+
+*Reading it:* Large for the volume: a folded or ragged surface.
+
+*Units:* µm² (voxels when the voxel size is unknown) · *Scored as:* log(1 + x), always · *In the default QC score* · *In the shape notebook* · *Needs:* the objects
+
 ### roughness
 
 The object's surface over the surface of a ball of the same volume.
@@ -414,18 +426,6 @@ The object's surface over the surface of a ball of the same volume.
 *Reading it:* 1: smooth like a ball. Above 2: very rough, likely a merge. It is 1 over true_sphericity: the same information.
 
 *Units:* none, 1 or more · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *In the shape notebook* · *Needs:* the objects
-
-### solidity
-
-How much of its convex hull, its shrink-wrap, the object fills.
-
-![solidity](catalogue/solidity.png)
-
-The hull is fitted to at most 1500 of the object's surface voxels.
-
-*Reading it:* Above 0.8: a compact object. Below 0.6: a strong merge signal, such as a dumbbell's waist. A compact object can read a little above 1: the hull runs through the surface voxels' centres.
-
-*Units:* none, about 0 to 1 · *Scored as:* as measured (bounded, never logged) · *In the default QC score* · *In the shape notebook* · *Needs:* the objects
 
 ## Probability
 
@@ -687,7 +687,7 @@ c counts the ring voxels that fall on each neighbour.
 
 *Units:* none · *Scored as:* log(1 + x) when skewed in the patch, else as measured · *Needs:* the objects
 
-## Topology
+## Neighbor layers
 
 Whether the object keeps the same neighbours from its bottom to its top.
 
@@ -949,9 +949,9 @@ Every feature is computed in the plugin's file of QC features, one function per 
 |---|---|
 | Morphology, Shape, Orientation, Position | extract_features (scikit-image regionprops, then derived columns) |
 | discrete_compactness | compute_discrete_compactness |
-| Surface | compute_surface_features (marching cubes; the hull on surface voxels) |
+| Surface, solidity, true_sphericity | compute_surface_features (marching cubes; the hull on surface voxels) |
 | Probability | compute_probability_features |
-| Neighbors, Topology | compute_neighbor_features (rings grown to the neighbour radius) |
+| Neighbors, Neighbor layers | compute_neighbor_features (rings grown to the neighbour radius) |
 | Skeleton | compute_skeleton_features |
 | Cross-Section | compute_cross_section_features |
 | merge_signal, fragment_signal, boundary_confidence, shape_abnormality | compute_named_composites |

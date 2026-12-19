@@ -21,7 +21,7 @@ Related: [Stacks](#stacks) · [The stack card](#the-stack-card)
 
 > Measure every cell's size, shape, brightness and neighbours, in µm when the stack has a voxel size.
 
-1. Press **Measure cells…**. The **Extract Features** window opens.
+1. Press **Measure…**. The **Extract Features** window opens.
 2. Pick a **PCA Preset**, or tick the features for the first map. Every feature is measured.
 3. Tick **Remove border cells from final results** to take the cells touching the stack's edge out.
 4. Press **Extract Features**. The measuring runs in the background, with the time left on the status line.
@@ -40,8 +40,8 @@ Related: [Measure](#measure) · [Feature catalogue](step3_feature_catalogue.md) 
 1. Press **Open Workbench**. Its plot shows one point per cell.
 2. Turn on **Lasso** and drag a loop around a group of points. The card under the plot counts them.
 3. Press **Mark good** or **Mark bad**.
-4. The Review chip counts the marks, and the stack card says the marks are not saved.
-5. Press **Save** to keep the marks.
+4. The Review chip counts the marks.
+5. Nothing more to do: each mark is saved to the stack's marks file within about a second.
 
 Tip: The Workbench has its own Undo for marks, apart from the Undo of Review.
 
@@ -85,13 +85,13 @@ Related: [Tidy](#tidy) · [Advanced](#advanced-closed)
 
 > Write the stack's work to disk, then mark it done so the export takes it.
 
-1. Press **Save**: the cells, measurements, marks and maps are written to disk.
+1. Press **Save**: the cells, measurements and maps are written to disk. The marks are already on disk: each one is written as you make it.
 2. After a Save, **Undo** cannot go back further.
 3. After a Remove or a Smooth, press **Measure again…** too: the marks are kept.
 4. Press **Finalize**: it saves the stack and marks it finalized. If it is grey, the amber line under it says why.
 5. A finalized stack can still be edited. Measure and finalize it again before you export it.
 
-Tip: Unsaved marks never grey Finalize: Finalize saves them.
+Tip: Marks and maps need no Save: marks are written at once, maps when you leave the stack.
 
 Related: [Finish this stack](#finish-this-stack) · [Editing after Finalize](#editing-after-finalize)
 <!-- /quick -->
@@ -123,7 +123,7 @@ Then you **finish** the stack: Save writes your work to disk, and Finalize also 
 Measure & tidy turns one stack at a time into a table.
 
 1. Click a stack to load it.
-2. **Measure cells…**, then **Open Workbench** to mark cells good or bad.
+2. **Measure…**, then **Open Workbench** to mark cells good or bad.
 3. **Remove bad cells** and **Smooth outlines**, as you need (**Undo** takes the last one back).
 4. After a Remove or a Smooth: **Save**, then **Measure again…** (the marks are kept).
 5. **Finalize**.
@@ -143,12 +143,16 @@ Its line: "Click a stack to load it. Only reconstructed stacks are listed."
 - There are no ticks here: this list is for loading. Each row has the stack's picture (80 px, with its cells over it), its size, its voxel size and a line of counts (a dot, a number and the word) for good, bad and unmarked cells from the saved table.
 - **Click a row to load that stack.** Its help line: "Load this stack to measure and tidy it; if the loaded stack has unsaved edits you are asked first."
 - Loading reads the stack in the background, so the panel stays responsive. Meanwhile an amber line sits at the top of the section: "Loading WholeScale_patch_2.tiff. Wait for it to finish. The stack list, the edits, Save, Finalize, Export and the other steps are locked."
-- **If the loaded stack has unsaved edits or marks,** a window titled "Unsaved edits" says "WholeScale_patch_2.tiff has edits that are not saved." It offers **Save**, **Discard** or **Stay**. Stay keeps your stack loaded. If you choose Save and the save fails, the new stack is not loaded either.
+- **If the loaded stack has unsaved edits,** a window titled "Unsaved edits" says "WholeScale_patch_2.tiff has edits that are not saved." It offers **Save**, **Discard** or **Stay**. Stay keeps your stack loaded. If you choose Save and the save fails, the new stack is not loaded either.
 - The loaded row carries a green bar on its left edge and a faint green glow, apart from the highlight of the row you clicked, so you can tell which stack is in the viewer. While it has unsaved work, it carries the amber line "Edited, not saved".
 - **Painting cells by hand counts as unsaved work.** After a brush stroke on the labels in the viewer the row reads "Edited, not saved" and the card reads "Unsaved edits · measurements stale". Loading another stack, a Browse or leaving Step 4 then asks first.
 - While a stack loads, a Measure or a Smooth runs, the labels cannot be painted: a stroke then would be thrown away when the job lands.
 - Leaving Step 4 with unsaved work asks whether to save now, with **Save & Leave** or **Leave Without Saving**. If the save fails, you stay in Step 4 and a window says so (see *Messages*).
 - Under the list, a dim line names what is missing. For example "Wound_patch_1.tiff is not reconstructed yet; it appears here after Reconstruct." or "2 stacks are not reconstructed yet; they appear here after Reconstruct."
+
+### The Segmentation row
+
+With two or more segmentations (cells and nuclei, say), **Segmentation:** sits on its own row across both columns, above Stacks, the same choice as Segment's: one entry per segmentation, the active one marked by its dot. Segmentations are made, renamed and deleted in Session. The mouse wheel over the closed box scrolls the page and never picks. The list shows the stacks with a result for the active segmentation, and Measure, Save, Finalize, Reset and Export act on that one only. Picking another entry closes the loaded stack (asking about unsaved edits first; its Workbench maps are kept) and opens it again under the other segmentation when it has a result there; otherwise the stack that segmentation had open when you left it opens again. With one segmentation the row is not shown.
 
 ### The stack card
 
@@ -160,7 +164,6 @@ At the foot of the left column, a small card describes the loaded stack:
 - **line 2:** a pill telling you the state of your work:
   - "Unsaved edits · measurements stale" (amber): cells were removed or smoothed and not saved. The measurements no longer describe them.
   - "Unsaved edits" (amber): the last Measure took the border cells out of the stack and has not been saved yet. The measurements describe the cells as they are now.
-  - "Unsaved marks" (amber): only good or bad marks changed. Nothing needs measuring again.
   - "Measurements stale" (amber): the cells or the voxel size changed since the last Measure.
   - "Measuring…" (grey): a Measure is running.
   - "Saved" (grey): nothing is waiting to be saved.
@@ -182,7 +185,7 @@ The chip at the right of the title says when the stack was last measured, and ho
 - "stale · 14:02 · 4,653 cells" in amber, when the cells or the voxel size changed since;
 - "not measured".
 
-The big button reads "Measure cells…" the first time and "Measure again…" after. Its help line: "Measure every cell of the loaded stack. The Workbench opens when it is done."
+The big button reads "Measure…" the first time and "Measure again…" after. Its help line: "Measure every cell of the loaded stack. The Workbench opens when it is done."
 
 - It opens the Extract Features window. Every feature is measured; the window's **PCA Preset** and ticks only choose the features of the first map. The measuring then runs in the background.
 - **Skip probability features (recommended after smoothing)** leaves out the features read from the model's probability map, which no longer lines up with smoothed outlines.
@@ -323,11 +326,17 @@ Its line: "Finalize saves this stack and marks it done, so Export takes it. It l
 When Save or Finalize is grey, the page says why:
 
 - Save, with nothing loaded: the stack card says "Load a stack to save it."
-- Save, with nothing to save: the stack card's pill says "Saved".
+- Save, with nothing to save: the stack card's pill says "Saved". Its tooltip adds: "Grey when nothing waits to be saved: marks are written as you make them, and the Workbench maps when you leave the stack. Removing, smoothing or painting cells turns it on."
 - Finalize, never measured: the amber line under the two buttons says "Measure this stack first."
 - Finalize, measurements out of date: "Save and re-measure first." The cells or the voxel size changed since the last Measure. The measurements would not describe the cells you are finalizing.
 
-Unsaved **marks** never grey Finalize: Finalize saves them.
+**Marks** are not Save's. Each Mark good, Mark bad or Unmark in the Workbench is written to the stack's marks file (`annotations.csv` in its results folder) within about a second, and their Undo writes the earlier marks back the same way; a Save keeps that Undo. Leaving Step 4, closing EpiCycle, a Browse, a load, Measure and Reconstruct write a mark still waiting for its second first.
+
+**Maps** are not Save's either. The Workbench's maps (PCA, UMAP, t-SNE), its ticks and its seed are written when you leave the stack: when you load another stack, switch to another segmentation, Browse to another folder, leave Step 4 or close EpiCycle. They come back when you load the stack again, under the same segmentation. If the cells have unsaved edits, Save writes the maps with them, and Discard drops both.
+
+A mark on a cell you drew since the last Save is kept in Step 4 and saved with that cell at the next Save (Save may give the cell a new ID; its mark moves with it). A Reset or a Discard drops it with the cell.
+
+When another program (a spreadsheet) has the marks file open, the mark is kept in Step 4 and the status line says so, with a **Retry marks** button beside it: close the file there, then press **Retry marks**. Your next mark tries again too. When the file cannot be written for another reason, the line says the marks could not be saved and the log in Diagnostics says why; there is no Retry marks then. Leaving Step 4 or changing the project folder while a mark is kept asks whether to leave without it (**Stay** is the default); the log then lists each mark left behind. A mark still kept when EpiCycle closes, or when it stops unexpectedly, is lost. Reconstruct leaves such a stack out of its run, Finalize waits for its marks, and the Export window shows it as not ready.
 
 ### Editing after Finalize
 
@@ -365,7 +374,7 @@ In that list:
 - "measure and finalize it first": reconstructed, not measured. Grey, and cannot be ticked.
 - "edited after Finalize: measure and finalize it again": its cells or voxel size changed after Finalize (see *Editing after Finalize*). Grey, and cannot be ticked.
 - "in voxels, not µm": a stack with no voxel size. It still goes and stays ticked. Its rows in the table say voxels.
-- "changed after Finalize: finalize it again": only its measurements file changed after Finalize (for example marks saved since). Grey until you finalize it again.
+- "changed after Finalize: finalize it again": only its table or its marks changed after Finalize (for example it was measured again, or a mark was made since). Grey until you finalize it again.
 - "its unsaved edits are not in the table": the loaded stack has edits you have not saved. It goes as it was finalized.
 - "finalized before its files were recorded": finalized with an older EpiCycle, and its files are unchanged since. It goes; finalize it again to be sure.
 - "measured before units were recorded: measure and finalize it again": measured with an older EpiCycle, so the table cannot say its units. It goes, and its rows say unknown in `meta_units`.
@@ -381,6 +390,7 @@ The button reads, for example, "Export features (3 stacks)". Its help line: "Wri
 - The table holds each stack as it was when you finalized it. Unsaved edits of the loaded stack are not in it; a Save after Finalize takes the stack out of Export until you measure and finalize it again.
 - If only some measurements exist on every stack, you are asked which ones to keep.
 - The file is offered in artifacts\step4\exports\, named with the date and the number of stacks, for example features_2026-09-29_3stacks.csv, so a new export never overwrites an earlier one. You can change the name or the folder.
+- With two or more segmentations, the window names the one it exports under its title, for example "Segmentation: nuclei", and the file carries the same name: features_nuclei_2026-09-29_3stacks.csv (spaces become underscores, other signs are left out).
 - When it ends, the status line says, for example, "Exported 3 stacks (11,512 cells) to features_2026-09-29_3stacks.csv".
 - The window then shows the last export, for example "Last exported 15:31 · 3 stacks · features_2026-09-29_3stacks.csv". The full path is in the log, and in the status line's tooltip.
 - The log also says how many removed or border cells were left out.
@@ -423,7 +433,7 @@ While either export runs, the window's buttons are grey, but Close stays live. T
 
 The Workbench is where you look at the cells and mark them.
 
-**Open Workbench** opens the EDA Workbench, a dock beside the panel; it also opens by itself when a Measure finishes. Marks show at once in the Review chip, and **Save** keeps them. While a Step 4 job runs, its mark buttons are grey.
+**Open Workbench** opens the EDA Workbench, a dock beside the panel; it also opens by itself when a Measure finishes. Marks show at once in the Review chip and are saved as you make them. While a Step 4 job runs, its mark buttons are grey.
 
 The [Workbench guide](step4_workbench.md) explains the plot, the marks and its three tabs.
 
@@ -433,7 +443,7 @@ A grey control shows no tooltip, so the page says why.
 
 | Control | Grey when | Where the reason is |
 |---|---|---|
-| **Measure cells…** | no stack is loaded | the stack card: "No stack loaded." |
+| **Measure…** | no stack is loaded | the stack card: "No stack loaded." |
 | **Open Workbench** | the stack is not measured | the Measure chip: "not measured" |
 | **Remove bad cells** | no cell is marked bad | the Review chip (0 bad) |
 | **Undo** | never, outside a running job | pressing it with nothing to undo says "Nothing to undo." |
@@ -453,12 +463,14 @@ A grey control shows no tooltip, so the page says why.
 
 Where Measure & tidy keeps each stack's files.
 
-- **The cells** are `labels_3d.tif`, in the stack's folder under `artifacts/step4/runs/`. The first load copies it as `labels_3d_original.tif`, which **Reset** puts back.
-- Border cells set aside by Measure go to `border_cells.tif`, in the same folder.
-- **The table** is in `artifacts/step4/qc/`, named after the stack file and ending `_features.csv`.
-- Beside it, the file ending `_adjacency.csv` lists every pair of cells within 5 voxels of each other. Each cell is grown one voxel at a time to find them. Each pair's contact is counted from the lower ID's side. The copy kept before the first Remove ends `_features_raw.csv`.
-- **Measure** writes its table under a temporary name. It replaces the saved table only if the run ends without an error. The same stack must still be loaded, with its cells unchanged.
-- **Finalize** records the size and the time stamp of the cells file and the table. A later change to either takes the stack out of Export.
+- **The cells** are in `regions/`, in the stack's folder, in its `cells` folder. Its `run.json` names the current cells, kept in its `labels` folder; `labels.tif` beside it is a copy for other programs (not written above 4 GB). **Reset** puts back the cells Reconstruct made, read from the stack's run folder under `artifacts/step4/runs/`.
+- Border cells set aside by Measure go to `artifacts/step4/border/`, one folder per stack.
+- **The table** is kept in the same `cells` folder, with a copy as `cell_features.csv`. The pairs of cells within 5 voxels of each other go to `edges.csv`. Each cell is grown one voxel at a time to find them. Each pair's contact is counted from the lower ID's side.
+- **Your marks** are in `annotations.csv`, in the same folder.
+- **Measure** of cells saved as they are writes its table at once. A Measure of cells you have edited is kept until the next **Save**, which writes the cells and then the table; an edit after the Measure drops it.
+- **Save** gives a cell you drew that has the ID of a removed cell a new ID above every earlier one, so an ID is never used twice. The table and the cell's marks follow it.
+- In a project not copied yet (see [Session](step4_session.md#under-the-hood)), the cells are `labels_3d.tif` under `artifacts/step4/runs/`, the original `labels_3d_original.tif`, and the table is in `artifacts/step4/qc/`, ending `_features.csv`.
+- **Finalize** records which cells, table and marks it saw. A later change to any of them takes the stack out of Export.
 - **The maps** are in `artifacts/step4/eda/`: see the [Workbench guide](step4_workbench.md#under-the-hood).
 - **Exports** go to `artifacts/step4/exports/` by default, and meshes to `artifacts/step4/meshes/`, one folder per stack.
 
@@ -469,12 +481,25 @@ What each Measure & tidy message means, and what to do.
 | When you see it | What it means | What to do |
 |---|---|---|
 | "WholeScale_patch_2.tiff could not be loaded. The log in Diagnostics says why." | The stack's files could not be read. | Read the reason in Diagnostics. |
+| "WholeScale_patch_2.tiff was changed elsewhere since it was loaded, so this Save would undo that change. Nothing was written. To see the change, click its row and choose Discard; your edits here are then lost." | Another window saved this stack after you loaded it. | Click the row and choose **Discard** to load the newer cells, then redo your edits. |
+| "WholeScale_patch_2.tiff was changed elsewhere since it was loaded, so Reset would undo that change. Nothing was written. Click its row to load the newer cells." | Another window saved this stack after you loaded it. | Click the row to load the newer cells, then press **Reset** again if you still want it. |
+| "WholeScale_patch_2.tiff was reconstructed again since its original was kept, so Reset cannot put that original back. Reconstruct it again to start over." | The kept original belongs to an earlier reconstruction of the stack. | Reconstruct the stack again. |
+| "Step 4 is saving WholeScale_patch_2.tiff. Close EpiCycle again when the save is done." | You closed EpiCycle while a Save was writing; the window stays open so the save finishes. | Close EpiCycle again when the line changes. |
 | "Measuring WholeScale_patch_2.tiff failed. The log in Diagnostics says why." | The measuring stopped with an error. | Read the reason in Diagnostics, then measure again. |
 | "Smoothing WholeScale_patch_2.tiff failed. Nothing was changed. The log in Diagnostics says why." | The smoothing stopped; the cells are as they were. | Read the reason, then smooth again. |
 | "Saving WholeScale_patch_2.tiff failed. Nothing was overwritten. The log in Diagnostics says why." | The save stopped; the files on disk are the last good ones. | Close any program holding the files, or free disk space, then save again. |
+| "WholeScale_patch_2.tiff was only partly saved: its cells are saved, but its measurements are not. Save again to write the rest. The log in Diagnostics says why." | The cells were written, then the measurements could not be. | Read the reason in Diagnostics, then save again. |
 | "Saving WholeScale_patch_2.tiff failed, so you are still in Step 4. Your edits are kept; the log in Diagnostics says why." The status line keeps the short form: "Saving WholeScale_patch_2.tiff failed; still in Step 4." | The save before leaving Step 4 failed, so the step did not change. | Read the reason, save, then leave. |
 | "Resetting WholeScale_patch_2.tiff failed. Nothing was changed. The log in Diagnostics says why." | Reset could not put the original cells back. | Read the reason in Diagnostics. |
 | "There is no original result to go back to for WholeScale_patch_2.tiff." | Step 4 has no copy of the cells Reconstruct made. | Reconstruct the stack again in Segment to start over. |
+| "The marks of WholeScale_patch_2.tiff are not saved yet: another program (a spreadsheet?) has its marks file (annotations.csv) open. They are kept in Step 4; close the file there, then press Retry marks." | A mark could not be written: another program has the stack's marks file open. The mark is kept in Step 4. | Close the file in that program, then press **Retry marks** beside the line. |
+| "The marks of WholeScale_patch_2.tiff are waiting: the stack is being segmented again. They are kept in Step 4; press Retry marks when it is done." | Another window is reconstructing this stack right now. | Press **Retry marks** when it is done. |
+| "The marks of WholeScale_patch_2.tiff could not be saved. They are kept in Step 4 until you leave it; the log in Diagnostics says why." | The marks file cannot be written (for example the folder is read-only, or the file was changed by hand and cannot be read). Retry cannot fix it. | Read the reason in Diagnostics; fix it there, or leave Step 4 without the marks (the log lists them). |
+| "The marks of WholeScale_patch_2.tiff are saved." | Retry marks wrote the kept marks. | Nothing to do. |
+| "Saved WholeScale_patch_2.tiff's cells. Some of its marks are not saved yet; they are kept in Step 4 (Retry marks)." | Save wrote the cells while some marks were still kept. | Press **Retry marks** once the marks file is free. |
+| "WholeScale_patch_2.tiff was not finalized: some of its marks are not saved yet. Save them with Retry marks, then finalize." | Finalize records the marks file, and it lacks marks the panel shows. | Press **Retry marks**, then **Finalize**. |
+| "The marks of 3 cells of WholeScale_patch_2.tiff could not be saved yet. Leave anyway and lose them?" | A window titled "Marks not saved": you are leaving Step 4, closing EpiCycle or changing the project folder while marks are kept. | **Stay** (the default), then **Retry marks**; or **Leave Without Saving** to drop them (the log lists them). |
+| "The marks of WholeScale_patch_2.tiff cannot be changed: a newer EpiCycle wrote this result, or it was moved to the trash. The mark was not saved." | On the Workbench card: this result is read-only here. | Use the newer EpiCycle, or reconstruct the stack. |
 | "Undo is off: cells were painted by hand after the smoothing." | Undo would throw your painting away. | Your painting stays. To go back further, Reset puts back the cells Reconstruct made. |
 | "Nothing to undo." | Save, Measure, Reset or a load emptied the Undo slot. | Nothing to do. |
 | "The feature export failed. The log in Diagnostics says why." | The table could not be written. | Read the reason, then export again. |
@@ -499,7 +524,7 @@ Marks are carried over to the same cells. Only cells that no longer exist lose t
 
 ### Undo cannot go back after Save
 
-Save empties the Undo slot. After that, Reset is the only way back, and it goes all the way back to the cells Reconstruct made.
+Save empties the Undo slot. After that, Reset is the only way back, and it goes all the way back to the cells Reconstruct made. (The Workbench's Undo of a mark is not this slot: a Save keeps it.)
 
 ### Unsaved work stops a change of stack, folder or window
 

@@ -10,7 +10,10 @@ from qtpy.QtWidgets import QFileDialog
 
 from packages.epicycle_domain import StackSegmentationJobSpec
 from packages.epicycle_io import FileArtifactRegistry
-from packages.epicycle_reconstruction.logic import ReconstructionPipelineService
+from packages.epicycle_reconstruction.logic import (
+    ReconstructionPipelineService,
+    speck_loss,
+)
 from packages.epicycle_training.config import SegmentationConfig
 
 from .io import StackSegmentationRunStore
@@ -18,6 +21,7 @@ from .logic import StackSegmentationService
 from . import _step4_models as S4M
 from . import _step4_rows as S4R
 from . import _step4_text as S4T
+from . import _targets as S4TG
 from ..ui_shell import theme as TH
 from ._step4_lock import ALL_FLAGS as _STEP4_ALL_FLAGS
 from ._step4_lock import is_locked as _step4_is_locked
@@ -54,6 +58,11 @@ def _disconnect_all_signals(obj) -> None:
         except (TypeError, RuntimeError):
             pass
 from .state_manager import StackStateManager
+from ._step4_layout_ui import LayoutCopyMixin
+from ._step4_marks import MarksMixin
+from ._step4_region_io import PartialSave, RegionIOMixin, StaleSave
+from ._step4_targets_ctrl import TargetsMixin
+from . import _step4_region as S4REG
 
 
 def T_WB():
@@ -299,6 +308,8 @@ class _StackSegmentationWorker(QObject):
                     f"  Done: {result.get('num_cells_final', '?')} cells, "
                     f"saved to {Path(result.get('labels_path', '')).name}"
                 )
+                if cfg.get("region_record") is not None:
+                    self._into_region(cfg, result)
                 # Include source_stack_path in result (not in run_real return)
                 result["source_stack_path"] = cfg["source_stack_path"]
                 result["made_with"] = cfg.get("made_with")
@@ -308,6 +319,30 @@ class _StackSegmentationWorker(QObject):
             except Exception as exc:
                 self.log.emit(f"  ERROR: {exc}")
                 self.error.emit(stack_name, str(exc))
+
+
+    def _into_region(self, cfg, result) -> None:
+        """The backend's labels as the stack's new segmentation in
+        ``regions/`` (the run folder stays the backend's working output)."""
+        import json
+        import tifffile
+        from . import _step4_region as R
+        man = {}
+        mp = result.get("manifest_path")
+        if mp and Path(mp).is_file():
+            try:
+                man = json.loads(Path(mp).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                man = {}
+        labels = tifffile.imread(result["labels_path"])
+        sid, lw, store = R.segment_into_region(
+            cfg["working_dir"], cfg["region_record"], labels, manifest=man,
+            made_with=cfg.get("made_with"), backend=R.BACKEND_CELLPOSE)
+        target = getattr(store, "target", None) or R.TARGET
+        result["region"] = {"stack_id": sid, "target": target}
+        result["segmentation_uid"] = lw.segmentation_uid
+        result["labels_write_id"] = lw.write_id
+        self.log.emit(f"  Written into regions/{sid}/{target}")
 
 
 class _StackPredictionWorker(QObject):
@@ -404,6 +439,11 @@ class _StackQCFeatureWorker(QObject):
     progress = Signal(int)           # percent 0-100
     log = Signal(str)
 
+    #: a region's (workspace, record): the saved marks are read from its
+    #: store at the run's start (class defaults, so a bare worker reads
+    #: them without its Qt part)
+    _tier_region = None
+
     def __init__(
         self,
         labels_path: str,
@@ -421,13 +461,17 @@ class _StackQCFeatureWorker(QObject):
         token: int = 0,
         tier_map: Optional[dict] = None,
         tier_csv: str = "",
+        tier_region: Optional[tuple] = None,
     ):
         super().__init__()
         # The SAVED marks at launch (audit D2, re-audit M1): read from the
-        # saved CSV and written into the CSV this worker saves.  A
-        # ``tier_map`` given directly wins (tests).
+        # saved CSV and written into the CSV this worker saves; for a result
+        # in regions/, read from the region (``tier_region`` is the
+        # workspace and the record), here on the worker.  A ``tier_map``
+        # given directly wins (tests).
         self._tier_map = dict(tier_map or {})
         self._tier_csv = tier_csv
+        self._tier_region = tier_region
         # Stamped at launch and carried in the terminal signals (F1): the
         # finish is a bound method, so ``sender()`` is not needed.
         self._token = int(token)
@@ -463,6 +507,17 @@ class _StackQCFeatureWorker(QObject):
         """The launch-time marks: the given map, else the saved CSV's."""
         if self._tier_map:
             return self._tier_map
+        region = self._tier_region
+        if region:
+            from . import _step4_region as R
+            ws, record = region
+            try:
+                store = R.open_store(ws, record)
+                return (R.saved_marks(store, ws, strict=True)
+                        if store is not None else {})
+            except Exception as exc:      # noqa: BLE001
+                self.log.emit(f"[WARN] saved marks unreadable: {exc}")
+                return {}
         if self._tier_csv and Path(self._tier_csv).exists():
             try:
                 import pandas as _pd
@@ -472,6 +527,10 @@ class _StackQCFeatureWorker(QObject):
             except Exception as exc:      # noqa: BLE001
                 self.log.emit(f"[WARN] saved marks unreadable: {exc}")
         return {}
+
+    def _apply_launch_tiers(self, df) -> None:
+        """The launch-time marks onto the measured frame."""
+        _apply_tier_map(df, self._launch_tiers())
 
     def _run_extraction(self):
         try:
@@ -575,7 +634,14 @@ class _StackQCFeatureWorker(QObject):
                 f"[debug] {len(df.columns)} columns total, "
                 f"{len(intensity_cols)} intensity columns: {intensity_cols[:10]}"
             )
-            _apply_tier_map(df, self._launch_tiers())
+            self._apply_launch_tiers(df)
+            if not self._csv_path:
+                # a result in regions/: the guarded finish writes the table
+                # into the region (nothing pending here)
+                self.progress.emit(100)
+                self._emitted = True
+                self.finished.emit(df, self._stack_name, self._token)
+                return
             # The worker writes PENDING files only (audit D2 / D3): the
             # guarded finish on the main thread moves them into place, so a
             # stale or failed measure never overwrites the saved CSV.
@@ -713,8 +779,13 @@ class _StackLoadWorker(QObject):
 
     def __init__(self, *, stack_name: str, labels_path: str,
                  source_path: str = "", backup_path: str = "",
-                 token: int = 0, kind: str = "load"):
+                 token: int = 0, kind: str = "load",
+                 region_workspace: str = "", region_record=None):
         super().__init__()
+        # a result in regions/: the labels, their write id and the table
+        # are read from the region store (no backup: its original is kept)
+        self._region_ws = region_workspace
+        self._region_record = region_record
         self._stack_name = stack_name
         self._labels_path = labels_path
         self._source_path = source_path
@@ -767,6 +838,8 @@ class _StackLoadWorker(QObject):
                     "raw": raw, "source_path": self._source_path,
                     "kind": "restore"}
         print(f"[STEP4-LOAD] worker: reading {self._stack_name}")
+        if self._region_record is not None:
+            return self._load_region()
         labels = tifffile.imread(self._labels_path)
         self._check()
         ids = np.unique(labels)
@@ -797,13 +870,52 @@ class _StackLoadWorker(QObject):
                 "raw": raw, "source_path": self._source_path,
                 "kind": self._kind}
 
+    def _load_region(self) -> dict:
+        import tifffile
+        from . import _step4_region as R
+        store = R.open_store(self._region_ws, self._region_record)
+        if store is None:
+            raise RuntimeError("the stack's results folder is gone")
+        for _attempt in range(3):
+            wid = store.run().labels_write_id
+            labels = store.read_labels()
+            uid = store.run().segmentation_uid
+            if store.run().labels_write_id == wid:
+                break
+        else:
+            raise RuntimeError("the labels kept changing during the load")
+        self._check()
+        # the table only when it describes these labels (a later edit
+        # leaves it behind until the next Measure)
+        table = (R.read_step4_table(store, self._region_ws)
+                 if R.measure_current(store.run().raw) else None)
+        self._check()
+        ids = np.unique(labels)
+        n_cells = int(ids.size - (1 if ids.size and ids[0] == 0 else 0))
+        # the paint id: above every id this result ever used
+        next_id = store.next_label_id(int(ids.max()) if ids.size else 0)
+        raw = None
+        if self._source_path and Path(self._source_path).exists():
+            raw = SegmentStackController._smart_load_image(
+                tifffile.imread(self._source_path))
+        self._check()
+        print(f"[STEP4-LOAD] worker: {self._stack_name} read from its "
+              f"region, {n_cells} cells")
+        return {"labels": labels, "n_cells": n_cells, "backup": "",
+                "raw": raw, "source_path": self._source_path,
+                "kind": self._kind, "labels_write_id": wid,
+                "segmentation_uid": uid, "table": table,
+                "high_water": store.run().label_high_water,
+                "next_id": next_id, "ids": ids[ids > 0]}
+
 
 # ---------------------------------------------------------------------------
 # Controller
 # ---------------------------------------------------------------------------
 
 
-class SegmentStackController:
+class SegmentStackController(LayoutCopyMixin, RegionIOMixin, MarksMixin,
+                              TargetsMixin):
     def __init__(
         self,
         widget,
@@ -836,6 +948,8 @@ class SegmentStackController:
         self._current_stack_name = None
         self._selected_label_ids = []
         self._isolated_label_ids = set()
+        #: The id tuple the Workbench selection funnel last saw (dedupe).
+        self._wb_last_selection = None
         # Colour sync (2026-10-05): the last colours put on the viewer's
         # labels (C6 skips a recolour with the same ones), how many real
         # recolours ran, and Colour by before "Colour plot by this" (C3).
@@ -908,6 +1022,7 @@ class SegmentStackController:
         self._run_total = 0
         self._run_done = 0
         self._run_failures = 0
+        self._run_speck_lines = []
         self._seg_index = 0
         self._seg_start_time = 0.0
         self._active_model = None
@@ -917,6 +1032,11 @@ class SegmentStackController:
         self._shown_px = None
         self._last_done_line = ""
         self._tick_save_pending = False
+        # the Workbench's pins: the workspace the table's pins were read
+        # from (a click on a table built for another one is not saved),
+        # and the save that waits for a burst of clicks to end
+        self._pins_root = None
+        self._pin_save_timer = None
         self._thumb_thread = None
         self._thumb_worker = None
         self._thumb_cache = None
@@ -942,13 +1062,18 @@ class SegmentStackController:
         job's sentence, and the step nav takes the ``"step4"`` owner while
         Step 4 is the active step."""
         locked = _step4_is_locked(self)
+        newer = self._state_is_newer()
         run = bool(getattr(self, "_predict_running", False)
                    or getattr(self, "_reconstruct_running", False))
         setter = getattr(self.ui, "set_surface_locked", None)
         self._lock_labels_layer()
         if callable(setter):
             try:
-                setter(locked, eye_live=run)
+                setter(locked or newer, eye_live=run)
+                if newer and not locked:
+                    # a newer state: the way out (Browse) stays live
+                    for name in ("workdir_line", "browse_workdir_btn"):
+                        getattr(self.ui, name).setEnabled(True)
             except Exception as exc:      # noqa: BLE001
                 print(f"[STEP4-LOCK] surface not locked: {exc}")
         try:
@@ -966,13 +1091,14 @@ class SegmentStackController:
     #: K4: the jobs that read or replace the labels volume, so a paint
     #: during them would make the result stale.
     _VOLUME_JOB_FLAGS = ("_smooth_running", "_measure_running",
-                         "_load_in_flight")
+                         "_load_in_flight", "_save_in_flight")
 
     def _lock_labels_layer(self) -> None:
         """K4: the stack labels layer is not editable while a volume job
         runs (Step 3's "drawing locked at launch"); restored when it ends,
         only if Step 4 locked it."""
-        busy = any(getattr(self, f, False) for f in self._VOLUME_JOB_FLAGS)
+        busy = any(getattr(self, f, False) for f in self._VOLUME_JOB_FLAGS) \
+            or self._layout_pending()
         try:
             lyr = self._find_labels_layer()
         except Exception:      # noqa: BLE001
@@ -1101,10 +1227,31 @@ class SegmentStackController:
         except Exception as exc:      # noqa: BLE001
             print(f"[STEP4-LOCK] button refresh failed: {exc}")
 
-    def _refuse_while_locked(self, what: str) -> bool:
-        """True (and a log line) when a Step 4 job is running."""
-        if not _step4_is_locked(self):
+    def _state_is_newer(self) -> bool:
+        sm = getattr(self, "state_manager", None)
+        return getattr(sm, "newer_schema", None) is not None
+
+    def _refuse_newer(self, what: str) -> bool:
+        """True (and a log line) while the workspace's state file was
+        written by a newer EpiCycle: Step 4 shows it and changes nothing."""
+        if not self._state_is_newer():
             return False
+        print(f"[STEP4-STATE] {what} refused: the state file is newer")
+        try:
+            self.ui.log_output.append(S4T.STATE_NEWER_REFUSED.format(
+                action=what, v=self.state_manager.newer_schema))
+        except Exception:      # noqa: BLE001
+            pass
+        return True
+
+    def _refuse_while_locked(self, what: str) -> bool:
+        """True (and a log line) when a Step 4 job is running, or the
+        state file is a newer EpiCycle's."""
+        if self._refuse_newer(what):
+            return True
+        if not _step4_is_locked(self):
+            # results not copied into the new layout: read-only, asks again
+            return self._refuse_layout_pending(what)
         print(f"[STEP4-LOCK] {what} refused while "
               f"{self._running_flag_names()}")
         try:
@@ -1133,10 +1280,15 @@ class SegmentStackController:
             # belong to the edits that are gone (audit D1).
             self._labels_dirty = False
             self._tiers_dirty = False
+            self._edit_kinds = set()
             self._pending_edits = {}
             self._undo_slot = None
-            # A Save or a load ends the mark history.
-            self._mark_history = []
+            # A Save ends the mark history of a stack whose marks Save
+            # writes (the earlier layout); a result in regions/ writes its
+            # marks at once, so their Undo outlives a Save.  A load, a
+            # Reset and an unload end it through the Workbench reset.
+            if not self._loaded_is_region():
+                self._mark_history = []
             self._wb_sync_mark_state()
 
     @property
@@ -1163,6 +1315,10 @@ class SegmentStackController:
         self.ui.ticks_changed.connect(self._on_ticks_changed)
         self.ui.stack_eye_clicked.connect(self._on_stack_eye)
         self.ui.stack_menu_requested.connect(self._on_stack_menu)
+        self.ui.target_picked.connect(self._on_target_picked)
+        self.ui.new_target_btn.clicked.connect(self._on_new_target)
+        self.ui.rename_target_btn.clicked.connect(self._on_rename_target)
+        self.ui.delete_target_btn.clicked.connect(self._on_delete_target)
 
         # ② Segment — model, settings, stack selection + execution
         self.ui.model_change_btn.clicked.connect(self._on_model_change_clicked)
@@ -1194,6 +1350,9 @@ class SegmentStackController:
         self.ui.smooth_all_btn.clicked.connect(self._smooth_all)
         # fix_by_hand_btn: always grey, no handler
         self.ui.save_tiers_btn.clicked.connect(self._on_save_clicked)
+        retry = getattr(self.ui, "marks_retry_btn", None)
+        if retry is not None:
+            retry.clicked.connect(self._retry_marks)
         self.ui.finalize_btn.clicked.connect(self._on_finalize_clicked)
         self.ui.reset_original_btn.clicked.connect(self._reset_to_original)
 
@@ -1245,24 +1404,42 @@ class SegmentStackController:
                 return
             if self._current_stack_name is not None:
                 self._unload_stack("the workspace changed")
+        self._flush_pin_save()           # a waiting pin is the last one's
         self.working_dir = path
+        if changing:
+            # the stacks each segmentation had open belong to the last one
+            self._loaded_by_target = {}
         self.ui.workdir_line.setText(path)
         self.state_manager.load(path)
+        self._push_workspace_pins()
         self._adopt_only = False
         self._report_state_messages(show=True)
+        if self._show_newer_state():
+            self._publish_workspace_to_shell(path)
+            return
+        self._offer_recovery()
         self._reconciled_on_browse = self._reconcile_state(write=False,
                                                            show=True)
         self._restore_session_from_state()
         self._refresh_stacks()
         if getattr(self.state_manager, "loaded_from", "") in (
                 "legacy", "backup") \
-                or getattr(self, "_reconciled_on_browse", 0):
+                or getattr(self, "_reconciled_on_browse", 0) \
+                or getattr(self.state_manager, "dropped_at_load", 0):
             # A Browse is the user choosing this workspace: write the
             # migrated (or recovered) state now, so step4_state.json exists.  The legacy file itself is never written.
-            self._persist_state()
+            # (results dropped at load are written away too, so the log
+            # line saying so is not said again at the next load)
+            if not self._layout_pending():
+                self._persist_state()
+        self._refresh_step4_lock()
         # An explicit Browse is the ONE thing that publishes a workspace to
         # the shell.
         self._publish_workspace_to_shell(path)
+        if self._layout_pending():
+            # results in the earlier layout: the one question (an adopt
+            # never asks)
+            self._offer_layout_copy()
 
     # ------------------------------------------------------------------
     # Shared workspace
@@ -1313,7 +1490,10 @@ class SegmentStackController:
                 return
             if self._current_stack_name is not None:
                 self._unload_stack("the workspace changed")
+        self._flush_pin_save()           # a waiting pin is the last one's
         self.working_dir = path
+        # the stacks each segmentation had open belong to the last workspace
+        self._loaded_by_target = {}
         self._suppress_publish = True
         try:
             self.ui.workdir_line.setText(path)
@@ -1323,7 +1503,11 @@ class SegmentStackController:
             # READ-ONLY: an unreadable state file is reported, never renamed;
             # the first user action that saves re-loads in write mode.
             self.state_manager.load(path, write=False)
+            self._push_workspace_pins()
             self._report_state_messages(show=False)
+            if self._show_newer_state():
+                self._adopt_only = True
+                return
             # In memory only: the adopt path writes nothing.
             self._reconcile_state(write=False)
             self._adopt_only = True
@@ -1379,7 +1563,9 @@ class SegmentStackController:
             print(f"[STEP4-STATE] {line}")
             if log is not None:
                 try:
-                    log.append(f"[state] {line}")
+                    # one "[state]" mark: some lines carry their own
+                    log.append(line if line.startswith("[state]")
+                               else f"[state] {line}")
                 except Exception:      # noqa: BLE001
                     pass
         if show and notices:
@@ -1389,6 +1575,30 @@ class SegmentStackController:
                               accent="green")
             except Exception as exc:      # noqa: BLE001
                 print(f"[STEP4-STATE] notice not shown: {exc}")
+
+    def _show_newer_state(self) -> bool:
+        """After a Browse or an adopt: a state file a newer EpiCycle wrote
+        lists nothing and greys the surface, the lock lines saying why; the
+        next other load lifts that grey.  True when the file is newer."""
+        newer = self._state_is_newer()
+        if newer:
+            if self._current_stack_name is not None:
+                self._unload_stack("the state file is newer")
+            self._loaded_by_target = {}
+            self._sources, self._stack_folders, self._rows = [], [], []
+            try:
+                self.ui.refresh_stack_lists([], ticked=())
+                # the previous workspace's facts leave the screen too
+                self._push_summaries([], [])
+                self._set_active_model(None, save=False)
+                self._restore_start_from(None)
+                self.ui.log_output.append(f"[state] {S4T.STATE_NEWER}")
+            except Exception as exc:      # noqa: BLE001
+                print(f"[STEP4-STATE] newer state not shown: {exc}")
+        if newer or getattr(self, "_newer_shown", False):
+            self._newer_shown = newer
+            self._refresh_step4_lock()
+        return newer
 
     def _reconcile_state(self, *, write: bool, show: bool = False) -> int:
         """After EVERY load: records whose files are gone are brought in
@@ -1400,6 +1610,11 @@ class SegmentStackController:
         manifests = []
         store = getattr(self, "run_store", None)
         loader = getattr(store, "load_manifest", None)
+        if getattr(self.state_manager, "scope_target",
+                   S4TG.FIRST_TARGET) != S4TG.FIRST_TARGET:
+            # an earlier version's run folders hold the first
+            # segmentation's results only: never read for another one
+            store = None
         try:
             paths = store.list_manifests(self.working_dir) if store else []
         except Exception as exc:      # noqa: BLE001
@@ -1458,6 +1673,7 @@ class SegmentStackController:
         change being saved.  User actions call ``_ensure_writable_state``
         before they change anything; until then a save refuses.
         """
+        was_newer = self._state_is_newer()
         try:
             ok = bool(self.state_manager.save())
         except Exception as exc:      # noqa: BLE001
@@ -1470,11 +1686,37 @@ class SegmentStackController:
         if not ok and self.working_dir:
             blocked = getattr(self.state_manager, "save_blocked", False)
             line = S4T.STATE_SAVE_BLOCKED if blocked else S4T.STATE_SAVE_FAILED
+            if self._state_is_newer():
+                line = S4T.STATE_NEWER
+            elif self._layout_pending():
+                line = S4T.MIGRATE_READ_ONLY
             try:
                 self.ui.log_output.append(f"[state] {line}")
             except Exception:      # noqa: BLE001
                 pass
+        if not was_newer and self._state_is_newer():
+            # The file turned newer under this session: grey and unload one
+            # turn later, so the action that saved finishes first.
+            self._report_state_messages(show=False)
+            from qtpy.QtCore import QTimer
+            QTimer.singleShot(0, self._show_newer_state)
         return ok
+
+    def _restore_workbench_ticks(self, aw, pw, saved) -> None:
+        """Tick the saved feature selection in the Workbench.  A tick on a
+        bookkeeping column (a selection saved before those columns left the
+        feature table) is dropped with one log line naming it, never in
+        silence; the plot recomputes from the kept ticks."""
+        from packages.epicycle_io.regions import BOOKKEEPING_COLUMNS
+        saved = [str(f) for f in saved]
+        dropped = [f for f in saved if f in BOOKKEEPING_COLUMNS]
+        kept = [f for f in saved if f not in BOOKKEEPING_COLUMNS]
+        if dropped:
+            self.ui.log_output.append(S4T.LOG_WB_TICKS_DROPPED.format(
+                names=", ".join(dropped)))
+        aw.restore_selected_features(kept)
+        # the plot's features for any later recomputation
+        pw._pca_features = kept
 
     def _restore_session_from_state(self, persist: bool = True):
         """Restore the schema-2 session: the added folders, the
@@ -1502,6 +1744,11 @@ class SegmentStackController:
         self._set_active_model(snap, save=False)
         self._restore_start_from(session.get("start_from"))
         self._rescan_stacks(persist=persist)
+        # the active segmentation's own values, kept at its last switch, or
+        # -- when it keeps none -- the defaults under the Start from just
+        # restored: never the values the panel showed for the last workspace
+        self._refill_segment_from_target(
+            model=snap, start_from=self.ui.start_from_combo.currentData())
         if snap is not None:
             self.ui.log_output.append(S4T.LOG_MODEL_SET.format(
                 model=S4M.model_short_label(snap)))
@@ -1759,6 +2006,22 @@ class SegmentStackController:
     def _prediction_cache_dir(self) -> Path:
         return Path(self.working_dir) / "artifacts" / "step4" / "prediction_cache"
 
+    def _cache_place(self, stack_name: str, *, create: bool = False):
+        """``(folder, key)`` of a stack's 2D predictions: keyed by its stack
+        id in the segmentation's folder (``prediction_cache/cells``), and by
+        the file name while the earlier layout is still read.  *create*
+        (a write) gives an unlisted stack its id first."""
+        base = self._prediction_cache_dir()
+        if self._layout_pending():
+            return base, stack_name
+        sid = self.state_manager.stack_id_of(stack_name)
+        if not sid and create:
+            self.state_manager.register_stacks([stack_name])
+            sid = self.state_manager.stack_id_of(stack_name)
+        if not sid:
+            return base, stack_name
+        return base / self.state_manager.scope_target, sid
+
     def _persist_prediction_cache(self, views: dict, stack_name: str,
                                   meta: Optional[dict] = None):
         """Save prediction flows/probs/masks to disk (F7, F24).
@@ -1769,9 +2032,9 @@ class SegmentStackController:
         """
         import json as _json
 
-        cache_dir = self._prediction_cache_dir()
+        cache_dir, ckey = self._cache_place(stack_name, create=True)
         cache_dir.mkdir(parents=True, exist_ok=True)
-        meta_path = S4M.cache_meta_path(cache_dir, stack_name)
+        meta_path = S4M.cache_meta_path(cache_dir, ckey)
         try:
             meta_path.unlink()
         except FileNotFoundError:
@@ -1781,28 +2044,31 @@ class SegmentStackController:
         for v in S4M.VIEWS:
             for k in S4M.CACHE_KINDS:
                 try:
-                    S4M.cache_array_path(cache_dir, stack_name, v, k).unlink()
+                    S4M.cache_array_path(cache_dir, ckey, v, k).unlink()
                 except FileNotFoundError:
                     pass
         for view_name, view_data in views.items():
             flows, probs = view_data[0], view_data[1]
             masks = view_data[2] if len(view_data) > 2 else None
             np.save(
-                S4M.cache_array_path(cache_dir, stack_name, view_name, "flows"),
+                S4M.cache_array_path(cache_dir, ckey, view_name, "flows"),
                 flows.astype(np.float16),
             )
             np.save(
-                S4M.cache_array_path(cache_dir, stack_name, view_name, "probs"),
+                S4M.cache_array_path(cache_dir, ckey, view_name, "probs"),
                 probs.astype(np.float16),
             )
             if masks is not None:
                 np.save(
-                    S4M.cache_array_path(cache_dir, stack_name, view_name,
+                    S4M.cache_array_path(cache_dir, ckey, view_name,
                                          "masks"),
                     masks.astype(np.int32),
                 )
         payload = dict(meta or {})
         payload["stack"] = stack_name
+        if ckey != stack_name:
+            payload["stack_id"] = ckey
+            payload["target"] = cache_dir.name
         payload["views"] = sorted(views)
         tmp = meta_path.with_name(meta_path.name + ".tmp")
         tmp.write_text(_json.dumps(payload, indent=2), encoding="utf-8")
@@ -1837,17 +2103,17 @@ class SegmentStackController:
         ``stack``'s.  The name-keyed files and the meta go; a legacy
         stem-keyed cache goes only when no other stack shares the stem.
         """
-        cache_dir = self._prediction_cache_dir()
+        cache_dir, ckey = self._cache_place(stack_name)
         if not cache_dir.is_dir():
             return
-        targets = [S4M.cache_meta_path(cache_dir, stack_name)]
+        targets = [S4M.cache_meta_path(cache_dir, ckey)]
         for v in S4M.VIEWS:
             for k in S4M.CACHE_KINDS:
-                targets.append(S4M.cache_array_path(cache_dir, stack_name, v, k))
+                targets.append(S4M.cache_array_path(cache_dir, ckey, v, k))
         stem = Path(stack_name).stem
         others = [n for n in self.state_manager.get_all_stack_statuses()
                   if n != stack_name and Path(n).stem == stem]
-        if not others:
+        if not others and ckey == stack_name:
             for v in S4M.VIEWS:
                 for k in S4M.CACHE_KINDS:
                     targets.append(
@@ -2038,10 +2304,21 @@ class SegmentStackController:
 
     def _refresh_stacks(self):
         """Rebuild every row record and push the three lists, ①'s summary,
-        the run row, the ticked line and the gates."""
+        the Segmentation rows, the ticked line and the gates -- always for
+        the ACTIVE segmentation, whatever a finish is writing."""
+        with self.state_manager.for_target(None):
+            self._refresh_stacks_active()
+
+    def _refresh_stacks_active(self):
         statuses = self.state_manager.get_all_stack_statuses()
         # Also scan for manifests not yet in state
-        if self.working_dir and not getattr(self, "_adopt_only", False):
+        if self.working_dir and not getattr(self, "_adopt_only", False) \
+                and self._layout_pending() \
+                and self.state_manager.scope_target == S4TG.FIRST_TARGET:
+            # (the earlier layout only: after the copy a run folder is the
+            # backend's working output, never a result to adopt; and only
+            # under the first segmentation, the one the earlier version's
+            # results belong to)
             for manifest_path in self.run_store.list_manifests(self.working_dir):
                 payload = self.run_store.load_manifest(manifest_path)
                 source = payload.get("source_stack_path", "")
@@ -2105,13 +2382,19 @@ class SegmentStackController:
             complete = False
             if cache_dir is not None and not e["conflict"]:
                 complete = bool(S4M.find_prediction_cache(
-                    cache_dir, e["name"])["complete"])
+                    *self._cache_place(e["name"]))["complete"])
             rows.append(S4R.build_row(
                 e, rec, active_model=snap, needs=needs,
                 ticked=e["name"] in ticked,
                 running=running.get(e["name"]),
                 cache_complete=complete,
                 z_assumed=self._stack_z_assumed(e, rec, assumed_vals)))
+            if len(self.state_manager.target_order()) > 1 and \
+                    not e["conflict"]:
+                # from the second segmentation on, ①'s wide row names each
+                # segmentation's status of this stack
+                rows[-1]["targets_line"] = S4TG.row_targets_line(
+                    self._targets_line_parts(e["name"]))
         return rows
 
     def _z_assumed_values(self) -> dict:
@@ -2156,7 +2439,7 @@ class SegmentStackController:
         else:
             note = ""
         self.ui.show_session_summary(main, amber, counts, len(ticked), note)
-        self.ui.show_run_row(len(rows))
+        self._push_targets(rows)
         if getattr(self, "_running", None):
             self.ui.show_ticked_line(S4T.STACKS_RUNNING_HINT, "")
         else:
@@ -2166,6 +2449,8 @@ class SegmentStackController:
     def _on_ticks_changed(self, names):
         """A tick in ① or ②: ``session.ticked`` is written and saved
         one event-loop turn later (debounced)."""
+        if self._refuse_newer("Tick"):
+            return
         if getattr(self, "_adopt_only", False):
             # The first tick after a read-only adopt is a user action that
             # saves: load in write mode, register, then keep the tick.
@@ -2576,9 +2861,12 @@ class SegmentStackController:
     def _begin_run(self, kind, stack_configs, total_slices=0):
         import time as _time
         self._run_kind = kind
+        # every finish writes the segmentation the run was launched on
+        self._run_target = self.state_manager.active_target
         self._run_total = len(stack_configs)
         self._run_done = 0
         self._run_failures = 0
+        self._run_speck_lines = []
         self._running = {}
         self._seg_total_slices = total_slices
         self._seg_slices_done = 0
@@ -2604,7 +2892,16 @@ class SegmentStackController:
             worker, "_predict_running", quit_on=("all_completed",),
             attr="_seg", cleanup=self._restore_run_buttons)
 
+    def _in_run_target(self):
+        """The state accessors act on the run's launch segmentation."""
+        return self.state_manager.for_target(
+            getattr(self, "_run_target", None))
+
     def _on_prediction_completed(self, stack_name, result):
+        with self._in_run_target():
+            self._prediction_completed(stack_name, result)
+
+    def _prediction_completed(self, stack_name, result):
         """Save prediction cache and update the record (F7, G1-13, G1-20).
 
         ``predicted_with`` is the snapshot the worker carried from launch;
@@ -2670,8 +2967,7 @@ class SegmentStackController:
 
             # A complete cache: all three views, and its meta for a
             # name-keyed cache (F7, F24).  Read at LAUNCH and carried.
-            found = S4M.find_prediction_cache(
-                self._prediction_cache_dir(), stack_name)
+            found = S4M.find_prediction_cache(*self._cache_place(stack_name))
             if found["kind"] is None:
                 self.ui.log_output.append(
                     S4T.LOG_NO_CACHE.format(stack=stack_name))
@@ -2729,13 +3025,18 @@ class SegmentStackController:
             from ..ui_shell.theme import STACK_STATUS_WORDS, themed_confirm
             text = "\n\n".join(
                 S4T.RECON_OVERWRITES_CONFIRM.format(
-                    stack=n, status=STACK_STATUS_WORDS.get(s, s))
+                    stack=n, status=STACK_STATUS_WORDS.get(s, s),
+                    target=self.state_manager.target_name())
                 for n, s in overwrites)
             if not themed_confirm(self.ui, S4T.RECON_OVERWRITES_TITLE, text,
                                   confirm_text=S4T.RECON_OVERWRITES_BTN,
                                   cancel_text=S4T.CANCEL_BTN, accent="green"):
                 return
 
+        self._flush_marks_now("Reconstruct")
+        stack_configs = self._skip_held_marks(stack_configs)
+        if not stack_configs:
+            return
         self.ui.log_output.append(
             S4T.LOG_RECON_START.format(n=len(stack_configs)))
         self._begin_run("reconstruct", stack_configs)
@@ -2745,6 +3046,39 @@ class SegmentStackController:
 
         if self._launch_reconstruction_worker(stack_configs) is None:
             self._restore_run_buttons()               # re-audit L-d
+
+    def _skip_held_marks(self, stack_configs):
+        """Before a Reconstruct: every stack's result goes into ``regions/``
+        (``region_record``).  A stack whose marks file another program holds
+        open is left out of this run (the new segmentation could not set
+        those marks aside at its end); nothing is changed on disk here --
+        the region store sets the marks aside itself, inside the write of
+        the new segmentation, and puts them back when that write fails.
+        When every stack is left out, ② says why."""
+        kept, held = [], []
+        for cfg in stack_configs:
+            name = cfg["stack_name"]
+            record = self.state_manager.get_record(name)
+            # a first result of this segmentation has no region yet: the
+            # record names the segmentation it is made for
+            record["target"] = self.state_manager.scope_target
+            record["target_kind"] = self.state_manager.target_kind(
+                record["target"])
+            cfg["region_record"] = record
+            if self._is_region(record) and (S4REG.marks_file_held(
+                    self.working_dir, record) or any(
+                    m.stack == name and m.key == self._result_folder_key(
+                        record) for m in self._held_marks())):
+                self.ui.log_output.append(
+                    S4T.RECON_MARKS_HELD.format(stack=name))
+                held.append(name)
+                continue
+            kept.append(cfg)
+        if held and not kept:
+            self.ui.show_seg_status(S4T.SEG_MARKS_HELD)
+        elif not kept:
+            self.ui.show_seg_status(S4T.SEG_NOTHING_TO_RECONSTRUCT)
+        return kept
 
     def _launch_reconstruction_worker(self, stack_configs, pipeline=None):
         # The cache files are carried in the configs; the worker never
@@ -3013,6 +3347,16 @@ class SegmentStackController:
     def _derived_file_paths(self, stack_name, record):
         """Every file derived from a stack's 3D result (F5, F19)."""
         paths = []
+        if self._is_region(record):
+            # the region store owns its labels and table (a new segmentation
+            # moves them to its trash); only Step 4's own caches go
+            if self.working_dir:
+                for ext in (".npz", ".json"):
+                    paths.append(self._eda_dir()
+                                 / f"{self._keyed(stack_name)}_eda{ext}")
+            if record.get("smoothed_cache_path"):
+                paths.append(Path(record["smoothed_cache_path"]))
+            return paths
         csv = record.get("qc_features_csv") or ""
         if not csv and self.working_dir:
             csv = str(Path(self.working_dir) / "artifacts" / "step4" / "qc"
@@ -3023,7 +3367,8 @@ class SegmentStackController:
                       c.parent / (c.stem + "_raw.csv")]
         if self.working_dir:
             for ext in (".npz", ".json"):
-                paths.append(self._eda_dir() / f"{stack_name}_eda{ext}")
+                paths.append(self._eda_dir()
+                             / f"{self._keyed(stack_name)}_eda{ext}")
         for key in ("border_cells_path", "smoothed_cache_path"):
             if record.get(key):
                 paths.append(Path(record[key]))
@@ -3032,17 +3377,41 @@ class SegmentStackController:
             paths.append(Path(labels).parent / "labels_3d_smoothed.tif")
         return paths
 
+    def _result_folder_key(self, record) -> str:
+        """The marks registry's key of *record*'s result folder ("" when it
+        has none): a held write is matched by stack AND segmentation."""
+        folder = S4REG.region_folder(self.working_dir, record)
+        return os.path.normcase(os.path.abspath(str(folder))) \
+            if folder is not None else ""
+
+    def _keyed(self, stack_name: str) -> str:
+        """*stack_name* keyed by the segmentation in scope (the first one
+        keeps the plain name): the name of Step 4's own per-stack caches."""
+        return S4TG.keyed_name(stack_name, self.state_manager.scope_target)
+
+    def _mesh_dir(self, stack_name: str) -> Path:
+        """Where the scoped segmentation's exported meshes of a stack go."""
+        return (Path(self.working_dir) / "artifacts" / "step4" / "meshes"
+                / self._keyed(stack_name))
+
+    def _border_dir(self, record) -> Path:
+        """Where the scoped segmentation keeps a region stack's removed
+        border cells (Step 4's own file; the region store keeps the
+        labels)."""
+        return (Path(self.working_dir) / "artifacts" / "step4" / "border"
+                / S4TG.keyed_name(str(record["stack_id"]),
+                                  self.state_manager.scope_target))
+
     def _delete_derived_files(self, stack_name, record):
         """Delete (never rename) a stack's derived files; returns names."""
         import shutil
         deleted = []
         if self.working_dir:
-            meshes = (Path(self.working_dir) / "artifacts" / "step4" / "meshes"
-                      / stack_name)
+            meshes = self._mesh_dir(stack_name)
             if meshes.is_dir():           # audit D9: no stale meshes either
                 try:
                     shutil.rmtree(meshes)
-                    deleted.append(f"meshes/{stack_name}/")
+                    deleted.append(f"meshes/{meshes.name}/")
                 except OSError as exc:
                     self.ui.log_output.append(
                         f"[WARN] could not delete {meshes}: {exc}")
@@ -3131,8 +3500,13 @@ class SegmentStackController:
             if name == exclude:
                 continue
             rec = self.state_manager.get_record(name)
-            for key in keys:
-                p = rec.get(key)
+            files = [rec.get(k) for k in keys]
+            if self._is_region(rec):
+                # (a region's labels are the store's; its original is the
+                # backend's file in a run folder)
+                files = [self._original_labels_file(rec),
+                         rec.get("prob_path")]
+            for p in files:
                 if not p:
                     continue
                 try:
@@ -3148,10 +3522,15 @@ class SegmentStackController:
         """Forget the loaded stack (its files are gone)."""
         print(f"[STEP4-UNLOAD] {self._current_stack_name}: {reason}")
         if self._has_unsaved_changes:
-            # Audit L6 (B2 closes the door with a confirm first).
+            # Audit L6 (B2 closes the door with a confirm first).  A stack
+            # in regions/ has its marks on disk already.
+            what = ("unsaved edits were" if self._loaded_is_region()
+                    else "unsaved edits and marks were")
             self.ui.log_output.append(
-                f"[unload] {self._current_stack_name}: unsaved edits and "
-                f"marks were dropped ({reason})")
+                f"[unload] {self._current_stack_name}: {what} dropped "
+                f"({reason})")
+        self._marks_with_cells = {}
+        self._disk_ids = None
         self._pending_border_removal = False                  # audit D14
         try:
             self._clear_stack_layers()
@@ -3171,7 +3550,13 @@ class SegmentStackController:
         self._update_qc_button_states()
 
     def _on_stack_completed(self, stack_name, result):
+        with self._in_run_target():
+            return self._stack_completed(stack_name, result)
+
+    def _stack_completed(self, stack_name, result):
         old = self.state_manager.get_record(stack_name)
+        if result.get("region"):
+            return self._on_region_stack_completed(stack_name, result, old)
         labels_path = result.get("labels_path", "")
         source_path = result.get("source_stack_path", "")
         new_ok = bool(labels_path) and Path(labels_path).is_file()
@@ -3217,10 +3602,84 @@ class SegmentStackController:
                                         stack_name)
             if self._current_stack_name == stack_name:
                 self._unload_stack("reconstructed again")
+        self._note_speck_loss(stack_name, result)
         self._run_done = getattr(self, "_run_done", 0) + 1
         getattr(self, "_running", {}).pop(stack_name, None)
         self._persist_state()
         self._refresh_stacks()
+
+    def _on_region_stack_completed(self, stack_name, result, old):
+        """A new segmentation in ``regions/``: the record names it, its
+        original (what Reset puts back) is the backend's labels file, and
+        every measure key and Step 4 cache of the old result goes.  A run
+        folder of the earlier layout is never deleted; an earlier run folder
+        of this layout only when nothing else uses it."""
+        labels_path = result.get("labels_path", "")
+        source_path = result.get("source_stack_path", "")
+        prob_path = ""
+        if labels_path:
+            p = Path(labels_path).parent / \
+                f"{Path(source_path).stem}_probabilities.npy"
+            if p.exists():
+                prob_path = str(p)
+        self.state_manager.reset_to_reconstructed(stack_name)
+        self.state_manager.clear_stack_keys(
+            stack_name, ["failed_stage", "failed_at", "layout_copied_at",
+                         "original_labels_path"])
+        self.state_manager.set_stack_status(
+            stack_name, "reconstructed",
+            region=result["region"],
+            source_stack_path=source_path,
+            prob_path=prob_path,
+            made_with=result.get("made_with"),
+            n_cells=result.get("num_cells_final"),
+            original_labels_ref=S4REG.ws_ref(self.working_dir, labels_path),
+            original_uid=result.get("segmentation_uid"),
+        )
+        self._write_manifest_made_with(result.get("manifest_path"),
+                                       result.get("made_with"))
+        if self._is_region(old) or old.get("labels_path"):
+            # only a result this segmentation had: a first result has
+            # nothing derived (and an empty record would name the earlier
+            # version's files, which another segmentation may still read)
+            self._delete_derived_files(stack_name, old)
+        old_orig = self._original_labels_file(old) if \
+            self._is_region(old) else ""
+        if old_orig and not old.get("layout_copied_at") and \
+                os.path.normcase(os.path.normpath(old_orig)) != \
+                os.path.normcase(os.path.normpath(labels_path)):
+            self._delete_old_run_folder(old_orig, labels_path, stack_name)
+        if self._current_stack_name == stack_name:
+            self._unload_stack("reconstructed again")
+        self._note_speck_loss(stack_name, result)
+        self._run_done = getattr(self, "_run_done", 0) + 1
+        getattr(self, "_running", {}).pop(stack_name, None)
+        self._persist_state()
+        self._refresh_stacks()
+
+    def _note_speck_loss(self, stack_name, result):
+        """After a Reconstruct: when "Remove specks smaller than" removed
+        most of what the model found, or every object
+        (``speck_loss``), the log says so, the record keeps it as
+        ``speck_loss`` (the row's note) and the done line will say it;
+        otherwise the record's earlier note goes."""
+        loss = speck_loss(result.get("speck_filter"),
+                          result.get("num_cells_final"))
+        if loss is None:
+            self.state_manager.clear_stack_keys(stack_name, ["speck_loss"])
+            return
+        self.state_manager.update_record(stack_name, speck_loss=loss)
+        line = " ".join((
+            S4T.SEG_SPECKS_DROPPED.format(
+                name=stack_name, n=f"{loss['min_size']:,}",
+                pct=loss["pct"], k=f"{loss['removed']:,}"),
+            S4T.SEG_SPECKS_LOWER))
+        print(f"[STEP4-SPECKS] {line}")
+        self.ui.log_output.append(line)
+        lines = getattr(self, "_run_speck_lines", None)
+        if not isinstance(lines, list):
+            lines = self._run_speck_lines = []
+        lines.append((line, loss["pct"]))
 
     def _write_manifest_made_with(self, manifest_path, made_with):
         """v2.6: the run's manifest carries ``made_with`` too, so a
@@ -3264,7 +3723,17 @@ class SegmentStackController:
         self._running = {}
         self._run_kind = None
         self._refresh_stacks()
-        self.ui.show_seg_status(summary)
+        specks = getattr(self, "_run_speck_lines", None)
+        if kind == "reconstruct" and isinstance(specks, list) and specks:
+            # the first stack's sentence (every one is in the log): the
+            # count of cells alone would not say why a result is empty
+            summary = specks[0][0]
+        self._run_speck_lines = []
+        if kind == "reconstruct" and isinstance(specks, list) and specks:
+            short = S4T.SEG_DONE_SPECKS.format(pct=specks[0][1])
+            self.ui.show_seg_status(short, warn=True, tip=summary)
+        else:
+            self.ui.show_seg_status(summary)
         self._last_done_line = summary
 
     def _cleanup_seg_thread(self):
@@ -3287,6 +3756,10 @@ class SegmentStackController:
         self._on_stack_error(stack_name, "reconstruct", msg)
 
     def _on_stack_error(self, stack_name, stage, msg):
+        with self._in_run_target():
+            self._stack_error(stack_name, stage, msg)
+
+    def _stack_error(self, stack_name, stage, msg):
         """A per-stack failure: record it; demote to ``failed``
         only when nothing later exists.  Raw text goes to the log only."""
         text = (TH.PIPE_ERROR_PREDICT if stage == "predict"
@@ -3303,8 +3776,7 @@ class SegmentStackController:
         has_3d = status in ("reconstructed", "qc_extracted", "finalized")
         kept_cache = (stage == "predict" and status == "predicted"
                       and S4M.find_prediction_cache(
-                          self._prediction_cache_dir(),
-                          stack_name)["complete"])
+                          *self._cache_place(stack_name))["complete"])
         if has_3d or kept_cache:
             print(f"[STEP4-FAIL] {stack_name}: {stage} failed; "
                   f"{status} kept")
@@ -3393,28 +3865,14 @@ class SegmentStackController:
             return S4M.step3_recon_preset(self._step3_preset["recon_config"])
         return {}
 
-    def _apply_start_from(self, key, *, save: bool = True):
-        """Write a preset's real values into the widgets."""
+    def _apply_start_from(self, key, *, save: bool = True,
+                          log: bool = True):
+        """Write a preset's real values into the widgets (*log*: say so in
+        the log; off when the same preset was just said)."""
         values = self._preset_values(key)
+        self._write_setting_values(values, key)
         self._applying_preset = True
         try:
-            for name, value in values.items():
-                w = getattr(self.ui, name, None)
-                if w is None:
-                    continue
-                try:
-                    if hasattr(w, "setChecked") and not hasattr(w,
-                                                                "setValue"):
-                        w.setChecked(bool(value))
-                    elif hasattr(w, "decimals"):
-                        w.setValue(float(value))
-                    elif hasattr(w, "setValue"):
-                        w.setValue(int(round(float(value))))   # QSpinBox
-                except Exception as exc:      # noqa: BLE001 -- A1-4
-                    print(f"[STEP4-UI] start from {key}: {name}={value!r} "
-                          f"skipped ({exc})")
-                    self.ui.log_output.append(S4T.LOG_PRESET_SKIPPED.format(
-                        name=name))
             if key == "step3" and self._step3_preset:
                 self._apply_step3_channels(self._step3_preset.get(
                     "channels"))
@@ -3426,12 +3884,42 @@ class SegmentStackController:
             combo.removeItem(ci)
         self._select_start_from(key)
         print(f"[STEP4-UI] start from {key}: {len(values)} values")
-        self.ui.log_output.append(S4T.LOG_PRESET_APPLIED.format(
-            preset=combo.currentText()))
+        if log:
+            self.ui.log_output.append(S4T.LOG_PRESET_APPLIED.format(
+                preset=combo.currentText()))
         if save and self.working_dir and not getattr(self, "_adopt_only",
                                                      False):
             self.state_manager.set_session_metadata(start_from=key)
             self._persist_state()
+
+    def _write_setting_values(self, values, key):
+        """Write *values* (widget name -> value) into ②'s widgets, as a
+        preset does: no hand edit is recorded."""
+        self._applying_preset = True
+        try:
+            for name, value in values.items():
+                w = getattr(self.ui, name, None)
+                if w is None:
+                    continue
+                try:
+                    if hasattr(w, "findData"):           # a combo, by data
+                        i = w.findData(value)
+                        if i >= 0:
+                            w.setCurrentIndex(i)
+                    elif hasattr(w, "setChecked") and not hasattr(w,
+                                                                  "setValue"):
+                        w.setChecked(bool(value))
+                    elif hasattr(w, "decimals"):
+                        w.setValue(float(value))
+                    elif hasattr(w, "setValue"):
+                        w.setValue(int(round(float(value))))   # QSpinBox
+                except Exception as exc:      # noqa: BLE001 -- A1-4
+                    print(f"[STEP4-UI] start from {key}: {name}={value!r} "
+                          f"skipped ({exc})")
+                    self.ui.log_output.append(S4T.LOG_PRESET_SKIPPED.format(
+                        name=name))
+        finally:
+            self._applying_preset = False
 
     def _apply_step3_channels(self, codes):
         """The Step 3 preset also fills the channels: its manifest's
@@ -3604,6 +4092,7 @@ class SegmentStackController:
             row = next((r for r in getattr(self, "_rows", [])
                         if r["name"] in ticked and r.get("spacing")), row)
         spacing = row.get("spacing") if row else None
+        self._update_specks_spacing(spacing)
         px = S4M.cell_width_px(um, spacing)
         self._shown_px = px
         if px is None:
@@ -3611,6 +4100,23 @@ class SegmentStackController:
             return
         self.ui.show_cell_width_px(S4T.SEG_CELL_WIDTH_PX.format(
             px=px, um=f"{S4M.xy_um(spacing):.2f}"))
+
+    def _update_specks_spacing(self, spacing=False):
+        """"Remove specks smaller than"'s size line follows the stack the
+        cell width line names: the highlighted row, else the first ticked
+        row with a voxel size (*spacing* when the caller already chose)."""
+        setter = getattr(self.ui, "set_specks_spacing", None)
+        if not callable(setter):
+            return
+        if spacing is False:
+            row = self._highlighted_row()
+            if not row or not row.get("spacing"):
+                ticked = set(self._stored_ticked())
+                row = next((r for r in getattr(self, "_rows", []) or []
+                            if r["name"] in ticked and r.get("spacing")),
+                           row)
+            spacing = row.get("spacing") if row else None
+        setter(S4REG._zyx(spacing))
 
     def _refresh_segment_gates(self, keep_status: bool = False):
         """Every grey state of ② and its on-screen reason.
@@ -3624,6 +4130,7 @@ class SegmentStackController:
         ui = self.ui
         if not hasattr(ui, "show_seg_status"):
             return
+        self._update_specks_spacing()
         running = bool(getattr(self, "_predict_running", False)
                        or getattr(self, "_reconstruct_running", False))
         rows = getattr(self, "_rows", []) or []
@@ -3646,7 +4153,7 @@ class SegmentStackController:
         recon_ok = any(S4R.recon_ready(r) for r in runnable)
         high = self._highlighted_row()
         view_ok = bool(high and high.get("has_result"))
-        if running or _step4_is_locked(self):
+        if running or _step4_is_locked(self) or self._state_is_newer():
             # R1-1: ANY Step 4 job greys Predict and Reconstruct; View
             # stays live only under Predict / Reconstruct (it reads a TIFF
             # on the main thread and adds layers).  The lock line is the
@@ -3713,7 +4220,20 @@ class SegmentStackController:
         if getattr(self, "_export_running", False) or \
                 getattr(self, "_mesh_running", False):
             return S4T.STEP4_LOCK_EXPORT
-        return ""
+        if getattr(self, "_delete_running", False):
+            launch = getattr(self, "_delete_launch", None) or {}
+            return S4T.STEP4_LOCK_DELETE.format(
+                target=launch.get("name") or "")
+        if getattr(self, "_migrate_running", False):
+            done, n = getattr(self, "_migrate_progress", (0, 0))
+            if not n:
+                return S4T.STEP4_LOCK_MIGRATE_START
+            # the stack being copied (1-based), not the ones finished
+            return S4T.say(S4T.STEP4_LOCK_MIGRATE,
+                           k=min(int(done) + 1, int(n)), n=int(n))
+        if self._state_is_newer():
+            return S4T.STATE_NEWER
+        return S4T.MIGRATE_READ_ONLY if self._layout_pending() else ""
 
     def _on_view_clicked(self):
         """View: the HIGHLIGHTED row's result in the viewer."""
@@ -3727,7 +4247,12 @@ class SegmentStackController:
             return
         try:
             import tifffile
-            labels = tifffile.imread(record["labels_path"])
+            if record.get("labels_path"):
+                labels = tifffile.imread(record["labels_path"])
+            else:
+                # a result in regions/ with no current labels.tif copy
+                # (over the copy's size limit, or out of date): the store
+                labels = self._region_store(record).read_labels()
             short = Path(name).stem
             self._preview_selected_stack(name, record)
             self._track_step4_layers(self.viewer.add_labels(
@@ -3753,8 +4278,9 @@ class SegmentStackController:
         """``artifacts/step4/thumbs``.  After a read-only adopt the
         workspace is not written (I12): the PNGs go to a per-user temp
         folder instead, and the in-memory cache carries the pictures over
-        to the first write-mode refresh."""
-        if getattr(self, "_adopt_only", False):
+        to the first write-mode refresh.  The same while earlier results
+        are shown read-only, before they are copied."""
+        if getattr(self, "_adopt_only", False) or self._layout_pending():
             import hashlib
             import tempfile
             key = hashlib.sha1(os.path.normcase(os.path.abspath(
@@ -3773,6 +4299,14 @@ class SegmentStackController:
         for r in getattr(self, "_rows", []) or []:
             csv = r.get("features_csv") or ""
             if not csv or not r.get("name"):
+                continue
+            rec = self.state_manager.get_record(r["name"])
+            if self._is_region(rec):
+                # a result in regions/: keyed by its write ids and its
+                # marks file, never a file's time
+                out[r["name"]] = (csv, (rec.get("labels_write_id"),
+                                        rec.get("table_write_id"),
+                                        rec.get("marks_sig")))
                 continue
             try:
                 out[r["name"]] = (csv, os.stat(csv).st_mtime_ns)
@@ -3801,6 +4335,17 @@ class SegmentStackController:
         self._tier_counts_token = (
             getattr(self, "_tier_counts_token", 0) or 0) + 1
         requests = [(n, c) for n, (c, _m) in stamps.items()]
+        region_reqs = []
+        for n, c in requests:
+            rec = self.state_manager.get_record(n)
+            region_reqs.append((n, rec if self._is_region(rec) else c))
+        if any(not isinstance(v, str) for _n, v in region_reqs):
+            # the region worker counts every row (a stack the copy left in
+            # the earlier layout by its CSV)
+            self._start_region_counts(
+                region_reqs, (self._tier_counts_token, self.working_dir))
+            print(f"[STEP4-UI] counts: {len(requests)} stack(s), regions")
+            return
         if not requests:
             self._on_tier_counts_counted((self._tier_counts_token, None), {})
             TC.stop_tier_counts(getattr(self, "_tier_counts_state", None),
@@ -3852,6 +4397,15 @@ class SegmentStackController:
         for r in getattr(self, "_rows", []) or []:
             lab = self._thumb_labels_for(r)
             if not lab or not r.get("path"):
+                continue
+            rec = self.state_manager.get_record(r.get("name") or "")
+            if self._is_region(rec) and rec.get("labels_write_id"):
+                # a result in regions/: its labels copy keyed by the write
+                # id (a time never decides it)
+                import hashlib
+                out[S4R.norm_path(r["path"])] = 1 + int(hashlib.sha1(
+                    str(rec["labels_write_id"]).encode()).hexdigest()[:12],
+                    16)
                 continue
             try:
                 out[S4R.norm_path(r["path"])] = os.stat(lab).st_mtime_ns
@@ -3995,8 +4549,10 @@ class SegmentStackController:
         self._eda_running = False
 
     #: The job threads ``shutdown()`` stops (``{attr}_thread`` /
-    #: ``{attr}_worker``): Predict / Reconstruct, Measure, Smooth, Load.
-    _SHUTDOWN_JOB_ATTRS = ("_seg", "_qc", "_smooth", "_load")
+    #: ``{attr}_worker``): Predict / Reconstruct, Measure, Smooth, Load,
+    #: the one-time copy of earlier results, and Delete… of a segmentation.
+    _SHUTDOWN_JOB_ATTRS = ("_seg", "_qc", "_smooth", "_load", "_migrate",
+                           "_tdelete")
 
     def _on_ui_destroyed(self, *_args) -> None:
         """The panel is being destroyed (Step 3's hook)."""
@@ -4057,7 +4613,10 @@ class SegmentStackController:
         parked, never destroyed) and the mesh subprocess.  Idempotent:
         ``aboutToQuit`` and ``ui.destroyed`` both call it."""
         print("[STEP4-LOCK] shutdown")
+        self._flush_marks_for_shutdown()
+        self._flush_pin_save()
         self._stop_eda_for_shutdown()
+        self._stop_cells_ranking(wait=True)
         from ._stack_thumbs import stop_thumb_worker
         thread = getattr(self, "_thumb_thread", None)
         if thread is not None:
@@ -4069,6 +4628,7 @@ class SegmentStackController:
         )
         self._tier_counts_token = None            # a late count is stale
         stop_tier_counts(getattr(self, "_tier_counts_state", None))
+        self._stop_region_counts()
         self._load_token = None                   # a late finish is stale
         self._measure_token = None                # K2: and every other
         self._smooth_token = None
@@ -4151,7 +4711,16 @@ class SegmentStackController:
         name = self._current_stack_name
         if not name or self._labels_volume is None:
             return {}
-        return self.state_manager.get_record(name)
+        rec = self.state_manager.get_record(name)
+        held = getattr(self, "_held_measure", None) or {}
+        if held.get("fields") and held.get("stack") == name:
+            # a Measure held for the next Save: the panel shows it as the
+            # stack's Measure; the state file says so only after the Save
+            rec = dict(rec, **held["fields"])
+            rec["status"] = "qc_extracted"
+            for key in ("finalized_at", "finalized_fingerprint"):
+                rec.pop(key, None)
+        return rec
 
     def _is_measured(self, rec) -> bool:
         return self._qc_features_df is not None
@@ -4249,7 +4818,7 @@ class SegmentStackController:
         name = self._current_stack_name if rec or (
             self._labels_volume is not None) else None
         loaded = self._labels_volume is not None and bool(name)
-        locked = _step4_is_locked(self)
+        locked = _step4_is_locked(self) or self._state_is_newer()
         busy = self._mt_busy()
         measuring = bool(getattr(self, "_measure_running", False))
         measured = loaded and self._is_measured(rec)
@@ -4306,7 +4875,7 @@ class SegmentStackController:
         counts = self._review_counts() or (0, 0, 0)
         has_backup = False
         if loaded:
-            orig = rec.get("original_labels_path") or ""
+            orig = self._original_labels_file(rec)
             has_backup = bool(orig) and Path(orig).exists()
         ui.set_measure_button_text(
             S4T.MEASURE_BTN_RUNNING if measuring
@@ -4329,6 +4898,8 @@ class SegmentStackController:
             "save_tiers_btn": loaded and dirty and live,
             "finalize_btn": measured and not stale and live,
             "export_btn": live,
+            # a second writer of the folder never runs under a job
+            "marks_retry_btn": live,
         }
         for attr, on in states.items():
             w = getattr(ui, attr, None)
@@ -4364,10 +4935,11 @@ class SegmentStackController:
         print(f"[STEP4-UI] (3) {name or '-'} measured={measured} stale={stale}"
               f" dirty={dirty} busy={busy} note={note!r}")
 
-    @staticmethod
-    def _mesh_folder_text(name) -> str:
-        """``{folder}`` of EXPORT_MESH_WHAT: relative to the workspace."""
-        return "artifacts/step4/meshes/" + (f"{name}/" if name else "")
+    def _mesh_folder_text(self, name) -> str:
+        """``{folder}`` of EXPORT_MESH_WHAT: relative to the workspace (the
+        active segmentation's folder)."""
+        return "artifacts/step4/meshes/" + (
+            f"{self._keyed(name)}/" if name else "")
 
     def _track_step4_layers(self, added, *, stack=False):
         """F15: register what an ``add_*`` returned (one layer or a list)
@@ -4541,6 +5113,12 @@ class SegmentStackController:
             lyr.iso_gradient_mode = "smooth"
         except (AttributeError, Exception):
             pass
+        # a new layer is not locked yet, whatever the flag says of the one
+        # it replaces: lock it now if a job (or read-only mode) wants it
+        self._labels_edit_locked = False
+        self._labels_edit_mode = None
+        self._lock_labels_layer()
+        self._set_selected_label()
         return lyr
 
     def _clear_stack_layers(self):
@@ -4679,7 +5257,16 @@ class SegmentStackController:
 
         ``closing=True`` is the window-close question: napari may still
         keep the window open after it, so Discard goes on without unloading
-        and leaves the unsaved marks as they are."""
+        and drops nothing.
+
+        The marks of results in ``regions/`` are written first; one still
+        held is asked about only when the workspace changes or the window
+        closes (and at the close, Leave drops nothing until the panel
+        ends)."""
+        if not self._settle_marks(what, leaving=(what != "a load"),
+                                  closing=closing):
+            return False
+        self._flush_maps_now(what)
         stack = self._current_stack_name
         if not (self._has_unsaved_changes and stack):
             return True
@@ -4709,7 +5296,8 @@ class SegmentStackController:
             self._reselect_loaded()
             return
         if (stack_name == self._current_stack_name
-                and self._labels_volume is not None):
+                and self._labels_volume is not None
+                and not self._loaded_is_stale(stack_name)):
             if self._stack_layers_missing():
                 self._restore_stack_layers("a click on its row")
             else:
@@ -4721,7 +5309,12 @@ class SegmentStackController:
         self._ensure_writable_state()
         record = self.state_manager.get_record(stack_name)
         labels_path = record.get("labels_path", "")
-        if not labels_path or not Path(labels_path).exists():
+        region = self._is_region(record)
+        # a result in regions/ is read through its store: its labels.tif
+        # copy may be missing (over the copy's size limit) or out of date
+        found = (S4REG.has_labels(self.working_dir, record) if region
+                 else bool(labels_path) and Path(labels_path).exists())
+        if not found:
             self.ui.log_output.append(
                 f"[load] labels not found for {stack_name}: "
                 f"{labels_path or '(none)'}")
@@ -4732,21 +5325,24 @@ class SegmentStackController:
         source = record.get("source_stack_path", "")
         if not source or not Path(source).exists():
             source = self._resolve_source_path(stack_name, labels_path)
-        backup = str(Path(labels_path).parent
-                     / (Path(labels_path).stem + "_original.tif"))
+        backup = "" if region else str(
+            Path(labels_path).parent
+            / (Path(labels_path).stem + "_original.tif"))
         # B3b, at REQUEST time: a running map stops and the card
         # clears before the previous stack's df is invalidated
         self._workbench_cells_changed("load")
         token = self._next_token()
-        worker = _StackLoadWorker(stack_name=stack_name,
-                                  labels_path=labels_path,
-                                  source_path=source or "",
-                                  backup_path=backup, token=token)
+        worker = _StackLoadWorker(
+            stack_name=stack_name, labels_path=labels_path,
+            source_path=source or "", backup_path=backup, token=token,
+            region_workspace=str(self.working_dir) if region else "",
+            region_record=record if region else None)
         worker.finished.connect(self._on_load_worker_finished)
         worker.error.connect(self._on_load_worker_error)
         self._load_launch = {"token": token, "stack": stack_name,
                              "workspace": self.working_dir,
-                             "backup": backup}
+                             "backup": backup,
+                             "target": self.state_manager.active_target}
         thread = self._start_step4_thread(
             worker, "_load_in_flight", quit_on=("finished", "error"),
             attr="_load", cleanup=self._after_load_thread)
@@ -4762,7 +5358,9 @@ class SegmentStackController:
         launch = getattr(self, "_load_launch", None) or {}
         return (token != getattr(self, "_load_token", None)
                 or stack_name != launch.get("stack")
-                or launch.get("workspace") != self.working_dir)
+                or launch.get("workspace") != self.working_dir
+                or launch.get("target", self.state_manager.active_target)
+                != self.state_manager.active_target)
 
     def _on_load_worker_finished(self, result, stack_name, token):
         if self._load_is_stale(stack_name, token):
@@ -4839,6 +5437,16 @@ class SegmentStackController:
         self._forget_loaded_state()
         self._labels_volume = result["labels"]
         self._labels_epoch += 1
+        # the labels write this volume is (a Save names it; a write by
+        # another window since then is refused, never overwritten)
+        self._loaded_write_id = result.get("labels_write_id")
+        self._loaded_uid = result.get("segmentation_uid")
+        self._session_high_water = int(result.get("high_water") or 0)
+        self._next_label_id = result.get("next_id")
+        self._held_measure = None
+        # the cells on disk (a mark on any other cell waits for the Save)
+        self._marks_with_cells = {}
+        self._set_disk_ids(result.get("ids"))
         self._current_stack_name = stack_name
         self._sync_loaded_stack_marker()
         self._n_cells = int(result.get("n_cells") or 0)
@@ -4865,6 +5473,24 @@ class SegmentStackController:
               f"{self._n_cells} cells")
 
         csv_path = record.get("qc_features_csv", "")
+        table = result.get("table")
+        if self._is_region(record):
+            csv_path = ""
+            if table is not None:
+                if "feature_state" not in table.columns:
+                    table["feature_state"] = "fresh"
+                self._qc_features_df = table
+                if any(m.stack == stack_name and m.has_unsaved
+                       and m.belongs_to(str(self.working_dir),
+                                        self._loaded_uid)
+                       for m in self._marks_registry().values()):
+                    # changes kept from before (held): shown, not the disk's
+                    self._rejoin_saved_marks()
+                self._last_pca_projected = None
+                self._restore_eda_state()
+                self._open_analysis_dock()
+                self._set_default_plot_view()
+                self._update_tier_summary()
         if csv_path and Path(csv_path).exists():
             from napari_epicycle.fusion_reconstruction.qc_features import (
                 load_patch_csv,
@@ -4881,8 +5507,8 @@ class SegmentStackController:
                                   else None)
         self.ui.show_qc_bar(value=0, text="")
         self.ui.show_mt_status("")
-        orig = self.state_manager.get_record(stack_name).get(
-            "original_labels_path") or ""
+        orig = self._original_labels_file(
+            self.state_manager.get_record(stack_name))
         if not orig or not Path(orig).exists():
             self.ui.show_mt_status(S4T.RESET_NO_BACKUP.format(
                 stack=stack_name))
@@ -4891,6 +5517,32 @@ class SegmentStackController:
     # ------------------------------------------------------------------
     # EDA State Persistence
     # ------------------------------------------------------------------
+
+    def _loaded_is_stale(self, stack_name) -> bool:
+        """The loaded stack's labels in ``regions/`` were written since its
+        load (another window): a click on its row loads them again."""
+        loaded = getattr(self, "_loaded_write_id", None)
+        if not loaded or stack_name != self._current_stack_name:
+            return False
+        record = self.state_manager.get_record(stack_name)
+        if not self._is_region(record):
+            return False
+        now = S4REG.labels_write_id(self.working_dir, record)
+        if now and now != loaded:
+            print(f"[STEP4-LOAD] {stack_name} changed on disk since its "
+                  f"load: loaded again")
+            return True
+        return False
+
+    def _original_labels_file(self, record) -> str:
+        """The labels Reset puts back: a region's ``original_labels_ref``
+        (the backend's output, or the copied result's), else the earlier
+        layout's ``original_labels_path``."""
+        if self._is_region(record):
+            p = S4REG.ws_path(self.working_dir,
+                              record.get("original_labels_ref"))
+            return str(p) if p is not None else ""
+        return record.get("original_labels_path") or ""
 
     def _eda_dir(self) -> Path:
         return Path(self.working_dir) / "artifacts" / "step4" / "eda"
@@ -4946,11 +5598,14 @@ class SegmentStackController:
                 # Spec: additive, older files load without it.
                 "cluster_seed": aw._cluster_seed_spin.value(),
             }
+            if hasattr(aw, "collapsed_groups"):
+                # additive: the folded groups of the feature table
+                ui_state["collapsed_groups"] = aw.collapsed_groups()
 
         try:
             save_eda_state(
                 self._eda_dir(),
-                self._current_stack_name,
+                self._keyed(self._current_stack_name),
                 pca_result=pca_result,
                 pca_scatter_cache=pca_scatter_cache,
                 umap_cache=umap_cache,
@@ -4965,6 +5620,40 @@ class SegmentStackController:
             self.ui.log_output.append(
                 f"[WARN] Failed to save EDA state: {exc}"
             )
+
+    def _flush_maps_now(self, why: str) -> None:
+        """The Workbench's maps (PCA, UMAP, t-SNE, the ticks, the seed)
+        written when the loaded stack is left -- a load, a segmentation
+        switch, a workspace change, leaving Step 4, closing EpiCycle -- the
+        moments its marks are written at, since a Save may never be live.
+
+        Written under the keyed name of the segmentation in scope NOW (the
+        caller runs before the switch or the unload).  Nothing is written
+        with unsaved label edits (the maps follow Save or Discard), under a
+        Step 4 job (a Measure or a Save is replacing the table), while a
+        restored set waits for the Workbench (it is on disk already, and
+        the plot holds only part of it), or when no map was computed."""
+        if (self._qc_features_df is None or not self._current_stack_name
+                or not self.working_dir
+                or getattr(self, "_labels_dirty", False)
+                or _step4_is_locked(self)
+                or getattr(self, "_cached_eda_state", None) is not None):
+            return
+        try:
+            aw = self._analysis_widget
+            pw = self._pw
+            if (getattr(aw, "_pca_result", None) is None
+                    and getattr(pw, "_umap_cache", None) is None
+                    and getattr(pw, "_tsne_cache", None) is None):
+                return
+            import time as _time
+            t0 = _time.perf_counter()
+            self._save_eda_state()
+            print(f"[STEP4-EDA] maps of {self._keyed(self._current_stack_name)}"
+                  f" written before {why} "
+                  f"({(_time.perf_counter() - t0) * 1000:.0f} ms)")
+        except Exception as exc:      # noqa: BLE001 -- a leave never fails
+            print(f"[STEP4-EDA] maps not written before {why}: {exc!r}")
 
     def _restore_eda_state(self):
         """Try to restore cached EDA state from disk."""
@@ -4982,8 +5671,9 @@ class SegmentStackController:
         )
 
         eda_dir = self._eda_dir()
-        npz_path = eda_dir / f"{self._current_stack_name}_eda.npz"
-        json_path = eda_dir / f"{self._current_stack_name}_eda.json"
+        key = self._keyed(self._current_stack_name)
+        npz_path = eda_dir / f"{key}_eda.npz"
+        json_path = eda_dir / f"{key}_eda.json"
         self.ui.log_output.append(
             f"[eda-restore] Looking for: {npz_path.name} "
             f"(exists={npz_path.exists()}), {json_path.name} "
@@ -4991,9 +5681,11 @@ class SegmentStackController:
         )
 
         try:
+            # The same keyed name Save wrote (a second segmentation's
+            # maps live beside the first one's, never under its name).
             result = load_eda_state(
                 eda_dir,
-                self._current_stack_name,
+                key,
                 df=self._qc_features_df,
             )
         except Exception as exc:
@@ -5072,12 +5764,16 @@ class SegmentStackController:
                 aw = self._analysis_widget
                 saved_features = ui_state.get("selected_features")
                 if saved_features:
-                    aw.restore_selected_features(saved_features)
-                    # Set plot widget features for any future recomputation
-                    pw._pca_features = saved_features
+                    self._restore_workbench_ticks(aw, pw, saved_features)
                 saved_transforms = ui_state.get("transforms")
                 if saved_transforms:
-                    aw.restore_transforms(saved_transforms)
+                    # the plot is redrawn once, below
+                    aw.restore_transforms(saved_transforms,
+                                          refresh_plot=False)
+                # a file without the key keeps the folds in memory
+                folds = ui_state.get("collapsed_groups")
+                if folds is not None and hasattr(aw, "restore_collapsed"):
+                    aw.restore_collapsed(folds)
                 # Restore scaling controls
                 scaling = ui_state.get("scaling")
                 if scaling:
@@ -5194,7 +5890,7 @@ class SegmentStackController:
             return
         eda_dir = self._eda_dir()
         for ext in (".npz", ".json"):
-            path = eda_dir / f"{self._current_stack_name}_eda{ext}"
+            path = eda_dir / f"{self._keyed(self._current_stack_name)}_eda{ext}"
             if path.exists():
                 try:
                     path.unlink()
@@ -5333,6 +6029,8 @@ class SegmentStackController:
         self._analysis_widget.unmark_requested.connect(self._unmark)
         self._analysis_widget.undo_mark_requested.connect(self._undo_mark)
         self._analysis_widget.stop_map_requested.connect(self._on_stop_map)
+        self._analysis_widget.pins_changed.connect(
+            self._on_workbench_pins_changed)
 
         # Connect sync viewer colors
         self._analysis_widget.sync_viewer_toggled.connect(
@@ -5344,6 +6042,7 @@ class SegmentStackController:
         pw.labels_selected.connect(self._on_lasso_selection)
         pw.viewer_color_requested.connect(self._on_viewer_color_requested)
         pw.category_selected.connect(self._on_category_selected)
+        self._wb_connect_cells(self._analysis_widget)
 
         # Populate QCPlotWidget with feature data
         if self._qc_features_df is not None:
@@ -5562,10 +6261,156 @@ class SegmentStackController:
                 pca_override = self._cached_eda_state["pca_result"].get(
                     "feature_names"
                 )
-        self._analysis_widget.set_feature_data(
+        # The words the dock cannot know itself: the unit words of this
+        # table's columns (in µm when its Measure recorded a voxel size, in
+        # voxels when it recorded none, unsaid when the Measure predates
+        # the record) and the segmentation's kind word, lowercase as the
+        # state stores it.
+        aw = self._analysis_widget
+        try:
+            from packages.epicycle_io.regions import catalogue_unit
+            words = T_WB().UNIT_WORDS
+            rec = (self.state_manager.get_record(self._current_stack_name)
+                   if self._current_stack_name else {}) or {}
+            known = (S4REG._zyx(rec.get("measured_spacing")) is not None
+                     if "measured_spacing" in rec else None)
+            if hasattr(aw, "set_spacing_known"):
+                aw.set_spacing_known(known)
+            if hasattr(aw, "set_units"):
+                if known is None:
+                    aw.set_units("", "")
+                else:
+                    aw.set_units(
+                        words.get(catalogue_unit("area", known) or "", ""),
+                        words.get(catalogue_unit("axis_major_length", known)
+                                  or "", ""))
+            if hasattr(aw, "set_kind_word"):
+                sm = self.state_manager
+                aw.set_kind_word(
+                    str(sm.target_kind(sm.scope_target) or "").strip())
+        except Exception as exc:      # noqa: BLE001 - words only
+            print(f"[STEP4-UI] Workbench units / kind not set: {exc}")
+        # The pinned features are the workspace's, not the stack's: set
+        # before the table is built, so it is built once.
+        if hasattr(aw, "set_pinned_features"):
+            getter = getattr(self.state_manager, "get_workbench_pins", None)
+            aw.set_pinned_features(getter() if getter else [],
+                                   rebuild=False)
+            self._pins_root = self._workspace_key()
+        aw.set_feature_data(
             self._qc_features_df, exclude_border=True,
             pca_features_override=pca_override,
         )
+        if hasattr(aw, "set_stack_word"):
+            aw.set_stack_word(self._current_stack_name)
+
+    def _workspace_key(self):
+        """The loaded workspace as a comparable key (None with none)."""
+        root = (self.working_dir or "").strip()
+        if not root:
+            return None
+        try:
+            return os.path.normcase(os.path.normpath(root))
+        except Exception:      # noqa: BLE001
+            return root
+
+    def _push_workspace_pins(self) -> None:
+        """The workspace's state was (re)loaded: the Workbench's table
+        shows its pins.  With no stack loaded the table is the last
+        stack's and holds none (a click on it is not saved anywhere)."""
+        aw = self._live_aw()
+        if aw is None or not hasattr(aw, "set_pinned_features"):
+            self._pins_root = None
+            return
+        if self._qc_features_df is None or self._current_stack_name is None:
+            aw.set_pinned_features([])
+            self._pins_root = None
+            return
+        getter = getattr(self.state_manager, "get_workbench_pins", None)
+        aw.set_pinned_features(getter() if getter else [])
+        self._pins_root = self._workspace_key()
+
+    def _on_workbench_pins_changed(self, pins) -> None:
+        """A pin or an unpin in the Workbench's feature table: kept in the
+        workspace's state, written by one save after a burst of clicks.
+
+        Only a table built for the workspace loaded now writes: after a
+        workspace change (or with no stack loaded) the click is put back
+        and a log line says so, so one workspace's pins never land in
+        another's state.  A save refused (the file is newer, or read-only
+        for now) leaves the pin on screen and says in the log that it
+        stays unsaved."""
+        names = [str(p) for p in (pins or [])]
+        if (self._qc_features_df is None or self._current_stack_name is None
+                or self._pins_root is None
+                or self._pins_root != self._workspace_key()):
+            print(f"[WB-PINS] a pin on a table built for another workspace "
+                  f"(or no stack loaded): not saved; the table shows the "
+                  f"workspace's own pins again")
+            self._push_workspace_pins()
+            return
+        sm = self.state_manager
+        setter = getattr(sm, "set_workbench_pins", None)
+        if setter is None:
+            return
+        if self._refuse_newer("Pin"):
+            self._say_pins_unsaved()
+            return
+        if getattr(self, "_adopt_only", False):
+            # the first pin after a read-only adopt is a user action that
+            # saves: load in write mode, register, then keep the pin (the
+            # tick's own path)
+            self._ensure_writable_state()
+            setter(names)
+            self._rescan_stacks(persist=True)
+            self._save_pins()
+            return
+        setter(names)
+        from qtpy.QtCore import QTimer
+        timer = self._pin_save_timer
+        if timer is None:
+            timer = QTimer()
+            timer.setSingleShot(True)
+            timer.setInterval(self._PIN_SAVE_MS)
+            timer.timeout.connect(self._save_pins)
+            self._pin_save_timer = timer
+        timer.start()                     # restarted by every click
+
+    #: A burst of pin clicks is saved once, this long after the last.
+    _PIN_SAVE_MS = 300
+
+    def _flush_pin_save(self) -> None:
+        """Write a pin save that is still waiting (napari's close, a
+        workspace change)."""
+        timer = getattr(self, "_pin_save_timer", None)
+        if timer is None:
+            return
+        try:
+            waiting = timer.isActive()
+            timer.stop()
+        except RuntimeError:
+            return
+        if waiting:
+            self._save_pins()
+
+    def _save_pins(self) -> None:
+        ok = self._persist_state()
+        names = []
+        getter = getattr(self.state_manager, "get_workbench_pins", None)
+        if getter is not None:
+            names = getter()
+        print(f"[WB-PINS] {len(names)} pinned: "
+              f"{'saved' if ok else 'NOT saved'}")
+        if not ok:
+            self._say_pins_unsaved()
+
+    def _say_pins_unsaved(self) -> None:
+        if not self.working_dir:
+            return
+        try:
+            self.ui.log_output.append(f"[state] {T_WB().PIN_UNSAVED}")
+        except Exception:      # noqa: BLE001
+            pass
 
     # ------------------------------------------------------------------
     # Workbench maps on a worker
@@ -6019,11 +6864,13 @@ class SegmentStackController:
         if aw is not None and hasattr(aw, "set_busy_strip"):
             aw.set_busy_strip(None)          # a STOPPED flash goes (LOW-1)
         self._abandon_eda(reason)
+        self._stop_cells_ranking()
         self._mark_history = []
         self._selected_label_ids = []
         self._last_pca_key = None
         self._card_message("")
         self._refresh_selection_card()
+        self._wb_selection_changed("cleared")
         aw = getattr(self, "_analysis_widget", None)
         if aw is not None and hasattr(aw, "clear_map_results"):
             aw.clear_map_results()
@@ -6161,11 +7008,18 @@ class SegmentStackController:
                 self._current_stack_name, labels_path
             )
 
+        region = self._is_region(record)
         csv_dir = Path(self.working_dir) / "artifacts" / "step4" / "qc"
-        csv_dir.mkdir(parents=True, exist_ok=True)
-        csv_path = str(
-            csv_dir / f"{self._current_stack_name}_features.csv"
-        )
+        if region:
+            # the table goes into the region; no features file here; the
+            # worker reads the marks on disk, so every change is written
+            self._flush_marks_now("Measure")
+            csv_path = ""
+        else:
+            csv_dir.mkdir(parents=True, exist_ok=True)
+            csv_path = str(
+                csv_dir / f"{self._current_stack_name}_features.csv"
+            )
 
         # Gather channel configs from UI
         channel_configs = [
@@ -6178,6 +7032,10 @@ class SegmentStackController:
         # change while it runs.
         labels_for_extraction = self._labels_volume.copy()
         border_cells_path = record.get("border_cells_path", "")
+        if region:
+            bp = S4REG.ws_path(self.working_dir,
+                               record.get("border_cells_ref"))
+            border_cells_path = str(bp) if bp is not None else ""
         if border_cells_path and Path(border_cells_path).exists():
             import tifffile
             try:
@@ -6213,15 +7071,22 @@ class SegmentStackController:
         if measured and S4M.same_spacing(measured, rec_sp):
             # Audit D6: the same numbers as the record keep its source.
             measured["source"] = rec_sp.get("source", "user")
-        adj_path = str(Path(csv_path).parent
-                       / f"{self._current_stack_name}_adjacency.csv")
         pendings = getattr(self, "_measure_pendings", None)
         if pendings is None:
             pendings = self._measure_pendings = {}
-        pendings[token] = [(_measure_pending(csv_path, token), csv_path),
-                           (_measure_pending(adj_path, token), adj_path)]
+        if csv_path:
+            adj_path = str(Path(csv_path).parent
+                           / f"{self._current_stack_name}_adjacency.csv")
+            pendings[token] = [
+                (_measure_pending(csv_path, token), csv_path),
+                (_measure_pending(adj_path, token), adj_path)]
         self._measure_launch = {
             "token": token,
+            "region": region,
+            # what a region's table is written against: the labels write
+            # on disk, when the volume measured is that write (no edits)
+            "write_id": (getattr(self, "_loaded_write_id", None)
+                         if region and not self._labels_dirty else None),
             "epoch": self._labels_epoch,
             "stack": self._current_stack_name,
             "spacing": measured,
@@ -6244,7 +7109,8 @@ class SegmentStackController:
             # only; marks made since the last Save stay in memory (carried
             # by the finish, _tiers_dirty) so a Discard still drops them.
             tier_map=None,
-            tier_csv=record.get("qc_features_csv", ""),
+            tier_csv="" if region else record.get("qc_features_csv", ""),
+            tier_region=(str(self.working_dir), record) if region else None,
         )
         if self._launch_measure_worker(worker, token) is None:
             self._restore_measure_widgets()           # re-audit L-d
@@ -6331,7 +7197,9 @@ class SegmentStackController:
             self._drop_measure_pending(token)
             self._pending_border_removal = False          # audit D14
             return
-        if not self._commit_measure_files(stack_name, token):
+        launch = getattr(self, "_measure_launch", None) or {}
+        if not launch.get("region") and \
+                not self._commit_measure_files(stack_name, token):
             self._on_extract_error("the measured files could not be kept",
                                    stack_name)
             return
@@ -6354,6 +7222,10 @@ class SegmentStackController:
         self.ui.show_qc_bar(busy=False)
 
     def _on_extract_finished(self, df, stack_name):
+        adjacency = df.attrs.get("_adjacency_list")
+        region_rec = self.state_manager.get_record(stack_name)
+        region = self._is_region(region_rec)
+        border_removed = False
         # Post-extraction border cell removal (if requested via Re-Extract dialog)
         if getattr(self, "_pending_border_removal", False) and "is_border_cell" in df.columns:
             self._pending_border_removal = False
@@ -6367,6 +7239,11 @@ class SegmentStackController:
                 border_set = set(int(lid) for lid in border_ids)
                 record = self.state_manager.get_record(stack_name)
                 labels_path = record.get("labels_path", "")
+                if region:
+                    # Step 4's own file (the region store keeps the labels)
+                    labels_path = str(self._border_dir(record) / "x.tif")
+                    Path(labels_path).parent.mkdir(parents=True,
+                                                   exist_ok=True)
                 if labels_path:
                     border_volume = np.zeros_like(self._labels_volume)
                     border_mask = np.isin(self._labels_volume, list(border_set))
@@ -6376,11 +7253,16 @@ class SegmentStackController:
                     )
                     import tifffile
                     tifffile.imwrite(border_path, border_volume)
-                    self.state_manager.set_stack_status(
-                        stack_name,
-                        self.state_manager.get_stack_status(stack_name),
-                        border_cells_path=border_path,
-                    )
+                    if region:
+                        self.state_manager.update_record(
+                            stack_name, border_cells_ref=S4REG.ws_ref(
+                                self.working_dir, border_path))
+                    else:
+                        self.state_manager.set_stack_status(
+                            stack_name,
+                            self.state_manager.get_stack_status(stack_name),
+                            border_cells_path=border_path,
+                        )
                     self.ui.log_output.append(
                         f"[re-extract] Border cells saved: {Path(border_path).name}"
                     )
@@ -6390,6 +7272,8 @@ class SegmentStackController:
                 self._labels_volume[mask] = 0
                 self._labels_epoch += 1
                 self._hold_edit_time()
+                self._note_edit("border")
+                border_removed = True
                 self._has_unsaved_changes = True
                 # Update viewer
                 lyr = self._find_labels_layer()
@@ -6402,7 +7286,8 @@ class SegmentStackController:
                 )
                 # Re-save CSV without border cells
                 record = self.state_manager.get_record(stack_name)
-                csv_path = record.get("qc_features_csv", "")
+                csv_path = "" if region else record.get("qc_features_csv",
+                                                        "")
                 if csv_path:
                     from napari_epicycle.fusion_reconstruction.qc_features import (
                         save_patch_csv,
@@ -6417,11 +7302,18 @@ class SegmentStackController:
         # 3's left-merge on re-extraction); gone cells drop, new cells are
         # unmarked.  The measured CSV holds the SAVED marks only; marks
         # made since the last Save stay in memory, unsaved (re-audit M1).
-        kept = _carry_tiers(self._qc_features_df, df)
+        prev = self._qc_features_df
+        kept = _carry_tiers(prev, df)
+        if region:
+            # a cell not on disk never takes the mark a removed cell left
+            # under its id in the marks file
+            self._blank_new_cells(df)
         if not kept and "qc_tier" in df.columns:
             kept = int((df["qc_tier"].fillna("").astype(str) != "").sum())
         if kept:
-            self._tiers_dirty = True
+            if not region:
+                # the earlier layout: Save writes the marks
+                self._tiers_dirty = True
             self.ui.log_output.append(
                 "[measure] " + S4T.MT_TIERS_KEPT.format(k=kept))
 
@@ -6451,18 +7343,67 @@ class SegmentStackController:
         if launch.get("stack") == stack_name:
             fields["measured_spacing"] = launch.get("spacing")
             fields["measured_z_orientation"] = launch.get("z_orientation")
-        self.state_manager.set_stack_status(stack_name, "qc_extracted",
-                                            **fields)
         # the volume this Measure describes (after its border removal)
         self._measured_epoch = self._labels_epoch
-        # Measuring a finalized stack again de-finalizes it.
-        self.state_manager.clear_stack_keys(
-            stack_name, ["finalized_at", "finalized_fingerprint"])
+        # a region's table held for the next Save is not on disk yet: the
+        # state says "measured" only once it is (the Save applies these)
+        written = (not region) or self._keep_region_measure(
+            stack_name, df, adjacency, launch, border_removed, fields)
+        if written:
+            self.state_manager.set_stack_status(stack_name, "qc_extracted",
+                                                **fields)
+            # Measuring a finalized stack again de-finalizes it.
+            self.state_manager.clear_stack_keys(
+                stack_name, ["finalized_at", "finalized_fingerprint"])
         self._persist_state()
         self._update_tier_summary()
         self._update_qc_button_states()
         self._populate_analysis_features()
         self._refresh_stacks()
+
+    def _keep_region_measure(self, stack_name, df, adjacency, launch,
+                             border_removed, fields=None) -> bool:
+        """A region's Measure: written into the region now when it measured
+        the labels on disk (no edit since the load or the last Save, no
+        border removal); else held and written by the next Save, right after
+        the labels it describes (dropped if they are edited again first).
+        True when written now.  A held Measure keeps its record *fields*;
+        the Save that writes its table puts them on the record."""
+        import pandas as pd
+        edges = pd.DataFrame(list(adjacency)) if adjacency else None
+        held = {"df": df, "edges": edges, "epoch": self._labels_epoch,
+                "spacing": launch.get("spacing"),
+                "z_orientation": launch.get("z_orientation"),
+                "stack": stack_name, "fields": dict(fields or {})}
+        wid = launch.get("write_id")
+        if wid and not border_removed and not self._labels_dirty:
+            from ._step4_region_io import _RegionWriteWorker, run_and_wait
+            record = self.state_manager.get_record(stack_name)
+            # the write waits in a local event loop: the Save flag keeps
+            # the panel, the layer and the window close locked until it
+            # ends (the Measure's own flag goes down inside that loop), and
+            # the worker reads copies, never what the panel can change
+            self._set_step4_flag("_save_in_flight", True)
+            try:
+                res = run_and_wait(_RegionWriteWorker(
+                    str(self.working_dir), record, write_id=wid,
+                    measure=dict(held, df=df.copy(),
+                                 labels=self._labels_volume.copy())))
+            finally:
+                self._set_step4_flag("_save_in_flight", False)
+            if res.get("ok"):
+                self._held_measure = None
+                self.ui.log_output.append(
+                    f"[measure] {stack_name}: the table is in regions/")
+                return True
+            print(f"[STEP4-MEASURE] {stack_name}: not written now "
+                  f"({res.get('error')}); held for Save")
+        self._held_measure = held
+        # Save has something to write: the table, after the labels
+        self._labels_dirty = True
+        self.ui.log_output.append(
+            f"[measure] {stack_name}: the table is written by the next Save")
+        return False
 
     def _on_extract_error(self, msg, stack_name=None):
         self.ui.show_qc_bar(value=0, text="")
@@ -6492,16 +7433,20 @@ class SegmentStackController:
         a click or a Clear empties it."""
         self._selected_label_ids = [int(lid) for lid in label_ids]
         pw = self._pw
+        # The plot's note on a Ctrl / Alt lasso is read and cleared on
+        # every selection it sends, before anything can skip it.
+        note = getattr(pw, "last_lasso_delta", None) if pw else None
+        if note is not None:
+            pw.last_lasso_delta = None
         lasso = bool(getattr(pw, "_selected_indices", None))
         picked = bool(getattr(pw, "_selected_categories", None))
         if lasso and self._selected_label_ids:
-            m = len(self._selected_label_ids)
-            self._card_message(T_WB().LASSO_DONE_ONE if m == 1 else
-                               T_WB().LASSO_DONE.format(m=f"{m:,}"), "ok")
+            self._card_message(self._wb_lasso_line(note), "ok")
         elif not picked:
             self._card_message("")
         self._refresh_selection_card()
         self._highlight_selected_in_viewer()
+        self._wb_selection_changed("plot")
 
     def _find_labels_layer(self):
         """Find the stack labels layer in the viewer."""
@@ -6543,6 +7488,434 @@ class SegmentStackController:
             m=f"{len(self._selected_label_ids):,}"), "ok")
         self._refresh_selection_card()
         self._highlight_selected_in_viewer()
+
+    def _wb_selection_changed(self, source: str) -> None:
+        """One door for every change of the Workbench selection.
+
+        Called after the selection was written and the card and viewer
+        refreshed, by every writer: the plot (a lasso, a click, a legend
+        pick, Clear), the histogram gate, and the clear when the cells
+        change.  The same id set twice in a row (a mark re-refreshing the
+        card, a repeated legend emit) goes no further.  The three hooks
+        below are the Workbench's listeners, one per concern; each is a
+        no-op until something needs it."""
+        ids = tuple(int(i) for i in (self._selected_label_ids or ()))
+        if ids == self._wb_last_selection and source != "force":
+            return
+        self._wb_last_selection = ids
+        self._wb_sel_plot(ids, source)
+        self._wb_sel_features(ids, source)
+        self._wb_sel_cells(ids, source)
+
+    def _wb_lasso_line(self, note) -> str:
+        """The card's line after a lasso that left cells selected.
+
+        After a Ctrl+drag or an Alt+drag the plot's note is
+        (``"added"`` | ``"removed"``, count, ids): when it changed at least
+        one cell and its ids are the selection (in any order: the plot
+        sends them in dot order), the line says how many the lasso added
+        or removed; otherwise the plain lasso line."""
+        ids = self._selected_label_ids or []
+        T = T_WB()
+        # the segmentation's kind word, as the stands-out line words it
+        count = T.kind_count(len(ids), getattr(self._analysis_widget,
+                                               "_kind_word", "objects"))
+        if note:
+            kind, k, after = note
+            if k > 0 and sorted(int(i) for i in after) == sorted(ids):
+                if kind == "added":
+                    return T.LASSO_ADDED.format(count=count, k=f"{k:,}")
+                return T.LASSO_REMOVED.format(count=count, k=f"{k:,}")
+        return T.LASSO_DONE.format(count=count)
+
+    def _wb_sel_plot(self, ids: tuple, source: str) -> None:
+        """The plot's listener (no-op: the card's lasso line is written
+        where the plot's selection arrives, ``_on_lasso_selection``)."""
+
+    def _wb_sel_features(self, ids: tuple, source: str) -> None:
+        """The Features tab's listener (the selection in the shapes)."""
+        aw = self._analysis_widget
+        if aw is None or not hasattr(aw, "set_selected_labels"):
+            return
+        try:
+            aw.set_selected_labels(ids)
+        except RuntimeError:          # the dock was deleted under us
+            pass
+
+    def _wb_sel_cells(self, ids: tuple, source: str) -> None:
+        """The Cells tab's listener (the ranking, the card's summary)."""
+        # A pick made BY the Cells tab keeps the comparison it was made
+        # from (nothing is ranked again); its head line says the selection
+        # now differs from the one compared.
+        if source == "cells_tab":
+            aw = self._live_aw()
+            if aw is not None:
+                aw.cells_page.show_live(ids)
+            return
+        self._start_cells_ranking(ids)
+
+    def _live_aw(self):
+        """The Workbench with its Cells tab, or None when there is none or
+        napari's X has deleted it."""
+        aw = getattr(self, "_analysis_widget", None)
+        if aw is None:
+            return None
+        try:
+            from qtpy import sip
+            if sip.isdeleted(aw):
+                return None
+        except Exception:      # noqa: BLE001 -- no sip: trust the object
+            pass
+        return aw if hasattr(aw, "cells_page") else None
+
+    def _wb_step_off(self) -> bool:
+        """Outside Step 4 (the dock shows its inactive line): the Cells
+        tab's picks, its links and Go to do nothing."""
+        aw = getattr(self, "_analysis_widget", None)
+        return (not getattr(self, "_step4_active", False)
+                or bool(getattr(aw, "_step_inactive", False)))
+
+    # ── the Cells tab: its comparison on a worker, its picks, Go to ──
+
+    def _wb_connect_cells(self, aw) -> None:
+        """The Cells tab's, the card's Go to and the Map tab's link signals,
+        and the plot's double-click on a dot (connected by name: a plot
+        without it just has no double-click)."""
+        aw.cells_pick_requested.connect(self._wb_pick_from_cells)
+        aw.go_to_requested.connect(self._go_to_selected)
+        aw.select_label_requested.connect(self._wb_select_label)
+        aw.cells_tab_shown.connect(self._on_cells_tab_shown)
+        aw.feature_ticks_changed.connect(self._wb_cells_ticks_changed)
+        sig = getattr(aw.qc_plot_widget, "dot_double_clicked", None)
+        if sig is not None:
+            sig.connect(self._on_dot_double_clicked)
+
+    def _wb_cells_ticks_changed(self) -> None:
+        """The Features tab's ticks changed: the Cells tab's selection
+        table gains or loses the feature's column (on the main thread,
+        from the live table; the comparison is not run again)."""
+        aw = self._live_aw()
+        df = self._qc_features_df
+        page = getattr(aw, "cells_page", None) if aw is not None else None
+        if page is None or df is None or "label" not in df.columns:
+            return
+        ids = page.base_ids()
+        if not ids:
+            return
+        from ._workbench_rank import selection_table
+        ticked = [f for f in aw.get_selected_features() if f in df.columns]
+        if page.table_columns()[len(T_WB().CELLS_TABLE_COLS):] == ticked:
+            return
+        import time as _time
+        t0 = _time.perf_counter()
+        columns, rows, total = selection_table(df, ids, ticked)
+        if page.set_table(columns, rows, total):
+            print(f"[WB-PERF] Cells tab: {total} rows x {len(ticked)} "
+                  f"ticked columns again in "
+                  f"{(_time.perf_counter() - t0) * 1000:.0f} ms")
+
+    def _wb_set_selection(self, ids, source: str) -> None:
+        """Select ``ids`` the way the gate does (the plot highlights them,
+        the card and the viewer follow), then tell the listeners.  Outside
+        Step 4 it does nothing."""
+        if self._wb_step_off():
+            print(f"[WB-CELLS] a {source} pick outside Step 4: ignored")
+            return
+        self._selected_label_ids = [int(i) for i in ids]
+        pw = self._pw
+        if pw is not None and hasattr(pw, "highlight_labels"):
+            if len(self._selected_label_ids) == 1:
+                # one cell the plot may not show (a border one on the PCA):
+                # the old highlight must not stay
+                pw.highlight_labels([])
+            pw.highlight_labels(list(self._selected_label_ids))
+        self._card_message("")
+        self._refresh_selection_card()
+        self._highlight_selected_in_viewer()
+        self._wb_selection_changed(source)
+
+    def _wb_pick_from_cells(self, ids, step: bool = False) -> None:
+        """Typical / Similar / one step of ◀ ▶ on the Cells tab; a step
+        also brings the viewer to the cell."""
+        ids = [int(i) for i in (ids or ())]
+        if not ids:
+            return
+        print(f"[WB-CELLS] pick of {len(ids)} from the Cells tab"
+              f"{' (step)' if step else ''}")
+        self._wb_set_selection(ids, "cells_tab")
+        if step and not self._wb_step_off():
+            self._go_to_selected()
+
+    def _wb_select_label(self, label_id: int) -> None:
+        """A "select label N" link: that one cell, through the normal
+        selection path."""
+        self._wb_set_selection([int(label_id)], "link")
+
+    def _on_dot_double_clicked(self, label_id) -> None:
+        """A double-click on a plot dot: that cell, and the viewer to it."""
+        if self._wb_step_off():
+            return
+        self._wb_set_selection([int(label_id)], "plot")
+        self._go_to_selected()
+
+    def _go_to_selected(self) -> bool:
+        """◎ Go to: the viewer's slice and view centre to the mean centroid
+        of the selected cells (voxel indices through the labels layer's
+        ``data_to_world``: scale, translate and affine); the zoom stays.
+        False when there is nothing to go to, or outside Step 4."""
+        from ._workbench_rank import centroid_columns
+        if self._wb_step_off():
+            return False
+        viewer = getattr(self, "viewer", None)
+        layer = self._find_labels_layer()
+        df = self._qc_features_df
+        ids = list(self._selected_label_ids or ())
+        if viewer is None or layer is None or df is None or not ids:
+            return False
+        cols = centroid_columns(df.columns)
+        if cols is None or "label" not in df.columns:
+            return False
+        import pandas as pd
+        rows = df.loc[df["label"].isin(ids), cols]
+        vals = rows.apply(pd.to_numeric, errors="coerce").to_numpy(float)
+        vals = vals[np.all(np.isfinite(vals), axis=1)]
+        if not len(vals):
+            return False
+        point = vals.mean(axis=0)
+        ndim = int(getattr(layer, "ndim", len(point)))
+        if ndim < len(point):
+            point = point[-ndim:]
+        elif ndim > len(point):
+            # leading axes (time, channel) stay where the viewer is
+            try:
+                here = np.asarray(layer.world_to_data(
+                    viewer.dims.point[-ndim:]), float)
+            except Exception:      # noqa: BLE001
+                here = np.zeros(ndim)
+            point = np.concatenate([here[:ndim - len(point)], point])
+        world = np.asarray(layer.data_to_world(point), float)
+        offset = int(viewer.dims.ndim) - len(world)
+        displayed = [int(a) for a in viewer.dims.displayed]
+        for j, w in enumerate(world):
+            axis = offset + j
+            if axis >= 0 and axis not in displayed:
+                viewer.dims.set_point(axis, float(w))
+        centre = tuple(float(world[a - offset]) for a in displayed
+                       if 0 <= a - offset < len(world))
+        if centre:
+            viewer.camera.center = centre
+        print(f"[WB-GOTO] {len(ids)} cell(s) -> world "
+              f"{tuple(round(float(w), 2) for w in world)}")
+        return True
+
+    def _cells_rank_inputs(self, ids) -> Optional[dict]:
+        """A copy of the columns the comparison reads (main thread: one
+        column copy, no statistics).  The PCA scores are row-aligned with
+        the table (the plot's own rule): used only when their length is
+        the table's."""
+        from ._workbench_rank import rankable
+        aw = self._live_aw()
+        df = self._qc_features_df
+        if aw is None or df is None or "label" not in df.columns:
+            return None
+        features = rankable(f for f in getattr(aw, "_feature_names", []) or []
+                            if f in df.columns)
+        ticked = [f for f in (aw.get_selected_features()
+                              if hasattr(aw, "get_selected_features")
+                              else []) if f in df.columns]
+        keep = ["label"] + [c for c in ("qc_tier", "cluster_id",
+                                        "label_status", "is_border_cell")
+                            if c in df.columns]
+        cols = list(dict.fromkeys(keep + features + ticked))
+        inputs = {"frame": df[cols].copy(), "selected": list(ids),
+                  "features": features, "ticked": ticked,
+                  "pca_state": "none"}
+        proj = getattr(self, "_last_pca_projected", None)
+        if proj is not None and getattr(aw, "_pca_result", None) is not None:
+            if getattr(aw, "_embeddings_stale", False):
+                inputs["pca_state"] = "stale"
+            elif len(proj) == len(df):
+                inputs["pca_state"] = "ok"
+                inputs["pca_scores"] = np.array(proj, dtype=float, copy=True)
+                inputs["pca_labels"] = df["label"].to_numpy().copy()
+        return inputs
+
+    def _start_cells_ranking(self, ids) -> None:
+        """Compare the selection with the rest on the Cells tab's worker.
+        A newer selection makes an older answer stale (the token); a run
+        still going is asked to stop and the newest request waits for it."""
+        aw = self._live_aw()
+        if aw is None:
+            return
+        self._rank_serial = int(getattr(self, "_rank_serial", 0)) + 1
+        token = (self._current_stack_name, self._rank_serial)
+        self._rank_token = token
+        self._rank_pending = None
+        self._rank_card_text = None
+        worker = getattr(self, "_rank_worker", None)
+        if worker is not None:
+            worker.request_cancel()
+        self._rank_waiting = None
+        ids = [int(i) for i in (ids or ())]
+        if not ids or self._qc_features_df is None:
+            aw.cells_page.show_none()
+            return
+        m = len(ids)
+        line = aw.sel_msg_label.text()
+        if line.startswith(T_WB().LASSO_DONE.split("{")[0]):
+            # the card says this selection's lasso line (plain, or with
+            # what it added / removed): once the comparison lands it may
+            # name what stands out, if the card still says exactly that
+            self._rank_card_text = line
+        aw.cells_page.show_pending(m)
+        if self._rank_card_text is None and not aw.cells_tab_in_front():
+            # nobody looks yet: compared when the Cells tab is shown
+            self._rank_waiting = ids
+            return
+        self._run_cells_ranking(ids, token)
+
+    def _on_cells_tab_shown(self) -> None:
+        """The Cells tab came to the front: compare a selection that
+        waited for it."""
+        ids = getattr(self, "_rank_waiting", None)
+        token = getattr(self, "_rank_token", None)
+        self._rank_waiting = None
+        if ids and token is not None:
+            self._run_cells_ranking(ids, token)
+
+    def _run_cells_ranking(self, ids, token) -> None:
+        aw = self._live_aw()
+        if aw is None:
+            return
+        import time as _time
+        t0 = _time.perf_counter()
+        inputs = self._cells_rank_inputs(ids)
+        if inputs is None:
+            aw.cells_page.show_none()
+            return
+        print(f"[WB-PERF] Cells tab: columns copied for the worker in "
+              f"{(_time.perf_counter() - t0) * 1000:.0f} ms "
+              f"({inputs['frame'].shape[0]} x {inputs['frame'].shape[1]})")
+        if getattr(self, "_rank_thread", None) is not None:
+            self._rank_pending = (inputs, token)
+            return
+        self._launch_rank_worker(inputs, token)
+
+    def _launch_rank_worker(self, inputs: dict, token) -> None:
+        from ._workbench_cells import RankWorker, keep_rank_thread
+        worker = RankWorker(inputs, token)
+        thread = QThread()
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._on_rank_finished)
+        worker.finished.connect(thread.quit)
+        thread.finished.connect(self._on_rank_thread_done)
+        self._rank_thread = thread
+        self._rank_worker = worker
+        keep_rank_thread(thread, worker)   # never deleted while it runs
+        thread.start()
+
+    def _on_rank_thread_done(self) -> None:
+        """The comparison's thread ended: retire it, start the newest
+        request that waited for it."""
+        thread = getattr(self, "_rank_thread", None)
+        self._retire_thread(thread)
+        self._rank_thread = None
+        self._rank_worker = None
+        pending = getattr(self, "_rank_pending", None)
+        self._rank_pending = None
+        if pending is not None and pending[1] == getattr(
+                self, "_rank_token", None):
+            self._launch_rank_worker(*pending)
+
+    def _on_rank_finished(self, result) -> None:
+        """A comparison landed: the Cells tab shows it; the card's lasso
+        line names what stands out, only while it still says the lasso
+        line of this same selection."""
+        token = result.get("token")
+        if token != getattr(self, "_rank_token", None):
+            print("[WB-CELLS] a stale comparison was dropped")
+            return
+        aw = self._live_aw()
+        if aw is None:
+            return
+        if result.get("error"):
+            print(f"[WB-CELLS] comparison failed: {result['error']}")
+            aw.cells_page.show_none()
+            return
+        if result.get("cancelled"):
+            return
+        print(f"[WB-PERF] Cells tab: {len(result.get('rows') or [])} "
+              f"differences of {result.get('k', 0)} vs {result.get('n', 0)} "
+              f"cells on the worker in {result.get('seconds', 0.0):.2f} s")
+        aw.cells_page.show_result(result)
+        expected = getattr(self, "_rank_card_text", None)
+        self._rank_card_text = None
+        if (expected and aw.sel_msg_label.text() == expected
+                and not getattr(aw, "_locked_job", None)
+                and not getattr(aw, "_step_inactive", False)):
+            from functools import partial
+
+            from ._workbench_rank import lasso_note, stands_out_sentence
+            from ._workbench_text import kind_count
+            # the card fits the sentence to its one line (and again when
+            # its width changes): the builder is handed over, not a text
+            refit = partial(
+                stands_out_sentence,
+                kind_count(len(self._selected_label_ids or ()),
+                           getattr(aw, "_kind_word", "objects")),
+                result.get("rows") or [], lasso_note(expected))
+            if refit():
+                aw.show_card_stands_out("", refit=refit)
+
+    def _stop_cells_ranking(self, *, wait: bool = False) -> None:
+        """No comparison answer lands after this: the token goes, a waiting
+        request is dropped, the running one is asked to stop.  ``wait``
+        (napari's close): its slots are disconnected and the thread is
+        quit and waited for (3 s; parked if it is still running)."""
+        self._rank_token = None
+        self._rank_pending = None
+        self._rank_waiting = None
+        self._rank_card_text = None
+        worker = getattr(self, "_rank_worker", None)
+        thread = getattr(self, "_rank_thread", None)
+        if worker is not None:
+            worker.request_cancel()
+        if not wait or thread is None:
+            return
+        if worker is not None:
+            _disconnect_all_signals(worker)
+        try:
+            thread.finished.disconnect()
+        except (TypeError, RuntimeError):
+            pass
+        from ._workbench_cells import stop_rank_thread
+        if not stop_rank_thread(thread):
+            _LIVE_STEP4_THREADS.add((thread, worker))
+            print("[WB-CELLS] shutdown: the comparison is still running; "
+                  "parked")
+        self._retire_thread(thread)
+        self._rank_thread = None
+        self._rank_worker = None
+
+    def _cells_refresh_marks(self) -> None:
+        """After a mark (G / B / Unmark / Undo): the Cells tab's selection
+        table shows the live marks (its Mark column only; nothing is
+        compared again)."""
+        aw = self._live_aw()
+        df = self._qc_features_df
+        if aw is None or df is None or "label" not in df.columns:
+            return
+        labels = aw.cells_page.selection_model.labels()
+        if not labels:
+            return
+        from napari_epicycle.fusion_reconstruction.qc_plot_widget import (
+            wb_tier_buckets,
+        )
+        rows = df.loc[df["label"].isin(labels)]
+        words = dict(zip((int(v) for v in rows["label"].tolist()),
+                         (str(w) for w in wb_tier_buckets(rows))))
+        aw.cells_page.refresh_marks(words)
 
     def _highlight_selected_in_viewer(self):
         """Isolate lasso-selected labels in the viewer.
@@ -6617,6 +7990,7 @@ class SegmentStackController:
         self._selected_label_ids = [int(lid) for lid in label_ids]
         self._refresh_selection_card()
         self._highlight_selected_in_viewer()
+        self._wb_selection_changed("gate")
         # Highlight in QC plot
         pw = self._pw
         if hasattr(pw, "highlight_labels"):
@@ -6864,12 +8238,18 @@ class SegmentStackController:
             df["qc_tier"] = ""
         labels = [int(v) for v in df.loc[mask, "label"].tolist()]
         before = list(df.loc[mask, "qc_tier"].tolist())
+        region = self._loaded_is_region()
+        if region and not self._write_marks(
+                [(labels, tier, dict(zip(labels, before)))]):
+            return
         history = getattr(self, "_mark_history", None)
         if history is None:
             history = self._mark_history = []
         history.append((labels, before))
         df.loc[mask, "qc_tier"] = tier
-        self._tiers_dirty = True
+        if not region:
+            # the earlier layout: Save writes the marks
+            self._tiers_dirty = True
         n = int(mask.sum())
         print(f"[STEP4-MARK] {n} labels -> {tier or 'unassigned'}")
         self._refresh_after_marks()
@@ -6892,15 +8272,29 @@ class SegmentStackController:
             self._card_message(T_WB().UNDO_EMPTY, "warn")
             self._wb_sync_mark_state()
             return
-        labels, before = history.pop()
+        labels, before = history[-1]
         df = self._qc_features_df
         back = dict(zip(labels, before))
+        region = self._loaded_is_region()
+        if region:
+            now = dict(zip(df["label"].astype(int), df["qc_tier"])) \
+                if "qc_tier" in df.columns else {}
+            groups = {}
+            for lab, old in back.items():
+                groups.setdefault(old if isinstance(old, str) else "",
+                                  []).append(int(lab))
+            if not self._write_marks(
+                    [(labs, old, {lab: now.get(lab, "") for lab in labs})
+                     for old, labs in sorted(groups.items())]):
+                return
+        history.pop()
         mask = df["label"].isin(list(back))
         if "qc_tier" not in df.columns:
             df["qc_tier"] = ""
         df.loc[mask, "qc_tier"] = [back.get(int(v), "")
                                    for v in df.loc[mask, "label"]]
-        self._tiers_dirty = True
+        if not region:
+            self._tiers_dirty = True
         print(f"[STEP4-MARK] undo: {len(labels)} labels restored")
         self._refresh_after_marks()
         self._card_message(
@@ -6918,6 +8312,7 @@ class SegmentStackController:
                 pw.set_features(self._qc_features_df, preserve_caches=True)
         self._update_tier_summary()
         self._refresh_selection_card()
+        self._cells_refresh_marks()
         try:
             self._update_qc_button_states()
         except Exception as exc:      # noqa: BLE001
@@ -7035,6 +8430,7 @@ class SegmentStackController:
         self._labels_volume[mask] = 0
         self._labels_epoch += 1
         self._hold_edit_time()
+        self._note_edit("remove")
         if "label_status" not in self._qc_features_df.columns:
             self._qc_features_df["label_status"] = "active"
         self._qc_features_df.loc[bad_mask, "label_status"] = "deleted"
@@ -7135,6 +8531,7 @@ class SegmentStackController:
                 pending["_stack"] = self._current_stack_name
         else:
             self._hold_edit_time()
+        self._note_edit("edit")
         self._labels_dirty = True
         lyr = self._find_labels_layer()
         if lyr is not None:
@@ -7158,7 +8555,10 @@ class SegmentStackController:
         as far as the files go (F11): both are written to temp files in
         their own folders first, then replaced.  A failure unlinks the
         temp files, so nothing is overwritten, and raises.  Returns the
-        summary parts for the status line."""
+        summary parts for the status line.  A stack whose result is in
+        ``regions/`` is written through the region store instead."""
+        if self._is_region(record):
+            return self._write_region_files(stack_name, record, tag)
         import tifffile
         from napari_epicycle.fusion_reconstruction.qc_features import (
             save_patch_csv,
@@ -7260,6 +8660,15 @@ class SegmentStackController:
     def _save_failed(self, stack_name, exc) -> bool:
         self.ui.log_output.append(f"[ERROR] save {stack_name}: {exc}")
         print(f"[STEP4-SAVE] {stack_name}: FAILED {exc}")
+        if isinstance(exc, StaleSave):
+            # changed elsewhere since the load: this Save would undo it
+            self.ui.show_mt_status(S4T.LABELS_STALE.format(stack=stack_name))
+            return False
+        if isinstance(exc, PartialSave):
+            # the cells were written, the measurements were not
+            self.ui.show_mt_status(S4T.MT_SAVE_PARTIAL.format(
+                stack=stack_name))
+            return False
         self.ui.show_mt_status(S4T.MT_SAVE_FAILED.format(stack=stack_name))
         return False
 
@@ -7345,7 +8754,12 @@ class SegmentStackController:
         self._undo_slot = None
         self.ui.log_output.append(
             f"[save] {stack}: {' + '.join(saved) or 'nothing written'}")
-        self.ui.show_mt_status(S4T.MT_SAVED.format(stack=stack))
+        if self._held_marks_of(stack):
+            # the cells are saved; never a plain "Saved" beside held marks
+            self.ui.show_mt_status(S4T.MT_SAVED_MARKS_HELD.format(
+                stack=stack))
+        else:
+            self.ui.show_mt_status(S4T.MT_SAVED.format(stack=stack))
         self._refresh_mt_panel()
         # a saved CSV / labels file: the row's cell count, the bucket counts
         # and the overlay on the pictures follow the disk (the refresh
@@ -7436,6 +8850,7 @@ class SegmentStackController:
             return
         was = self._labels_dirty
         self._labels_dirty = True
+        self._note_edit("paint")
         self._hold_edit_time()
         # refresh ③ on the first unsaved paint, and on the first paint after
         # a Measure (its measurements turn stale now)
@@ -7487,6 +8902,7 @@ class SegmentStackController:
         pending.update(smoothed_at=now, n_thin_kept=n_thin,
                        labels_changed_at=now,
                        _stack=self._current_stack_name)
+        self._note_edit("smooth")
         self._labels_dirty = True
 
         self.ui.show_qc_bar(value=100, text=S4T.QC_BAR_IDLE)
@@ -7537,6 +8953,12 @@ class SegmentStackController:
         if self._refuse_while_locked("Finalize"):
             return False
         stack = self._current_stack_name
+        # Finalize records the marks file as it is: every mark on it first
+        self._flush_marks_now("Finalize")
+        if self._held_marks_of(stack):
+            self.ui.show_mt_status(S4T.FINALIZE_MARKS_HELD.format(
+                stack=stack))
+            return False
 
         from ..ui_shell.theme import themed_confirm
         if not themed_confirm(
@@ -7571,9 +8993,17 @@ class SegmentStackController:
 
             fields = dict(self._held_edit_fields(stack))
             fields["finalized_at"] = datetime.now(timezone.utc).isoformat()
+            # the files as written now (a region's copies are rewritten by
+            # every labels or table write, so a later edit is caught)
+            now_rec = self.state_manager.get_record(stack)
             fields["finalized_fingerprint"] = S4M.finalized_fingerprint(
-                record.get("labels_path", ""),
-                record.get("qc_features_csv", ""))
+                now_rec.get("labels_path", ""),
+                now_rec.get("qc_features_csv", ""))
+            if self._is_region(now_rec):
+                fields["finalized_ids"] = {
+                    "labels": now_rec.get("labels_write_id"),
+                    "table": now_rec.get("table_write_id"),
+                    "marks": now_rec.get("marks_sig")}
             self.state_manager.set_stack_status(stack, "finalized", **fields)
             if not self._persist_state():
                 self.state_manager.restore_record(stack, record)   # D5
@@ -7602,22 +9032,36 @@ class SegmentStackController:
             if Path(name).suffix.lower() not in S4R.STACK_SUFFIXES:
                 continue
             records[name] = self.state_manager.get_record(name)
+        dirty = (self._labels_dirty if self._loaded_is_region()
+                 else self._has_unsaved_changes)
         unsaved = (self._current_stack_name
-                   if self._labels_volume is not None
-                   and self._has_unsaved_changes else None)
+                   if self._labels_volume is not None and dirty else None)
         rows = S4R.export_rows(records, unsaved=unsaved)
+        held = {m.stack for m in self._held_marks()}
         for r in rows:
+            if r["name"] in held and r.get("can_go"):
+                # the file lacks marks the panel shows: not exported yet
+                r["can_go"], r["why"] = False, S4T.EXPORT_ROW_WHY_MARKS_HELD
             if r.get("legacy_finalized"):
                 self.ui.log_output.append(
                     f"[export] {r['name']} was finalized before Finalize "
                     f"recorded its files; it is taken as it is")
+        if held:
+            rows.sort(key=lambda r: (not r["can_go"], r["name"].casefold()))
         return rows
 
     def _refresh_export_window(self, keep_ticks=False):
         dlg = getattr(self.ui, "export_dialog", None)
         if dlg is None:
             return
+        # the marks of the last second reach the file before it is read
+        self._flush_marks_now("the Export window")
         rows = self._export_rows()
+        sm = self.state_manager
+        if hasattr(dlg, "set_target_line"):
+            dlg.set_target_line(S4T.EXPORT_TARGET_LINE.format(
+                target=sm.target_name()) if len(sm.target_order()) > 1
+                else "")
         dlg.set_rows(rows, keep_unticked=keep_ticks)
         loaded = (self._current_stack_name
                   if self._labels_volume is not None else None)
@@ -7640,6 +9084,17 @@ class SegmentStackController:
         print(f"[STEP4-UI] export window: {len(rows)} rows, "
               f"{sum(1 for r in rows if r['can_go'])} can go")
 
+    def _export_default_name(self, date: str, n: int) -> str:
+        """Today's file name with one segmentation; from the second on it
+        names the segmentation it exports, by the name the window shows
+        (as a file-name word)."""
+        sm = self.state_manager
+        if len(sm.target_order()) > 1:
+            return S4T.EXPORT_DEFAULT_NAME_TARGET.format(
+                target=S4TG.file_word(sm.target_name(), sm.active_target),
+                date=date, n=n)
+        return S4T.EXPORT_DEFAULT_NAME.format(date=date, n=n)
+
     def _open_export_window(self):
         """Export…: workspace-wide, live with nothing loaded."""
         if self._refuse_while_locked("Export"):
@@ -7657,6 +9112,8 @@ class SegmentStackController:
             return
         if not self.working_dir:
             return
+        # the marks of the last second reach the file before it is read
+        self._flush_marks_now("Export")
         dlg = getattr(self.ui, "export_dialog", None)
         rows = {r["name"]: r for r in self._export_rows()}
         ticked = (dlg.ticked_names() if dlg is not None
@@ -7687,13 +9144,25 @@ class SegmentStackController:
         )
         csv_paths, stack_names = [], []
         for name in names:
-            csv = self.state_manager.get_record(name).get("qc_features_csv")
-            csv_paths.append(csv)
+            rec = self.state_manager.get_record(name)
+            if self._is_region(rec):
+                # the region's table with its saved marks (read_table)
+                store = self._region_store(rec)
+                table = S4REG.read_step4_table(store, self.working_dir) \
+                    if store is not None else None
+                if table is None:
+                    self._refresh_export_window(keep_ticks=True)
+                    self._export_status(S4T.EXPORT_ROWS_CHANGED)
+                    return
+                csv_paths.append(table)
+            else:
+                csv_paths.append(rec.get("qc_features_csv"))
             stack_names.append(name)
         per_stack_cols = {}
         for csv_path, sname in zip(csv_paths, stack_names):
-            per_stack_cols[sname] = set(pd.read_csv(csv_path,
-                                                    nrows=0).columns)
+            per_stack_cols[sname] = (
+                set(csv_path.columns) if isinstance(csv_path, pd.DataFrame)
+                else set(pd.read_csv(csv_path, nrows=0).columns))
         all_cols = list(per_stack_cols.values())
         shared_cols = set.intersection(*all_cols) if all_cols else set()
         union_cols = set.union(*all_cols) if all_cols else set()
@@ -7712,8 +9181,8 @@ class SegmentStackController:
         from datetime import date as _date
         default_name = str(
             Path(self.working_dir) / "artifacts" / "step4" / "exports"
-            / S4T.EXPORT_DEFAULT_NAME.format(date=_date.today().isoformat(),
-                                             n=len(names)))
+            / self._export_default_name(_date.today().isoformat(),
+                                        len(names)))
         path, _ = QFileDialog.getSaveFileName(
             None, S4T.EXPORT_FILE_TITLE, default_name, "CSV Files (*.csv)")
         if not path:
@@ -7826,8 +9295,7 @@ class SegmentStackController:
                 f"({labels_path or '(none)'})")
             self._export_status(S4T.EXPORT_MESH_FAILED)
             return
-        mesh_dir = (Path(self.working_dir) / "artifacts" / "step4" / "meshes"
-                    / stack)
+        mesh_dir = self._mesh_dir(stack)
         spacing = self._get_spacing()
         n_labels = int(getattr(self, "_n_cells", 0) or 0) or (
             len(np.unique(self._labels_volume)) - 1)
@@ -7962,16 +9430,23 @@ print("SKIPPED_IDS:" + ",".join(str(i) for i in _skipped))
         """Restore the original reconstruction mask (undo all edits)."""
         if not self._current_stack_name:
             return
+        # a running job, a newer state file, or results not copied yet
+        # (read-only): refused, like every other change
+        if self._refuse_while_locked("Reset"):
+            return
         record = self.state_manager.get_record(self._current_stack_name)
-        original_path = record.get("original_labels_path", "")
+        original_path = self._original_labels_file(record)
         if not original_path or not Path(original_path).exists():
             self.ui.show_mt_status(S4T.RESET_NO_BACKUP.format(
                 stack=self._current_stack_name))
             return
-
-        if _step4_is_locked(self):
-            self.ui.log_output.append(
-                "[reset] refused: a Step 4 job is running")
+        region = self._is_region(record)
+        if region and record.get("original_uid") and \
+                record.get("segmentation_uid") != record.get("original_uid"):
+            # the original belongs to another segmentation of this stack:
+            # putting it back would mix two segmentations' cell ids
+            self.ui.show_mt_status(S4T.RESET_OTHER_SEGMENTATION.format(
+                stack=self._current_stack_name))
             return
         self._ensure_writable_state()
 
@@ -7987,6 +9462,10 @@ print("SKIPPED_IDS:" + ",".join(str(i) for i in _skipped))
         import shutil
         import tifffile
         stack = self._current_stack_name
+        if region:
+            if not self._reset_region(stack, record, original_path):
+                return
+            return self._after_reset(stack, record, original_path)
         labels_path = record.get("labels_path", "")
         # Atomic: copy the original next to the labels, then replace (F5).
         tmp = labels_path + ".tmp"
@@ -8003,6 +9482,49 @@ print("SKIPPED_IDS:" + ",".join(str(i) for i in _skipped))
             self.ui.show_mt_status(S4T.MT_RESET_FAILED.format(stack=stack))
             return
         self._labels_volume = volume
+        return self._after_reset(stack, record, original_path)
+
+    def _reset_region(self, stack, record, original_path) -> bool:
+        """Write the original back into the region (reason ``reset``), on a
+        worker.  False (and the status line said why) when it failed."""
+        import tifffile
+        from ._step4_region_io import _RegionWriteWorker, run_and_wait
+        try:
+            volume = tifffile.imread(original_path)
+        except Exception as exc:      # noqa: BLE001
+            self.ui.log_output.append(f"[ERROR] reset {stack}: {exc}")
+            self.ui.show_mt_status(S4T.MT_RESET_FAILED.format(stack=stack))
+            return False
+        # one writer of the folder at a time: the marks first
+        self._flush_marks_now("Reset")
+        self._set_step4_flag("_save_in_flight", True)
+        try:
+            res = run_and_wait(_RegionWriteWorker(
+                str(self.working_dir), record, volume=volume,
+                reason="reset", renumber=False,
+                write_id=getattr(self, "_loaded_write_id", None)
+                or record.get("labels_write_id")))
+        finally:
+            self._set_step4_flag("_save_in_flight", False)
+        if res.get("stale"):
+            self.ui.show_mt_status(S4T.RESET_STALE.format(stack=stack))
+            return False
+        if not res.get("ok"):
+            self.ui.log_output.append(
+                f"[ERROR] reset {stack}: {res.get('error')}")
+            self.ui.show_mt_status(S4T.MT_RESET_FAILED.format(stack=stack))
+            return False
+        self._labels_volume = volume
+        self._loaded_write_id = res.get("write_id")
+        self._held_measure = None
+        self._edit_kinds = set()
+        # the cells drawn since the last Save are gone, and their marks
+        self._marks_with_cells = {}
+        if res.get("ids") is not None:
+            self._set_disk_ids(res.get("ids"))
+        return True
+
+    def _after_reset(self, stack, record, original_path):
         self._labels_epoch += 1
         self._qc_features_df = None
         self._last_pca_projected = None
@@ -8047,7 +9569,20 @@ print("SKIPPED_IDS:" + ",".join(str(i) for i in _skipped))
         napari may still keep the window open).  True lets the window
         close; False keeps it open (the user chose Stay, or the save
         failed).  If the question itself fails, the user is asked whether
-        to close anyway, so the window is never trapped."""
+        to close anyway, so the window is never trapped.
+
+        A close while a Save is writing, or while the one-time copy of
+        earlier results runs, keeps the window open (it finishes; the user
+        closes again) -- never a half-written result."""
+        if getattr(self, "_migrate_running", False) is True:
+            print("[APP-CLOSE] step 4: the copy is running; the window stays")
+            self._close_refused(S4T.CLOSE_WHILE_COPYING)
+            return False
+        if getattr(self, "_save_in_flight", False) is True:
+            stack = self._current_stack_name or ""
+            print("[APP-CLOSE] step 4: a Save is writing; the window stays")
+            self._close_refused(S4T.CLOSE_WHILE_SAVING.format(stack=stack))
+            return False
         try:
             return bool(self._settle_unsaved("closing EpiCycle",
                                              closing=True))
@@ -8063,6 +9598,17 @@ print("SKIPPED_IDS:" + ",".join(str(i) for i in _skipped))
                 accent="green", default="no",
             ))
 
+    def _close_refused(self, text: str) -> None:
+        """Why the window stays open: in the log and ③'s status line, and
+        in a notice, since those sections may be folded away."""
+        self.ui.log_output.append(text)
+        self.ui.show_mt_status(text)
+        try:
+            TH.themed_notice(self.ui, "Closing EpiCycle", text,
+                             accent="green")
+        except Exception as exc:      # noqa: BLE001
+            print(f"[APP-CLOSE] notice not shown: {exc!r}")
+
     def on_step_exit(self):
         """Called when user navigates away from Step 4.  Returns False to
         STOP the step change (F23 / audit D13: the save before leaving
@@ -8073,6 +9619,9 @@ print("SKIPPED_IDS:" + ",".join(str(i) for i in _skipped))
             print(f"[STEP4-LOCK] step exit refused while "
                   f"{self._running_flag_names()}")
             return False
+        if not self._settle_marks("leaving Step 4", leaving=True):
+            return False
+        self._flush_maps_now("leaving Step 4")
         if self._has_unsaved_changes:
             from ..ui_shell.theme import themed_confirm
             if themed_confirm(
@@ -8111,7 +9660,8 @@ print("SKIPPED_IDS:" + ",".join(str(i) for i in _skipped))
                 aw.set_step_inactive(True)                  # K7
             except RuntimeError:
                 pass
-        if self.state_manager and not getattr(self, "_adopt_only", False):
+        if self.state_manager and not getattr(self, "_adopt_only", False) \
+                and not self._state_is_newer():
             # An exit after a read-only adopt writes nothing (L12).
             self._persist_state()
         llm = getattr(self, "layer_lifecycle_manager", None)

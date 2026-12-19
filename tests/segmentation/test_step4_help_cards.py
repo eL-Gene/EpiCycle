@@ -40,6 +40,7 @@ def _expected():
     return [
         (T.SESSION_WORKSPACE_TITLE, s, {"card": "workspace"}),
         (T.SESSION_STACKS_TITLE, s, {"card": "where-the-stacks-come-from"}),
+        (T.TARGETS_TITLE, s, {"card": U.CARD_SESSION_TARGETS}),
         (T.SEG_MODEL_TITLE, g, {"card": "model"}),
         (T.SEG_STACKS_TITLE, g, {"card": "the-buttons"}),
         (T.SEG_SETTINGS_TITLE, g, {"card": "start-from"}),
@@ -52,11 +53,12 @@ def _expected():
 
 
 def test_each_question_mark_opens_its_card(w, monkeypatch):
-    """The ten ``?``s, in build order: the guide, the card (or Fix by
-    hand's section) and Step 4's green."""
+    """The eleven ``?``s, in build order (Session's Segmentations block
+    has the third): the guide, the card (or Fix by hand's section) and
+    Step 4's green."""
     from napari_epicycle.ui_shell.theme import STEP4_ACCENT
     calls = _calls(monkeypatch)
-    assert len(w._help_buttons) == 10, w._help_buttons
+    assert len(w._help_buttons) == 11, w._help_buttons
     for btn, _guide in w._help_buttons:
         btn.click()
     got = [(t, p, kw) for t, p, _a, kw in calls]

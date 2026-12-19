@@ -42,6 +42,8 @@ shape line (the "made by" chip), help key ``row_made_by``; the ⓘ's help key
 is ``row_info``.  Step 4 sets neither, so its rows paint as before.
 
 Step 3's R7 knob, defaulting to Step 4's behaviour: a wide record's
+``"targets_line"`` (Step 4, from a stack's second segmentation on) is one
+dim line under line 3 naming each segmentation's status of the stack.
 ``"line3"`` is a mono line under line 2 (Session's voxel size), in the
 palette's ``"warn"`` colour when ``"line3_warn"`` is set (the amber
 "voxels").  Step 4's records never carry it.
@@ -438,6 +440,12 @@ class StackRowDelegate(QStyledItemDelegate):
                     # line instead of misleading half a number
                     g["lines"]["l3tail"] = QRect(x, y, mid_w, h3)
                     y += h3 + GAP
+            if rec.get("targets_line"):
+                # Step 4: each segmentation's status of this stack, one
+                # name and dot per segmentation, when there are several
+                h4 = QFontMetrics(f["word_small"]).height()
+                g["lines"]["l_targets"] = QRect(x, y, mid_w, h4)
+                y += h4 + GAP
             tiers = rec.get("tier_counts") or ()
             if tiers:
                 # Step 3 (A2): dot · number · word per tier, what fits
@@ -866,6 +874,14 @@ class StackRowDelegate(QStyledItemDelegate):
                               l3_text.height()),
                         int(Qt.AlignLeft | Qt.AlignVCenter),
                         sfm3.elidedText(str(tail3), Qt.ElideRight, room))
+            lt = g["lines"].get("l_targets")
+            if lt is not None:
+                painter.setFont(f["word_small"])
+                painter.setPen(_DIM)
+                painter.drawText(lt, int(Qt.AlignLeft | Qt.AlignVCenter),
+                                 QFontMetrics(f["word_small"]).elidedText(
+                                     str(rec["targets_line"]), Qt.ElideRight,
+                                     lt.width()))
             if "action" in g:
                 # Step 3 (A2): the inline button; dimmed under the lock
                 if locked:

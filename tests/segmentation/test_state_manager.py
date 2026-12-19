@@ -23,7 +23,7 @@ class TestStackStateManager:
         mgr = self._make_manager()
         state = mgr.load(str(tmp_path))
         assert isinstance(state, dict)
-        assert state["schema_version"] == 2
+        assert state["schema_version"] == 3
 
     def test_set_and_get_status(self, tmp_path):
         mgr = self._make_manager()
@@ -90,7 +90,7 @@ class TestStackStateManager:
         mgr.set_stack_status("s1", "qc_extracted",
                              qc_features_csv="/path/to/features.csv",
                              labels_path="/path/to/labels.tif")
-        record = mgr._state["stacks"]["s1"]
+        record = mgr.get_record("s1")
         assert record["qc_features_csv"] == "/path/to/features.csv"
         assert record["labels_path"] == "/path/to/labels.tif"
 
@@ -105,7 +105,9 @@ class TestStackStateManager:
         state = mgr2.load(str(tmp_path))
         assert mgr2.get_stack_status("s1") == "smoothed"
         assert mgr2.active_stack == "s1"
-        assert state["stacks"]["s1"]["labels_path"] == "/a/b.tif"
+        assert mgr2.get_record("s1")["labels_path"] == "/a/b.tif"
+        assert state["stacks"]["s1"]["results"]["cells"]["legacy_paths"][
+            "labels_path"] == "/a/b.tif"
 
     def test_corrupt_json_is_set_aside_not_overwritten(self, tmp_path):
         """F3: the old test locked the bug in (a silent empty load that the
@@ -114,7 +116,7 @@ class TestStackStateManager:
         state_file.write_text("{ broken json !!!", encoding="utf-8")
         mgr = self._make_manager()
         state = mgr.load(str(tmp_path))
-        assert state["schema_version"] == 2
+        assert state["schema_version"] == 3
         assert state["stacks"] == {}
         kept = list(state_file.parent.glob("step4_state.json.corrupt-*"))
         assert len(kept) == 1
@@ -137,7 +139,7 @@ class TestStackStateManager:
                              qc_tier_map={"1": "good"})
         mgr.reset_to_reconstructed("s1")
         assert mgr.get_stack_status("s1") == "reconstructed"
-        record = mgr._state["stacks"]["s1"]
+        record = mgr.get_record("s1")
         assert "qc_features_csv" not in record
         assert "qc_tier_map" not in record
 

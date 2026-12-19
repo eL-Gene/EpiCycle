@@ -298,6 +298,86 @@ def reconcile_records(stacks: Dict[str, Dict[str, Any]], *,
     return changes
 
 
+def cache_meta_target(meta: Optional[Dict[str, Any]]) -> str:
+    """The segmentation a prediction cache was made for: its meta's
+    ``target``; a meta written before segmentations existed reads as
+    ``cells`` (the only one there was)."""
+    t = (meta or {}).get("target") if isinstance(meta, dict) else None
+    return str(t) if t else "cells"
+
+
+def reconcile_regions(stacks: Dict[str, Dict[str, Any]], *, target: str,
+                      workspace, measure_keys) -> Dict[str, str]:
+    """Schema 3: each result that names a region folder is checked against
+    that folder's ``run.json`` only, IN PLACE; never deletes a file and
+    never adopts anything.  Returns ``{stack_id: what changed}``.
+
+    * no ``run.json``, or no labels in it -> the region and every result and
+      measure key are dropped; the status goes back to ``unprocessed``
+      (a ``failed`` result stays ``failed``);
+    * labels but no measure -> a measured or finalized result goes back to
+      ``reconstructed`` (the measure keys dropped): what is measured is
+      what ``run.json`` says, never what the state remembers;
+    * a measure of an earlier labels revision (the labels were written
+      since) -> the same, dropping only the keys that describe the measure
+      (``STALE_MEASURE_KEYS``).
+    """
+    import json as _json
+    changes: Dict[str, str] = {}
+    if not workspace:
+        return changes
+    for sid, rec in stacks.items():
+        res = ((rec or {}).get("results") or {}).get(target)
+        if not isinstance(res, dict) or not isinstance(res.get("region"),
+                                                       dict):
+            continue
+        reg = res["region"]
+        folder = (Path(workspace) / "regions" / str(reg.get("stack_id") or sid)
+                  / str(reg.get("target") or target))
+        try:
+            run = _json.loads((folder / "run.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            run = None
+        labels = (run or {}).get("labels") or {}
+        if not run or not labels.get("zarr"):
+            for key in tuple(RESULT_KEYS) + tuple(measure_keys) + (
+                    "region", "original_labels_ref", "original_uid",
+                    "prob_ref"):
+                res.pop(key, None)
+            if res.get("status") != "failed":
+                res["status"] = "unprocessed"
+            changes[sid] = f"its results in regions/ are gone; now {res['status']}"
+            continue
+        if not run.get("measure") and res.get("status") in (
+                "qc_extracted", "finalized", "smoothed"):
+            for key in measure_keys:
+                res.pop(key, None)
+            res["status"] = "reconstructed"
+            changes[sid] = "no measurements in regions/; now reconstructed"
+            continue
+        measure = run.get("measure") or {}
+        if measure and measure.get("labels_revision") != labels.get(
+                "revision") and res.get("status") in (
+                "qc_extracted", "finalized", "smoothed"):
+            # a table left behind by a later labels write describes other
+            # cells: what it said is not the result's measure any more (the
+            # edit records -- border cells, smoothing -- stay)
+            for key in STALE_MEASURE_KEYS:
+                res.pop(key, None)
+            res["status"] = "reconstructed"
+            changes[sid] = ("its measurements in regions/ describe earlier "
+                            "cells; now reconstructed")
+    return changes
+
+
+#: What a stale table's result loses at a reconcile: the keys that describe
+#: the measure itself, never the records of edits made to the cells.
+STALE_MEASURE_KEYS = (
+    "measured_at", "measured_cells", "measured_spacing",
+    "measured_z_orientation", "qc_tier_map", "finalized_at",
+    "finalized_fingerprint", "finalized_ids")
+
+
 # ---------------------------------------------------------------------------
 # B1a: the model card
 # ---------------------------------------------------------------------------

@@ -29,7 +29,7 @@ CTORS = {"QLabel", "QPushButton", "QCheckBox", "QRadioButton"}
 #: ① / ② status labels the controller writes
 STATUS = {"run_status_label", "session_stacks_status", "seg_ticked_label",
           "model_active_indicator_label", "model_trained_label",
-          "run_row_note", "set_spacing_note", "session_ticked_label",
+          "set_spacing_note", "session_ticked_label",
           "cell_width_px_label", "session_lock_line", "seg_lock_line",
           "mt_lock_line",
           # ③ and the Export window (B1b)

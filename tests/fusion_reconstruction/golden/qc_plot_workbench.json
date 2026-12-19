@@ -114,7 +114,7 @@
     "class": "QPushButton",
     "object_name": "",
     "hidden": false,
-    "tooltip": "Drag a loop around cells to select them. Click without dragging to select one cell.",
+    "tooltip": "Drag a loop around cells to select them. Click without dragging to select one cell. Ctrl+drag adds cells; Alt+drag (or Ctrl+Shift+drag) removes them.",
     "style": "QPushButton, QCheckBox {  background: rgba(255,255,255,0.05); color: #cccccc; font-size: 11px;  border: 1px solid rgba(255,255,255,0.10); border-radius: 4px;  padding: 0px 8px; min-height: 24px; max-height: 24px;}QPushButton:checked, QCheckBox:checked {  background: rgba(106,191,105,0.25); color: #ffffff;  border-color: rgba(106,191,105,0.50);}QPushButton:disabled, QCheckBox:disabled { color: #666666; }QCheckBox { spacing: 0px; }QCheckBox::indicator { width: 0px; height: 0px; border: none;  background: none; image: none; margin: 0px; }",
     "text": "Lasso",
     "isCheckable": true,
@@ -989,6 +989,18 @@
       "children": []
      }
     ]
+   },
+   {
+    "class": "QPushButton",
+    "object_name": "",
+    "hidden": false,
+    "tooltip": "Draw each axis in its feature's rescale from the Features tab (log, square root, rank…). Log and square-root axes keep their ticks in the feature's own units. Scatter plots only: the maps and the violin draw as before.",
+    "style": "QPushButton, QCheckBox {  background: rgba(255,255,255,0.05); color: #cccccc; font-size: 11px;  border: 1px solid rgba(255,255,255,0.10); border-radius: 4px;  padding: 0px 8px; min-height: 24px; max-height: 24px;}QPushButton:checked, QCheckBox:checked {  background: rgba(106,191,105,0.25); color: #ffffff;  border-color: rgba(106,191,105,0.50);}QPushButton:disabled, QCheckBox:disabled { color: #666666; }QCheckBox { spacing: 0px; }QCheckBox::indicator { width: 0px; height: 0px; border: none;  background: none; image: none; margin: 0px; }",
+    "text": "Rescaled",
+    "isCheckable": true,
+    "isChecked": false,
+    "isEnabled": true,
+    "children": []
    }
   ]
  },
@@ -1044,12 +1056,15 @@
   "viewer_color_requested"
  ],
  "instance_signals": [
-  "stats_changed"
+  "colour_by_changed",
+  "dot_double_clicked",
+  "ghosts_toggled",
+  "stats_changed",
+  "status_changed"
  ],
  "history_checked_built": false,
  "history_checked_loaded": false,
  "colour_items": [
-  "QC status",
   "QC tier",
   "Cluster",
   "Border cell",
@@ -1061,19 +1076,19 @@
  "per_type": {
   "Scatter": {
    "stats": "55 labels  +5 ghost",
-   "legend": "",
+   "legend": "<span style=\"color:#888888;\">QC tier:</span> &nbsp; <a href=\"cat://qc_tier/good\" style=\"color:rgb(80,200,120); font-weight:normal; text-decoration:none;\">●&nbsp;good</a>&nbsp;<span style=\"color:#888888;\">10</span> &nbsp; <a href=\"cat://qc_tier/bad\" style=\"color:rgb(255,120,40); font-weight:normal; text-decoration:none;\">●&nbsp;bad</a>&nbsp;<span style=\"color:#888888;\">19</span> &nbsp; <a href=\"cat://qc_tier/unmarked\" style=\"color:rgb(139,144,154); font-weight:normal; text-decoration:none;\">●&nbsp;unmarked</a>&nbsp;<span style=\"color:#888888;\">26</span>",
    "plot_texts": [],
    "axes_note": ""
   },
   "PCA": {
    "stats": "55 labels  +5 ghost",
-   "legend": "",
+   "legend": "<span style=\"color:#888888;\">QC tier:</span> &nbsp; <a href=\"cat://qc_tier/good\" style=\"color:rgb(80,200,120); font-weight:normal; text-decoration:none;\">●&nbsp;good</a>&nbsp;<span style=\"color:#888888;\">10</span> &nbsp; <a href=\"cat://qc_tier/bad\" style=\"color:rgb(255,120,40); font-weight:normal; text-decoration:none;\">●&nbsp;bad</a>&nbsp;<span style=\"color:#888888;\">19</span> &nbsp; <a href=\"cat://qc_tier/unmarked\" style=\"color:rgb(139,144,154); font-weight:normal; text-decoration:none;\">●&nbsp;unmarked</a>&nbsp;<span style=\"color:#888888;\">26</span>",
    "plot_texts": [],
    "axes_note": ""
   },
   "UMAP": {
    "stats": "55 labels  +5 ghost",
-   "legend": "",
+   "legend": "<span style=\"color:#888888;\">QC tier:</span> &nbsp; <a href=\"cat://qc_tier/good\" style=\"color:rgb(80,200,120); font-weight:normal; text-decoration:none;\">●&nbsp;good</a>&nbsp;<span style=\"color:#888888;\">10</span> &nbsp; <a href=\"cat://qc_tier/bad\" style=\"color:rgb(255,120,40); font-weight:normal; text-decoration:none;\">●&nbsp;bad</a>&nbsp;<span style=\"color:#888888;\">19</span> &nbsp; <a href=\"cat://qc_tier/unmarked\" style=\"color:rgb(139,144,154); font-weight:normal; text-decoration:none;\">●&nbsp;unmarked</a>&nbsp;<span style=\"color:#888888;\">26</span>",
    "plot_texts": [
     "No UMAP yet.\nPress Compute UMAP on the Map tab. It takes about 45 s for 3,000 cells."
    ],
@@ -1081,7 +1096,7 @@
   },
   "t-SNE": {
    "stats": "55 labels  +5 ghost",
-   "legend": "",
+   "legend": "<span style=\"color:#888888;\">QC tier:</span> &nbsp; <a href=\"cat://qc_tier/good\" style=\"color:rgb(80,200,120); font-weight:normal; text-decoration:none;\">●&nbsp;good</a>&nbsp;<span style=\"color:#888888;\">10</span> &nbsp; <a href=\"cat://qc_tier/bad\" style=\"color:rgb(255,120,40); font-weight:normal; text-decoration:none;\">●&nbsp;bad</a>&nbsp;<span style=\"color:#888888;\">19</span> &nbsp; <a href=\"cat://qc_tier/unmarked\" style=\"color:rgb(139,144,154); font-weight:normal; text-decoration:none;\">●&nbsp;unmarked</a>&nbsp;<span style=\"color:#888888;\">26</span>",
    "plot_texts": [
     "No t-SNE yet.\nPress Compute t-SNE on the Map tab. It takes about 20 s for 3,000 cells."
    ],
@@ -1089,9 +1104,9 @@
   },
   "Violin": {
    "stats": "55 labels  +5 ghost",
-   "legend": "",
+   "legend": "<span style=\"color:#888888;\">QC tier:</span> &nbsp; <a href=\"cat://qc_tier/good\" style=\"color:rgb(80,200,120); font-weight:normal; text-decoration:none;\">●&nbsp;good</a>&nbsp;<span style=\"color:#888888;\">10</span> &nbsp; <a href=\"cat://qc_tier/bad\" style=\"color:rgb(255,120,40); font-weight:normal; text-decoration:none;\">●&nbsp;bad</a>&nbsp;<span style=\"color:#888888;\">19</span> &nbsp; <a href=\"cat://qc_tier/unmarked\" style=\"color:rgb(139,144,154); font-weight:normal; text-decoration:none;\">●&nbsp;unmarked</a>&nbsp;<span style=\"color:#888888;\">26</span>",
    "plot_texts": [],
-   "axes_note": "area by QC status"
+   "axes_note": "area by QC tier"
   }
  },
  "colour_states": {
@@ -2586,754 +2601,6 @@
        38,
        40,
        216
-      ]
-     ]
-    }
-   ]
-  },
-  "QC status": {
-   "legend": "",
-   "legend_hidden": false,
-   "gradient_hidden": true,
-   "ids": [
-    1,
-    2,
-    3,
-    4,
-    6,
-    7,
-    8,
-    9,
-    10,
-    11,
-    12,
-    13,
-    14,
-    15,
-    16,
-    18,
-    19,
-    20,
-    21,
-    22,
-    23,
-    24,
-    25,
-    26,
-    27,
-    28,
-    29,
-    30,
-    31,
-    32,
-    34,
-    35,
-    36,
-    37,
-    38,
-    39,
-    40,
-    42,
-    43,
-    44,
-    45,
-    46,
-    47,
-    49,
-    50,
-    51,
-    52,
-    53,
-    54,
-    55,
-    56,
-    57,
-    58,
-    59,
-    60
-   ],
-   "rgba": [
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ],
-    [
-     0.549,
-     0.5882,
-     0.6667,
-     0.7
-    ]
-   ],
-   "scatter": [
-    {
-     "z": 0.0,
-     "n": 55,
-     "size": 7.0,
-     "symbol": "o",
-     "brush": [
-      140,
-      150,
-      170,
-      178
-     ],
-     "pen": [
-      255,
-      255,
-      255,
-      30,
-      0.5,
-      1
-     ],
-     "brushes": [
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
-      ],
-      [
-       140,
-       150,
-       170,
-       178
       ]
      ]
     }
@@ -5750,7 +5017,7 @@
    60
   ]
  },
- "stats_seen_count": 25,
+ "stats_seen_count": 24,
  "tree_loaded": {
   "class": "QCPlotWidget",
   "object_name": "",
@@ -5866,7 +5133,7 @@
     "class": "QPushButton",
     "object_name": "",
     "hidden": false,
-    "tooltip": "Drag a loop around cells to select them. Click without dragging to select one cell.",
+    "tooltip": "Drag a loop around cells to select them. Click without dragging to select one cell. Ctrl+drag adds cells; Alt+drag (or Ctrl+Shift+drag) removes them.",
     "style": "QPushButton, QCheckBox {  background: rgba(255,255,255,0.05); color: #cccccc; font-size: 11px;  border: 1px solid rgba(255,255,255,0.10); border-radius: 4px;  padding: 0px 8px; min-height: 24px; max-height: 24px;}QPushButton:checked, QCheckBox:checked {  background: rgba(106,191,105,0.25); color: #ffffff;  border-color: rgba(106,191,105,0.50);}QPushButton:disabled, QCheckBox:disabled { color: #666666; }QCheckBox { spacing: 0px; }QCheckBox::indicator { width: 0px; height: 0px; border: none;  background: none; image: none; margin: 0px; }",
     "text": "Lasso",
     "isCheckable": true,
@@ -6336,7 +5603,6 @@
       "tooltip": "Colour the points by a tier, a group, border cells or any measured feature.",
       "style": "QComboBox {  font-size: 11px; padding: 2px 6px; min-height: 20px;  background: rgba(255,255,255,0.04); color: #dddddd;  border: 1px solid rgba(255,255,255,0.10); border-radius: 3px;}QComboBox:hover { border-color: rgba(106,191,105,0.40); }QComboBox:disabled { color: #666666; background: rgba(255,255,255,0.02); }QComboBox QAbstractItemView {  background: #2b2d35; color: #dddddd;  selection-background-color: rgba(106,191,105,0.25);}",
       "items": [
-       "QC status",
        "QC tier",
        "Cluster",
        "Border cell",
@@ -6345,7 +5611,7 @@
        "qc_score",
        "cluster_id"
       ],
-      "current": 1,
+      "current": 0,
       "isEnabled": true,
       "children": [
        {
@@ -6760,6 +6026,18 @@
       "children": []
      }
     ]
+   },
+   {
+    "class": "QPushButton",
+    "object_name": "",
+    "hidden": false,
+    "tooltip": "Draw each axis in its feature's rescale from the Features tab (log, square root, rank…). Log and square-root axes keep their ticks in the feature's own units. Scatter plots only: the maps and the violin draw as before.",
+    "style": "QPushButton, QCheckBox {  background: rgba(255,255,255,0.05); color: #cccccc; font-size: 11px;  border: 1px solid rgba(255,255,255,0.10); border-radius: 4px;  padding: 0px 8px; min-height: 24px; max-height: 24px;}QPushButton:checked, QCheckBox:checked {  background: rgba(106,191,105,0.25); color: #ffffff;  border-color: rgba(106,191,105,0.50);}QPushButton:disabled, QCheckBox:disabled { color: #666666; }QCheckBox { spacing: 0px; }QCheckBox::indicator { width: 0px; height: 0px; border: none;  background: none; image: none; margin: 0px; }",
+    "text": "Rescaled",
+    "isCheckable": true,
+    "isChecked": false,
+    "isEnabled": true,
+    "children": []
    }
   ]
  }

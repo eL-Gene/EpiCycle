@@ -7828,6 +7828,7 @@ class FusionReconstructionController:
         self._pipeline_start_time = _time.monotonic()
         self._pipeline_patch_count = len(configs)
         self._pipeline_errors = 0
+        self._recon_speck_lines = []
         self._update_button_states()
         # Start in scanning/indeterminate mode
         self.ui.pipeline_progress.setRange(0, 0)
@@ -8184,6 +8185,31 @@ class FusionReconstructionController:
             self._update_cell_width_line_body()
         except Exception as exc:      # noqa: BLE001 -- a line, never a crash
             print(f"[STEP3-WIDTH] line not updated: {exc!r}")
+        try:
+            self._update_specks_spacing()
+        except Exception as exc:      # noqa: BLE001 -- a tooltip, never a crash
+            print(f"[STEP3-SPECKS] size line not updated: {exc!r}")
+
+    def _update_specks_spacing(self):
+        """"Remove specks smaller than"'s size line (a tooltip line) uses
+        the voxel size of the patch the cell width line would name: the
+        highlighted patch, else the first patch Predict would run that has
+        one -- whatever the width.  No file is opened."""
+        setter = getattr(self.ui, "set_specks_spacing", None)
+        if not callable(setter):
+            return
+        folder = getattr(self, "loaded_stack_dir", "") or ""
+        zyx = None
+        if folder:
+            step1 = self._step1_state_for_spacing()
+            cur = self.ui._patch_state_list.currentItem()
+            first = [cur.data(Qt.UserRole) or cur.text()] if cur else []
+            for n in dict.fromkeys(first + self._cell_width_patches()):
+                zyx = self._spacing_zyx(
+                    self._patch_spacing(n, str(Path(folder) / n), step1))
+                if zyx is not None:
+                    break
+        setter(zyx)
 
     def _update_cell_width_line_body(self):
         lines = _s3cw.ensure_cell_width_lines(self.ui)
@@ -9873,7 +9899,30 @@ class FusionReconstructionController:
         self._append_log(
             f"Reconstructed: {patch_name} ({num_cells} cells, run {run_id})"
         )
+        self._note_speck_loss(patch_name, result, num_cells)
         self._refresh_step3_thumbs_after_labels("reconstructed")
+
+    def _note_speck_loss(self, patch_name: str, result, num_cells) -> None:
+        """After a patch's Reconstruct: when "Remove specks smaller than"
+        removed most of what the model found, or every object
+        (``speck_loss``), the log says so and the done line will."""
+        from packages.epicycle_reconstruction.logic import speck_loss
+        speck = result.get("speck_filter") if isinstance(result, dict) \
+            else None
+        loss = speck_loss(speck, num_cells)
+        if loss is None:
+            return
+        line = " ".join((
+            _pr_text.S3_SPECKS_DROPPED.format(
+                name=patch_name, n=f"{loss['min_size']:,}",
+                pct=loss["pct"], k=f"{loss['removed']:,}"),
+            _pr_text.S3_SPECKS_LOWER))
+        print(f"[STEP3-SPECKS] {line}")
+        self._append_log(line)
+        lines = self.__dict__.get("_recon_speck_lines")
+        if not isinstance(lines, list):
+            lines = self._recon_speck_lines = []
+        lines.append(line)
 
     def _cleanup_stale_qc(self, patch_name: str):
         """Remove stale QC artifacts when a patch is re-reconstructed.
@@ -9951,7 +10000,15 @@ class FusionReconstructionController:
         if self._pipeline_errors:
             summary += _pipe.PIPE_FAILED_SUFFIX.format(k=self._pipeline_errors)
         summary += _pipe.PIPE_TIME_SUFFIX.format(t=_format_elapsed(elapsed))
-        self._pr_status(summary, self._pr_done_kind(succeeded, self._pipeline_errors))
+        kind = self._pr_done_kind(succeeded, self._pipeline_errors)
+        specks = self.__dict__.get("_recon_speck_lines")
+        self._recon_speck_lines = []
+        if isinstance(specks, list) and specks:
+            # the first patch's sentence (every one is in the log): a
+            # count of 0 cells alone would not say why
+            self._pr_status(specks[0], "warn" if kind == "neutral" else kind)
+        else:
+            self._pr_status(summary, kind)
         self._append_log(summary)
         self._manifest_cache.clear()  # Invalidate manifest cache
         self._refresh_patch_state_list()

@@ -473,6 +473,128 @@ class TestMorphologyFeatures:
                 f"Intermediate column {col} should be dropped"
 
 
+def _thin_line(n=19):
+    """A one-voxel-thin line of ``n`` voxels drawn diagonally in one z plane
+    (one step in y for every two in x): the fitted ellipsoid has no third
+    dimension, its smallest semi-axis is a rounding error above zero."""
+    lab = np.zeros((6, 2 + n, 2 + 2 * n), dtype=np.int32)
+    for i in range(n):
+        lab[2, 2 + int(round(i / 2)), 2 + i] = 1
+    return lab
+
+
+def _straight_line(n=19):
+    """A one-voxel-thin line of ``n`` voxels along x (the two smallest
+    inertia eigenvalues are exactly zero)."""
+    lab = np.zeros((5, 5, n + 6), dtype=np.int32)
+    lab[2, 2, 3:3 + n] = 1
+    return lab
+
+
+def _ball():
+    lab = np.zeros((24, 24, 24), dtype=np.int32)
+    zz, yy, xx = np.ogrid[:24, :24, :24]
+    lab[(zz - 12) ** 2 + (yy - 12) ** 2 + (xx - 12) ** 2 <= 64] = 1
+    return lab
+
+
+def _rod():
+    lab = np.zeros((12, 12, 40), dtype=np.int32)
+    lab[4:8, 4:8, 4:36] = 1
+    return lab
+
+
+def _thin_slab():
+    """Two voxels thick along z, 4 wide in y, 20 long in x."""
+    lab = np.zeros((10, 10, 30), dtype=np.int32)
+    lab[4:6, 4:8, 5:25] = 1
+    return lab
+
+
+def _ellipsoid_fit_modules():
+    """The plugin's extraction and the whole-tissue engine's copy of it."""
+    from packages.epicycle_scaledseg.core import qc_features as engine_qf
+    from napari_epicycle.fusion_reconstruction import qc_features as plugin_qf
+    return [plugin_qf, engine_qf]
+
+
+class TestThinLabelEllipsoidFit:
+    """A label with no third dimension (a one-voxel-thin thread) has no
+    fitted ellipsoid: its ellipsoid solidity and inertia elongation are NaN
+    (not measured) instead of a ratio over a near-zero semi-axis.  Every
+    label with a real third dimension keeps its value."""
+
+    # The values before the NaN rule, for a ball, a rod and a two-voxel slab
+    # (the slab under a spacing whose z step is under one voxel).
+    BEFORE = {
+        ("ball", None): (1.0004002465841928, 1.0),
+        ("ball", (2.0, 0.5, 0.5)): (1.0004002465841928, 2.9154759474226504),
+        ("rod", None): (0.9472598682883739, 5.882176467941097),
+        ("rod", (2.0, 0.5, 0.5)): (0.9472598682883739, 2.225520428230347),
+        ("slab", (0.3, 1.0, 1.0)): (1.059877154718887, 5.206916965240334),
+    }
+    SHAPES = {"ball": _ball, "rod": _rod, "slab": _thin_slab}
+
+    @pytest.mark.parametrize("mod_index", [0, 1], ids=["plugin", "engine"])
+    def test_the_thin_diagonal_line_is_not_measured(self, mod_index):
+        mod = _ellipsoid_fit_modules()[mod_index]
+        lab = _thin_line()
+        assert int((lab > 0).sum()) == 19
+        df = mod.extract_features(lab)
+        row = df.iloc[0]
+        assert np.isnan(row["ellipsoid_solidity"])
+        assert np.isnan(row["inertia_elongation"])
+        # flatness is a ratio of the two largest eigenvalues: still measured
+        assert np.isfinite(row["inertia_flatness"])
+
+    @pytest.mark.parametrize("mod_index", [0, 1], ids=["plugin", "engine"])
+    def test_the_straight_line_is_not_measured(self, mod_index):
+        mod = _ellipsoid_fit_modules()[mod_index]
+        df = mod.extract_features(_straight_line())
+        row = df.iloc[0]
+        assert np.isnan(row["ellipsoid_solidity"])
+        assert np.isnan(row["inertia_elongation"])
+        assert row["inertia_flatness"] == 1.0
+
+    @pytest.mark.parametrize("mod_index", [0, 1], ids=["plugin", "engine"])
+    def test_the_thin_line_under_a_spacing_is_not_measured(self, mod_index):
+        """With a spacing the eigenvalues are physical; the one-voxel rule is
+        measured against the smallest spacing step."""
+        mod = _ellipsoid_fit_modules()[mod_index]
+        for lab in (_thin_line(), _straight_line()):
+            df = mod.extract_features(lab, spacing=(2.0, 0.5, 0.5))
+            row = df.iloc[0]
+            assert np.isnan(row["ellipsoid_solidity"])
+            assert np.isnan(row["inertia_elongation"])
+
+    @pytest.mark.parametrize("mod_index", [0, 1], ids=["plugin", "engine"])
+    @pytest.mark.parametrize("key", sorted(BEFORE, key=str))
+    def test_labels_with_a_third_dimension_keep_their_values(self, key, mod_index):
+        mod = _ellipsoid_fit_modules()[mod_index]
+        shape, spacing = key
+        df = mod.extract_features(self.SHAPES[shape](), spacing=spacing)
+        row = df.iloc[0]
+        solidity, elongation = self.BEFORE[key]
+        np.testing.assert_allclose(row["ellipsoid_solidity"], solidity, rtol=1e-12)
+        np.testing.assert_allclose(row["inertia_elongation"], elongation, rtol=1e-12)
+
+    def test_a_thread_among_cells_leaves_the_cells_alone(self):
+        labels = _make_labels(n_labels=3)
+        before = extract_features(labels)
+        thread = _thin_line()
+        z0 = labels.shape[0] - thread.shape[0]
+        mixed = labels.copy()
+        region = mixed[z0:, :thread.shape[1], -thread.shape[2]:]
+        region[thread > 0] = 9
+        after = extract_features(mixed).set_index("label")
+        b = before.set_index("label")
+        for lab_id in b.index:
+            for col in ("ellipsoid_solidity", "inertia_elongation"):
+                assert after.loc[lab_id, col] == b.loc[lab_id, col]
+        assert np.isnan(after.loc[9, "ellipsoid_solidity"])
+        assert np.isnan(after.loc[9, "inertia_elongation"])
+
+
 class TestSurfaceFeatures:
     """CP1b: Tests for surface area, true sphericity, roughness, fast solidity."""
 

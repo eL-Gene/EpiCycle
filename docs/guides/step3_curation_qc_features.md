@@ -222,7 +222,7 @@ The Euler number is 1 for one solid piece. A tunnel through the object lowers it
 
 The QC score uses the ticked features, 15 by default (12 without a probability file). Hold the pointer over a feature under **Settings...** to read its definition, with the formula where that helps. Step 4's EDA Workbench shows the same lines.
 
-The Feature catalogue gives every feature's equation, unit and meaning, under the same groups: [Morphology](step3_feature_catalogue.md#morphology), [Shape](step3_feature_catalogue.md#shape), [Surface](step3_feature_catalogue.md#surface), [Probability](step3_feature_catalogue.md#probability), [Neighbors](step3_feature_catalogue.md#neighbors), [Topology](step3_feature_catalogue.md#topology), [Skeleton](step3_feature_catalogue.md#skeleton) and the brightness [Channel groups](step3_feature_catalogue.md#channel-groups).
+The Feature catalogue gives every feature's equation, unit and meaning, under the same groups: [Morphology](step3_feature_catalogue.md#morphology), [Shape](step3_feature_catalogue.md#shape), [Orientation](step3_feature_catalogue.md#orientation), [Surface](step3_feature_catalogue.md#surface), [Probability](step3_feature_catalogue.md#probability), [Neighbors](step3_feature_catalogue.md#neighbors), [Neighbor layers](step3_feature_catalogue.md#neighbor-layers), [Skeleton](step3_feature_catalogue.md#skeleton) and the brightness [Channel groups](step3_feature_catalogue.md#channel-groups).
 
 ## The QC score
 

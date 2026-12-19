@@ -37,6 +37,10 @@ JOB_SENTENCE = {
     "_preview_in_flight": T.STEP4_LOCK_LOAD.format(stack="P1.tif"),
     "_export_running": T.STEP4_LOCK_EXPORT,
     "_mesh_running": T.STEP4_LOCK_EXPORT,
+    # the one-time copy of earlier results (no count yet)
+    "_migrate_running": T.STEP4_LOCK_MIGRATE_START,
+    # Delete… of a segmentation (no launch named in this test)
+    "_delete_running": T.STEP4_LOCK_DELETE.format(target=""),
 }
 
 #: ① and ② controls every job greys.

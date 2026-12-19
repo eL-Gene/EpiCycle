@@ -103,6 +103,8 @@ def build(qapp, tmp_path):
                         "smoothed_at": "2026-09-28T12:12:00+00:00",
                         "n_thin_kept": 3, "_stack": LOADED}
     w.show_mt_status(T.say(T.MT_SMOOTHED, n=4616, v=18402))
+    # the tallest foot: Retry marks beside the status line
+    w.show_marks_retry(True, T.MT_MARKS_HELD.format(stack=LOADED))
     w.show_qc_bar(value=100, text=T.QC_BAR_IDLE)
     c._refresh_mt_panel()
     _open(w, qapp, 2)
@@ -290,6 +292,47 @@ def test_the_export_window_is_480_and_built_once(qapp, w):
 # ------------------------------------------------ the measured ceilings
 
 
+def _header_geometry(w) -> dict:
+    """The Stacks title row (its ``?`` at the column's edge, its height,
+    the gap to the description) and the Segmentation row above the two
+    columns (label, combo, both in the panel's coordinates)."""
+    from qtpy.QtCore import QPoint
+    left = w.mt_left
+    qb = next(b for b, _g in w._help_buttons if left.isAncestorOf(b))
+    q_at = qb.mapTo(left, QPoint(0, 0))
+    lbl, combo = w._mt_target_label, w.mt_target_combo
+    panel = w.mt_splitter.parentWidget()
+    c_at = combo.mapTo(panel, QPoint(0, 0))
+    split_at = w.mt_splitter.mapTo(panel, QPoint(0, 0))
+    right = w.mt_right_content
+    rq = []
+    for b, _g in w._help_buttons:
+        if right.isAncestorOf(b):
+            at = b.mapTo(right, QPoint(0, 0))
+            rq.append([at.x(), at.y(), b.width(), b.height()])
+    chips = []
+    for chip in (w.mt_chip_measure, w.mt_chip_review, w.mt_chip_tidy,
+                 w.mt_chip_fix):
+        at = chip.mapTo(right, QPoint(0, 0))
+        chips.append([at.x(), at.y(), chip.width(), chip.height()])
+    m = right.layout().contentsMargins()
+    return {
+        "right_q": rq, "right_chips": chips,
+        "right_content_edge": right.width() - m.right(),
+        "stacks_q_x": q_at.x(), "stacks_q_w": qb.width(),
+        "stacks_q_h": qb.height(), "stacks_q_y": q_at.y(),
+        "left_content_w": left.width() - 6,
+        "picker_label_w": lbl.width(),
+        "picker_label_need": lbl.sizeHint().width(),
+        "picker_combo_x": c_at.x(), "picker_combo_w": combo.width(),
+        "picker_combo_bottom": c_at.y() + combo.height(),
+        "panel_w": panel.width(), "split_y": split_at.y(),
+        "picker_above_split": (not combo.isHidden()
+                               and c_at.y() + combo.height()
+                               <= split_at.y()),
+    }
+
+
 def measure(w, qapp):
     out = {}
     _open(w, qapp, 2)
@@ -320,6 +363,7 @@ def measure(w, qapp):
     out["vscroll_max"] = lw.verticalScrollBar().maximum()
     out["n_rows"] = lw.count()
     out["lock"] = _hfw(w.mt_lock_line, 560) if not w.mt_lock_line.isHidden()         else 0
+    out.update(_header_geometry(w))
     w.set_channel_rows(2, axes_label="ZCYX")
     w._mt_adv_collapsible.expand(animate=False)
     pump(qapp, 5)
@@ -344,6 +388,17 @@ def measure_all(qapp):
                 _busy(w, state == "busy", longest=True)
                 pump(qapp, 10)
                 out[state] = measure(w, qapp)
+            _busy(w, False)
+            # a second segmentation shows the Segmentation picker
+            w.controller.state_manager.add_target("nuclei", "nuclei")
+            w.controller._refresh_stacks()
+            pump(qapp, 10)
+            for state in ("idle", "busy"):
+                _busy(w, state == "busy", longest=True)
+                pump(qapp, 10)
+                out[f"two_{state}"] = measure(w, qapp)
+                out[f"two_{state}"]["picker_shown"] = \
+                    not w.mt_target_combo.isHidden()
             _busy(w, False)
         finally:
             close(w)
@@ -444,6 +499,70 @@ def test_three_rows_show_at_the_default_height(ceilings, state):
         Qt.ScrollBarAlwaysOff.value)
     if ceilings[state]["n_rows"] >= 5:
         assert ceilings[state]["vscroll_max"] > 0, state
+
+
+#: With two segmentations the Segmentation row sits full width above the
+#: two columns, as in Segment (the combo's 28 px, then the same 1 px
+#: separator, with the layout's 6 px gaps: 41 px), so the stack list gives
+#: up that height.  Idle that leaves 399 px of list at the default dock
+#: height: two full narrow rows and most of a third (the first three rows
+#: need 414 px: 15 px short; 8 px short without the separator).  The row
+#: belongs there, so the two-segmentation floor is the measured two rows;
+#: with one segmentation the row is hidden and three rows show as before.
+STEP4_MT_LIST_MIN_ROWS_TWO_SEGMENTATIONS = 2
+
+
+def test_two_segmentations_keep_the_rows_and_the_width(ceilings, state):
+    """With two segmentations the Segmentation row shows full width above
+    both columns: the left column keeps its width and the list the rows
+    measured for it (see the constant above)."""
+    got = ceilings[f"two_{state}"]
+    print(f"[CEIL] mt two segmentations {state}: {got['row_hs']} in "
+          f"{got['list_vp_h']} px")
+    assert got["picker_shown"]
+    need = (STEP4_MT_LIST_MIN_ROWS_TWO_SEGMENTATIONS if state == "idle"
+            else STEP4_MT_LIST_MIN_ROWS_BUSY)
+    assert got["rows_visible"] >= need
+    assert got["left_w"] == CEIL["STEP4_LEFT_COL_W"]
+    assert got["section_min_w"] <= SECTION_W
+
+
+def test_the_segmentation_row_spans_both_columns(ceilings, state):
+    """The row is above the split, its label whole and its combo as wide
+    as the rest of the panel (Segment's row); the Stacks title row is the
+    one-segmentation row exactly: its ``?`` at the column's edge, 22 px."""
+    one, two = ceilings[state], ceilings[f"two_{state}"]
+    print(f"[CEIL] mt header {state}: one {one['stacks_q_x']}/"
+          f"{one['stacks_q_y']}, two {two['stacks_q_x']}/"
+          f"{two['stacks_q_y']}, combo {two['picker_combo_x']}+"
+          f"{two['picker_combo_w']} of {two['panel_w']}")
+    assert not one["picker_above_split"]            # hidden with one
+    assert two["picker_above_split"]
+    assert two["picker_label_w"] >= two["picker_label_need"]
+    assert two["picker_combo_w"] >= 400
+    assert two["picker_combo_x"] + two["picker_combo_w"] >= \
+        two["panel_w"] - 8
+    for got in (one, two):
+        assert got["stacks_q_h"] == 22
+        assert got["stacks_q_x"] + got["stacks_q_w"] == \
+            got["left_content_w"]
+    assert two["stacks_q_y"] == one["stacks_q_y"]
+
+
+def test_every_right_title_row_has_the_family_shape(ceilings, state):
+    """Measure, Review, Tidy and Fix by hand: the title left, the status
+    chip right-aligned, then the ``?`` last at the column's right edge
+    (22 × 22, 8 px after the chip), as every other title row."""
+    got = ceilings[state]
+    print(f"[CEIL] mt right ? {state}: {got['right_q']} chips "
+          f"{got['right_chips']} edge {got['right_content_edge']}")
+    assert len(got["right_q"]) == 4
+    for (qx, qy, qw, qh), (cx, cy, cw, ch) in zip(got["right_q"],
+                                                  got["right_chips"]):
+        assert (qw, qh) == (22, 22)
+        assert qx + qw == got["right_content_edge"]
+        assert cx + cw + 8 == qx
+        assert abs((cy + ch / 2) - (qy + qh / 2)) <= 1
 
 
 #: ③ with Advanced open has no mockup state, so no mockup number

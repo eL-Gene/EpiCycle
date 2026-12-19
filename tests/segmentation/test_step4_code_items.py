@@ -242,6 +242,10 @@ def _old_state(ws):
 
 def _saved_channels(ws):
     data = json.loads((ws / "step4_state.json").read_text(encoding="utf-8"))
+    if data.get("schema_version") == 3:
+        rec = next(r for r in data["stacks"].values()
+                   if r.get("display_name") == "P1.tif")
+        return rec["results"]["cells"]["predicted_with"]["seg"]["channels"]
     return data["stacks"]["P1.tif"]["predicted_with"]["seg"]["channels"]
 
 
@@ -262,6 +266,17 @@ def test_an_old_state_file_is_read_as_it_is_and_never_shifted(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     _old_state(ws)
+    from napari_epicycle.segmentation import _step4_region as R
+    sm = StackStateManager()
+    sm.load(str(ws))
+    assert sm.get_record("P1.tif")["predicted_with"]["seg"]["channels"] == [
+        2, 1]
+    # a predicted stack of an earlier version is copied once (its cache)
+    assert sm.layout_pending and not sm.save(str(ws))
+    state, _report = R.copy_layout(str(ws), sm.state_copy(),
+                                   plugin_version="t")
+    sm.apply_layout_copy(state)
+    assert sm.save(str(ws), layout_copy=True)
     for _ in range(3):                 # load + save, three times over
         sm = StackStateManager()
         sm.load(str(ws))
@@ -272,7 +287,7 @@ def test_an_old_state_file_is_read_as_it_is_and_never_shifted(tmp_path):
     data = json.loads((ws / "step4_state.json").read_text(encoding="utf-8"))
     # no box position and no marker was ever written
     assert not {k for k in _keys(data) if "chan" in k.lower()} - {"channels"}
-    assert data["schema_version"] == 2
+    assert data["schema_version"] == 3
 
 
 def test_a_panel_on_an_old_state_keeps_its_saved_codes(qapp, tmp_path):

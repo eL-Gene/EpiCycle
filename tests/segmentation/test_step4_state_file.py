@@ -1,4 +1,5 @@
-"""F3 / : ``step4_state.json`` (schema 2), quarantine, backup, legacy.
+"""F3 / : ``step4_state.json`` (schema 3 since the region layout; schema 2
+before it), quarantine, backup, legacy.
 
 Invariants I-4 and I-15.  Qt-free.
 """
@@ -40,6 +41,14 @@ def _v1(**stacks):
             "active_stack": None, "last_updated": "2026-01-01T00:00:00+00:00"}
 
 
+def _result(data, name, key="status"):
+    """A schema-3 file's value of the cells result of the stack *name*."""
+    for rec in data["stacks"].values():
+        if rec.get("display_name") == name:
+            return rec["results"]["cells"][key]
+    raise KeyError(name)
+
+
 def _v2(**stacks):
     return {"schema_version": 2, "stacks": stacks, "session": {},
             "active_stack": None, "last_updated": None,
@@ -56,17 +65,19 @@ def test_the_state_file_lives_at_the_workspace_root(tmp_path):
     assert SM.step4_backup_path(str(tmp_path)) == _bak(tmp_path)
 
 
-def test_a_fresh_workspace_is_an_empty_schema_2_state(tmp_path):
+def test_a_fresh_workspace_is_an_empty_schema_3_state(tmp_path):
     mgr = StackStateManager()
     state = mgr.load(str(tmp_path))
-    assert state["schema_version"] == 2
+    assert state["schema_version"] == 3
     assert state["stacks"] == {}
     assert mgr.save_blocked is False
     assert mgr.take_notices() == []
 
 
 def test_save_writes_the_new_file_and_never_the_legacy_one(tmp_path):
-    _write(_legacy(tmp_path), _v1(a={"status": "predicted"}))
+    # (a legacy file with no results: one with results is read-only until
+    # its results are copied into the region layout)
+    _write(_legacy(tmp_path), _v1(a={"status": "unprocessed"}))
     before = _legacy(tmp_path).read_bytes()
     mgr = StackStateManager()
     mgr.load(str(tmp_path))
@@ -75,16 +86,17 @@ def test_save_writes_the_new_file_and_never_the_legacy_one(tmp_path):
     assert _new(tmp_path).exists()
     assert _legacy(tmp_path).read_bytes() == before      # I-15
     data = json.loads(_new(tmp_path).read_text(encoding="utf-8"))
-    assert data["schema_version"] == 2
+    assert data["schema_version"] == 3
     assert data["migrated_from_legacy_at"]
-    assert data["stacks"]["a"]["status"] == "reconstructed"
+    assert _result(data, "a") == "reconstructed"
 
 
 def test_a_good_file_missing_keys_is_merged_over_the_empty_state(tmp_path):
     _write(_new(tmp_path), {"schema_version": 2})
     mgr = StackStateManager()
     state = mgr.load(str(tmp_path))
-    assert state["stacks"] == {} and state["session"] == {}
+    assert state["stacks"] == {}
+    assert not state["session"].get("ticked")
     assert mgr.take_notices() == []
 
 
@@ -94,7 +106,8 @@ def test_a_good_file_missing_keys_is_merged_over_the_empty_state(tmp_path):
 @pytest.mark.parametrize("bad", [
     "{ broken json !!!",
     "[1, 2, 3]",
-    json.dumps({"schema_version": 3, "stacks": {}}),       # a future version
+    # a future version (schema 3) is NOT set aside: it loads read-only,
+    # test_step4_state_newer.py
     json.dumps({"schema_version": 1, "stacks": {}}),       # wrong file version
 ])
 def test_an_unreadable_file_is_set_aside_never_overwritten(tmp_path, bad):
@@ -184,7 +197,7 @@ def test_a_corrupt_legacy_file_is_left_alone(tmp_path):
 
 
 def test_a_newer_legacy_file_is_named_once(tmp_path):
-    _write(_legacy(tmp_path), _v1(a={"status": "predicted"}))
+    _write(_legacy(tmp_path), _v1(a={"status": "unprocessed"}))
     mgr = StackStateManager()
     mgr.load(str(tmp_path))
     mgr.save()
@@ -196,7 +209,7 @@ def test_a_newer_legacy_file_is_named_once(tmp_path):
     mgr2 = StackStateManager()
     mgr2.load(str(tmp_path))
     assert mgr2.take_notices() == [T.STATE_LEGACY_NEWER]
-    assert mgr2.get_stack_status("a") == "predicted"    # not merged
+    assert mgr2.get_stack_status("a") == "unprocessed"  # not merged
     mgr2.save()
     mgr3 = StackStateManager()
     mgr3.load(str(tmp_path))
@@ -228,8 +241,8 @@ def test_a_failed_rotation_never_blocks_the_save(tmp_path, monkeypatch):
     monkeypatch.setattr(SM.shutil, "copy2", boom)
     mgr.set_stack_status("a", "predicted")
     assert mgr.save() is True
-    assert json.loads(_new(tmp_path).read_text(encoding="utf-8"))[
-        "stacks"]["a"]["status"] == "predicted"
+    assert _result(json.loads(_new(tmp_path).read_text(encoding="utf-8")),
+                   "a") == "predicted"
 
 
 def test_save_fsyncs_before_the_replace(tmp_path, monkeypatch):

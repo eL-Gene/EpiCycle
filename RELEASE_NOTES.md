@@ -1,17 +1,57 @@
 # EpiCycle release notes
 
+## 0.1.7 (2026-12-18)
+
+This release changes how Step 4 keeps its results. One thing to know first: the first time you open an existing project in Step 4, it asks to copy your Step 4 results into a new folder layout. Nothing is deleted, but from then on use 0.1.7 on that project. A stack can now hold a second segmentation, such as nuclei beside cells, and marks are saved the moment you make them. The Workbench gets a find box and pins, a new Cells tab and a hover read-out. One new warning and two measurement fixes close gaps we found while testing.
+
+### Step 4 keeps its results per stack
+
+- **Your results move into one folder per stack**, `regions/<stack>/<segmentation>/` inside the project folder. The first time you open a project from an earlier version, Step 4 asks to copy its results there (**Copy now** or **Later**). The copy deletes nothing and keeps the old state file as `step4_state.v2.json`. Until you copy, Step 4 shows the results but changes nothing.
+- **Use one version of EpiCycle on a project.** If 0.1.6 opens a project after 0.1.7 has, it sets 0.1.7's Step 4 state aside, and 0.1.7 then offers to use it again.
+- **A second segmentation on the same stack.** **New segmentation…** in Session, under Segmentations, adds one: nuclei, for example. Then pick the built-in `nuclei` model with **Change…** in Segment. Each segmentation keeps its own results, marks and Workbench maps. The **Segmentation:** box appears in Segment and in Measure & tidy once there are two, and switches between them.
+- **Marks are saved as you make them.** Good and bad marks go to disk at once, so **Save** is not needed for them. If another program, such as a spreadsheet, has the marks file open, Measure & tidy's status line says so and shows **Retry marks**. In Measure & tidy, a grey **Save** now says why in its tooltip.
+- **The Workbench maps are kept.** The PCA, UMAP and t-SNE you computed are written when you leave the stack or switch segmentation. Before, they were lost unless you pressed **Save** or **Finalize**.
+
+### The Workbench
+
+- **Find and pin features.** Type in the box above the feature table to find a feature. Fold or open all groups at once, and `Ctrl+click` a group's heading to tick every feature in it. Pin a feature with its star: it is listed again under **★ Pinned** at the top, for every stack of the project.
+- **See what you selected.** The card under the plot says what a lasso or gate selected, in the feature's own units. `Ctrl+drag` a lasso to add cells, `Alt+drag` to take them out. Hover a point for its label, mark and values. **◎ Go to** centres the viewer on the selected cells; a double-click on a point does the same.
+- **The Cells tab** (**Nuclei** in a nuclei segmentation) compares the selected cells with the rest and lists the features that set them apart. **Typical 10** picks the ten selected cells nearest the middle of the selection; **Similar 10** picks ten unselected cells like them. ◀ ▶ step through them one at a time in the viewer.
+- **Odd values are flagged.** A feature with impossible or far-off values is tagged in the table, and the Map tab says when such values would distort a map.
+- **Axes in real units.** Axes show the feature's own units. On a Scatter, **Rescaled** draws each axis in the feature's rescale (log, square root, rank and so on); log and square-root axes keep their ticks in the feature's own units. **Save plot…** writes the picture with a footer that says what it shows.
+
+### A warning and two measurement fixes
+
+- **Remove specks smaller than now says when it removes most of what the model found.** Its default, 10,000 voxels, suits cells but is bigger than most nuclei. A nuclei run could end with no objects, and nothing said why. Steps 3 and 4 now say what share was removed, and where to lower the setting, on the status line and in the log. The box now carries its unit, **voxels**, and hovering it gives that size in µm³ at the stack's voxel size. The default is unchanged. A new nuclei segmentation in Step 4 also starts at 10,000 voxels: lower **Remove specks smaller than** in Segment's **Advanced**, under Clean the mask, before you reconstruct.
+- **Thin labels no longer get huge values.** A label one voxel thick has no ellipsoid to fit, so `ellipsoid_solidity` and `inertia_elongation` are now blank, and so are `merge_signal` and `shape_abnormality`, which use them. This applies the next time the features are measured, in Step 3 or Step 4; tables already measured are not changed.
+- **Feature groups corrected.** Four features sat under the wrong heading in the Workbench, the QC settings and the Extract dialog: `solidity` and `true_sphericity` are now under Shape, `major_axis_z_angle` under Orientation, and the `inertia_eigval_*` features under Shape. "Topology" is renamed **Neighbor layers**, which is what it measures. Only the headings moved; the values and the file columns are the same.
+
+<details>
+<summary><b>Smaller changes</b> (click to open)</summary>
+
+- Step 4's `?` guides and the Workbench guide describe the new controls, with a Problems entry for a Reconstruct that finds nothing.
+- The Workbench starts below napari's dock title bar, so its top row is no longer covered.
+- The selection table on the Cells tab has no row cap; it scrolls.
+- The Workbench says "nuclei" where it names what a nuclei segmentation finds; other lines still say cells (see Known limits).
+
+</details>
+
+### Known limits
+
+The Workbench has not had a speed pass yet. It was built and tested on stacks of a few hundred to a few thousand cells; on a stack with many more, a lasso, the hover read-out, the Cells tab and a map can take a moment, and the whole table is kept in memory. A pass on this is planned. Pairing cells with their nuclei is not in Step 4 yet; Step 3's pairing is unchanged. In a nuclei segmentation several lines still say "cells". The Workbench's groups (clusters) are not kept between sessions; compute them again. Closing the Workbench with napari's X drops maps computed since they were last written; switch stacks or leave Step 4 instead. Cellpose is still the only segmentation tool. From Step 4, Select model still uses Step 3's words, such as "Use for re-prediction".
+
 ## 0.1.6 (2026-12-11)
 
 This release is about help and polish. Every `?` button now opens a short how-to card instead of a long guide. The windows of Steps 1 to 4 look alike. A few controls have plainer names. Two real bugs are fixed: Step 1's Trim dropped a slice, and Step 2's New Run ignored the model you picked.
 
 ### Help you can read at the bench
 
-Click any `?` in Steps 1 to 4, or in either annotator, and you get a card: one sentence on what the control does, a few numbered steps, a tip, and links to related cards. The card is coloured for its step: blue for Step 1, amber for Steps 2 and 3, green for Step 4. **Read the full guide** opens the complete text, section by section, with keys and buttons drawn as they look on screen.
+Click a `?` in Steps 1 to 4, or in either annotator, and you get a card (the Feature catalogue's `?` opens its full text): one sentence on what the control does, a few numbered steps, a tip, and links to related cards. The card is coloured for its step: blue for Step 1, gold for Steps 2 and 3, green for Step 4. **Read the full guide** opens the complete text, section by section, with keys and buttons drawn as they look on screen.
 
-- Step 3's guides are rewritten in plain words, task first. Each has an "Under the hood" part for the method, and ends with its messages and common problems.
-- Most Step 3 cards have a short looping clip of the move.
-- Two new Step 3 references. **Terms** explains the words the guides use. The **Feature catalogue** describes every QC feature: its meaning, equation and units, and how to read a high or low value.
-- Steps 1, 2 and 4 have new guides, written as how-tos. The Workbench has its own `?`.
+- Step 3's guides are rewritten in plain words, task first. Most explain the method in a "How it works" or "Under the hood" part and end with common problems.
+- About half of Step 3's cards have a short looping clip of the move.
+- Two new Step 3 references. **Terms used in Step 3** explains the words the guides use. The **Feature catalogue** describes every QC feature: its meaning, equation and units, and how to read a high or low value.
+- Steps 1, 2 and 4's guides are rewritten as how-tos, and Step 1 has three new ones. The Workbench has its own `?`.
 
 The help is a first full pass. The wording will keep changing as we read every page again. If a page is unclear or wrong, please open an issue and name it.
 
@@ -32,7 +72,7 @@ The help is a first full pass. The wording will keep changing as we read every p
 ### Two bugs fixed
 
 - **Step 1, Review & Library: snap then Trim dropped the deepest slice.** The Z range set by snap stopped one slice short, so Trim cut the last slice that had signal. It no longer does. If you snapped and trimmed a patch in an earlier version and that slice matters, extract the patch again.
-- **Step 2, New Run: a Pretrained model was not the one trained from.** Choosing a Cellpose built-in such as nuclei set only the Segment model. Round 0 still trained from scratch, while its record named your pick. Round 0 now trains from the model you picked and records what really trained. Later rounds are unchanged.
+- **Step 2, New Run: a Pretrained model was not the one trained from.** Choosing a Cellpose built-in such as nuclei set only the Segment model. Round 0 still trained from Training setup's **Starting model** (scratch unless you changed it), while its record named your pick. Round 0 now trains from the model you picked and records what really trained. Later rounds are unchanged.
 
 <details>
 <summary><b>Smaller fixes</b> (click to open)</summary>
@@ -41,7 +81,7 @@ The help is a first full pass. The wording will keep changing as we read every p
 - Batch Refine states the real Undo rule and keeps its buttons in view.
 - New run's lists in Steps 2 and 3 are no longer see-through. New run and Manage runs free their memory on close.
 - In Manage runs, buttons no longer overlap and Close stays inside the window. View models says the list is this run's.
-- New Run opens with the cursor in Folder name, so Enter no longer opens help.
+- Step 2's New Run opens with the cursor in **Run handle**, so Enter no longer opens help.
 - The capture viewer fits a small screen. In Measure cells… the whole form scrolls, so the feature list keeps its height.
 - Step 1 no longer calls a workspace with patches "empty". An unread source shape shows a dash. The voxel reset button shows its icon.
 - Step 1's capture view draws to the voxel size and says so when Z is unknown. Clicks reach the panel under the mouse, axis numbers follow a resize, and the 3D view is centred.
@@ -60,9 +100,9 @@ Step 3's Add page: clicking updates the cells on any region, and two slowdowns f
 
 **Step 3, the Add page (3D annotator ▸ Advanced Features ▸ Add)**
 
-- **One rule for every region.** A whole patch and a box follow the same rules: Cells update as you click on a whole patch as on a box (up to 20 million voxels), Preview runs up to 100 million voxels on either, and the 1 and 4 million voxel limits boxes had are gone. Nuclei ▸ Anywhere in the box and Cells with Markers from Nuclei masks run on a whole patch too, and Grow by is offered there as well.
-- **No refusal for a missing voxel size.** When a patch has no voxel size recorded, the Add page runs at 1 µm a side and an amber line under the first line says so, pointing to Set spacing… in the Session list. Before, Cells on a whole patch refused to run until the spacing was set, without a word about why.
-- **Always update as I click.** A new tick under Advanced, off by default and not remembered between napari sessions. On, every click is drawn: where the quick fill would step aside (flat spots in the walls, Vessel ridges or Thin-faint ridges walls, Grow by Spread), the region is filled whole a moment after you stop clicking and the first line says how long it takes. Off, the page keeps its quick rules and a short grey line under Update as I click says why a click is not live and which control changes that.
+- **One rule for every region.** A whole patch and a box follow the same rules: Cells update as you click on a whole patch as on a box (up to 20 million voxels), Preview runs up to 100 million voxels on either, and the box-only limits (as you click to 1 million voxels, Preview to 4 million) are gone; S, M and L keep their sizes. Nuclei ▸ Anywhere in the box and Cells with Markers from Nuclei masks run on a whole patch too, and Grow by is offered there as well.
+- **No refusal for a missing voxel size.** When a patch has no voxel size recorded, the Add page runs at 1 µm a side and an amber line under the first line says so, pointing to Set spacing… in the Session list. Before, Cells on a whole patch refused to run until the spacing was set, and only the first line said why.
+- **Always update as I click.** A new tick under Advanced, off by default and not remembered between napari sessions. On, every click is drawn: flat spots in the walls no longer stop the quick fill, and where the quick fill cannot run (Vessel ridges or Thin-faint ridges walls, Grow by **Spread from each marker**, a region over 20 million voxels) the region is filled whole a moment after you stop clicking, and the first line says how long it takes. Off, the page keeps its quick rules and a short grey line under Update as I click says why a click is not live and which control changes that.
 - **Clicking stays fast.** After a Shift+click whose seed landed in another cell, every later click grew slower until each took over ten seconds; and once two markers sat on the same dark flat spot, every later click anywhere re-filled the whole patch. Both are fixed.
 - **Stop, Undo and closing behave.** Stop drops a click that came in during a slow update and draws one placed while it winds down; unticking Update as I click, changing the preset or the markers' source cuts a slow update short; an Undo in the review refreshes what the next Preview reuses; a Preview cut off by Close box no longer holds its inputs in memory for the rest of the session.
 - **Words and figures.** The wait figures under the first line come from timed runs of the right kind; the line under the tick stands down where Preview is grey; a Nuclei whole patch shows the default-spacing note when a Tissue outline is chosen.
@@ -70,7 +110,7 @@ Step 3's Add page: clicking updates the cells on any region, and two slowdowns f
 **A new project (Steps 1 to 3)**
 
 - **Step 2 writes nothing until you make a run.** A new project used to be written in the old folder layout (`hitl_state.json`, `training_data/`) the moment you opened a patch, and then showed a run called "default" that did not exist. Now a new project has no run until you press New Run; until then Accept, Finalize accepted, Train, Open 2D annotator, the imports and History ask you to make one, and nothing is written. Making the first run keeps the patch you have open, what you drew and your settings. A save that fails is said in a box and the work stays on screen; on close (or when you browse to another project) what could not be saved is written to `artifacts/step2/rescue/`. A project whose run list cannot be read is never overwritten and never offered a new run. A file briefly held by another program (a backup or antivirus tool) is a "try again", never a verdict on the project.
-- **Step 1 records the voxel size it read.** The size read from the image file is recorded when you select the source or extract the first patch, so Steps 3 and 4 see it; before, a size that was only shown was never saved and the patches reached Step 3 with none. When the file gives no Z step (an XY-only header, or a Fiji stack saved with no slice spacing, which ImageJ records as a depth of 1), Z is filled in and the row says so in amber in Steps 3 and 4 ("Z assumed"); hover it for why, press Enter in Step 1's Z box to confirm the value as yours, or type the real Z step. A header pixel size over 50 µm (a print resolution read as a size) is shown with a warning and never recorded; type the real values.
+- **Step 1 records the voxel size it read.** The size read from the image file is recorded when you select the source or extract the first patch, so Steps 3 and 4 see it; before, a source whose row was made before its first extract never saved the size it showed, so its patches reached Step 3 with none. When the file gives no Z step (an XY-only header, or a Fiji stack saved with no slice spacing, which ImageJ records as a depth of 1), Z is filled in and the row says so in amber in Steps 3 and 4 ("Z assumed"); hover it for why, press Enter in Step 1's Z box to confirm the value as yours, or type the real Z step. A header pixel size over 50 µm (a print resolution read as a size) is never put in the boxes or recorded; the line under them says why, so type the real values.
 - **Step 3 writes what it knows.** A run with no channels saved shows its model's channels instead of a stored default; an unknown voxel size is written as unknown, not as 1 µm; the reconstruction manifest records the axes the prediction used. Features measured with no voxel size are marked "voxel units" and the out-of-date notice says so when a size arrives.
 - **Step 3's words.** The "no trained 2D model" line now says you can pick a model under Model ▸ Change… (hover it for the model-file route), and Step 3's run is labelled "Step 3 run" so it is not mistaken for the Step 2 run.
 

@@ -15,8 +15,9 @@ live driver (``drive_step3_plot_pass.py --phase violin``) found it:
 * a violin pick on Border cell read "Legend: , 153 labels.";
 * the bottom title overprinted the middle group's word ("review / qc tier").
 
-Each test failed on ``cba8c555``.  Step 4 keeps its own violin (its scheme
-leaves ``violin_active_groups`` off) -- the last tests hold that.
+Each test failed on ``cba8c555``.  Step 4's violin is drawn the same way
+(its scheme turned ``violin_active_groups`` on: on a feature colour its
+canvas stayed empty) -- the last tests hold its three pictures.
 """
 
 from __future__ import annotations
@@ -423,19 +424,20 @@ def test_the_plot_canvas_keeps_its_height_to_violin_and_back(area, colour):
 
 
 # ---------------------------------------------------------------------------
-# Step 4 keeps its violin
+# Step 4's violin: one shape per group, in the legend's words
 # ---------------------------------------------------------------------------
 
-def test_step4_scheme_leaves_the_violin_as_it_was():
+def test_both_schemes_draw_the_violin_by_group():
     from napari_epicycle.fusion_reconstruction.qc_plot_widget import (
         STEP3_SCHEME, STEP4_SCHEME,
     )
 
     assert STEP3_SCHEME.violin_active_groups is True
-    assert STEP4_SCHEME.violin_active_groups is False
+    assert STEP4_SCHEME.violin_active_groups is True
 
 
-def test_step4_workbench_violin_still_falls_back_to_qc_status():
+@pytest.fixture
+def step4():
     S.app()
     from napari_epicycle.fusion_reconstruction.qc_plot_widget import (
         QCPlotWidget,
@@ -445,14 +447,58 @@ def test_step4_workbench_violin_still_falls_back_to_qc_status():
     )
 
     pw = QCPlotWidget(layout="workbench", texts=WORKBENCH_PLOT_TEXTS)
-    try:
-        pw.set_features(S.five_tier_df())
-        pw._feature_x_combo.setCurrentText("area")
-        pw.set_colour_by("qc_score")
-        pw.plot_type_combo.setCurrentText("Violin")
-        _pump()
-        assert pw._wb_axes_note.text() == "area by QC status"
-        assert pw._select_btn.isHidden()           # Step 4: as before
-    finally:
-        pw.deleteLater()
-        _pump()
+    pw.resize(562, 600)
+    yield pw
+    pw.deleteLater()
+    _pump()
+
+
+def _step4_violin(pw, colour):
+    pw.set_features(S.five_tier_df())
+    pw._feature_x_combo.setCurrentText("area")
+    pw.set_colour_by(colour)
+    pw.plot_type_combo.setCurrentText("Violin")
+    _pump()
+
+
+def test_step4_violin_by_mark_draws_good_bad_and_unmarked(step4):
+    """The unmarked cells are a violin too (garbage counts as bad)."""
+    _step4_violin(step4, "QC tier")
+    assert _n_violins(step4) == 3
+    assert _ticks(step4) == ["good", "bad", "unmarked"]
+    assert step4._wb_axes_note.text() == "area by QC tier"
+    assert step4._select_btn.isHidden()      # Step 4: the lasso stays off
+
+
+def test_step4_violin_by_cluster_names_the_groups_as_the_legend(step4):
+    _step4_violin(step4, "Cluster")
+    assert _ticks(step4) == ["noise", "G1", "G2", "G3", "G4"]
+    assert step4._wb_axes_note.text() == "area by Cluster"
+    for word in ("G1", "G2", "G3", "G4"):
+        assert word in step4._legend_label.text()
+
+
+def test_step4_violin_under_a_feature_colour_splits_by_mark(step4):
+    """Coloured by a feature the canvas used to stay empty: the violins
+    are split by mark and the feature's gradient stays under the plot."""
+    _step4_violin(step4, "qc_score")
+    assert _n_violins(step4) == 3
+    assert _ticks(step4) == ["good", "bad", "unmarked"]
+    assert step4._wb_axes_note.text() == "area by QC tier"
+    assert not step4._wb_gradient.isHidden()
+    assert step4._wb_gradient.name_label.text() == "qc_score"
+    assert not step4._legend_label.isHidden()
+
+
+def test_step4_violin_with_no_value_says_so(step4):
+    from napari_epicycle.segmentation import _workbench_text as T
+
+    df = S.five_tier_df().assign(area=np.nan)
+    step4.set_features(df)
+    step4._feature_x_combo.setCurrentText("area")
+    step4.set_colour_by("QC tier")
+    step4.plot_type_combo.setCurrentText("Violin")
+    _pump()
+    assert _n_violins(step4) == 0
+    title, body = T.VIOLIN_NO_VALUES.format(feat="area").split("|")
+    assert S.plot_texts(step4) == [title + "\n" + body]

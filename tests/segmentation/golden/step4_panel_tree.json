@@ -31,7 +31,9 @@
    },
    {
     "class": "QLabel",
-    "attrs": [],
+    "attrs": [
+     "flow_subtitle_label"
+    ],
     "objectName": "",
     "toolTip": "",
     "styleSheet": "font-size: 10px; color: #888888;",
@@ -353,6 +355,229 @@
     "text": "Set spacing needs at least one stack."
    },
    {
+    "class": "QWidget",
+    "attrs": [
+     "targets_block"
+    ],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "background-color: #555555; margin: 4px 0px;",
+    "enabled": true,
+    "hidden": false,
+    "text": ""
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "font-weight: bold; font-size: 12px; color: #cccccc;",
+    "enabled": true,
+    "hidden": false,
+    "text": "Segmentations"
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "Open the guide for this section",
+    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
+    "enabled": true,
+    "hidden": false,
+    "text": "",
+    "checkable": false,
+    "checked": false
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "font-size: 10px; color: #888888;",
+    "enabled": true,
+    "hidden": false,
+    "text": "What you segment in these stacks, such as cells or nuclei. Each keeps its own model, settings and results; the stacks and their voxel sizes are shared."
+   },
+   {
+    "class": "QListWidget",
+    "attrs": [
+     "targets_list"
+    ],
+    "objectName": "",
+    "toolTip": "Your segmentations: the dot marks the active one, which Segment and Measure & tidy show. Double-click a row to make it the active one.",
+    "styleSheet": "QListWidget {  background-color: rgba(255, 255, 255, 0.03);  border: 1px solid rgba(255, 255, 255, 0.08);  border-radius: 3px;  padding: 2px;  font-size: 11px;  color: #cccccc;}QListWidget::item {  padding: 3px 6px;  border-radius: 2px;}QListWidget::item:hover {  background-color: rgba(255, 255, 255, 0.06);}QListWidget::item:selected {  background-color: rgba(106, 191, 105, 0.25);  color: #eeeeee;}",
+    "enabled": true,
+    "hidden": false,
+    "items": [
+     {
+      "text": "",
+      "toolTip": "",
+      "check": 0,
+      "flags": 53,
+      "name": "cells",
+      "status": null,
+      "record": null
+     }
+    ]
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_viewport",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "step4TargetRow",
+    "toolTip": "",
+    "styleSheet": "QWidget#step4TargetRow, QWidget#step4TargetRow QLabel { background: transparent; }QLabel#step4TargetDot { color: #6abf69; font-size: 11px; }QLabel#step4TargetName { color: #dddddd; font-size: 11px; font-family: 'Consolas', 'Cascadia Mono', 'Courier New', monospace; }QLabel#step4TargetDim { color: #999999; font-size: 10px; }QWidget#step4TargetRow QLabel:disabled { color: #666666; }",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDot",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "●"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetName",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "cells"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDim",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true,
+    "text": "cells"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDim",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "0 of 0 stacks reconstructed · 0 measured"
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_hcontainer",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QScrollBar",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_vcontainer",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QScrollBar",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [
+     "new_target_btn"
+    ],
+    "objectName": "",
+    "toolTip": "Make another segmentation of these stacks, such as nuclei beside cells, with its own model, settings and results.",
+    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\n",
+    "enabled": true,
+    "hidden": false,
+    "text": "New segmentation…",
+    "checkable": false,
+    "checked": false
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [
+     "rename_target_btn"
+    ],
+    "objectName": "",
+    "toolTip": "Rename the selected segmentation; its results stay where they are.",
+    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\n",
+    "enabled": true,
+    "hidden": false,
+    "text": "Rename…",
+    "checkable": false,
+    "checked": false
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [
+     "delete_target_btn"
+    ],
+    "objectName": "",
+    "toolTip": "Move the selected segmentation's results on every stack to the trash. The last segmentation cannot be deleted; rename it instead.",
+    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\n",
+    "enabled": false,
+    "hidden": false,
+    "text": "Delete…",
+    "checkable": false,
+    "checked": false
+   },
+   {
+    "class": "QLabel",
+    "attrs": [
+     "delete_target_note"
+    ],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "color: #999999; font-size: 10px;",
+    "enabled": true,
+    "hidden": false,
+    "text": "The last segmentation cannot be deleted; rename it instead."
+   },
+   {
     "class": "QLabel",
     "attrs": [],
     "objectName": "",
@@ -374,13 +599,15 @@
    },
    {
     "class": "QLabel",
-    "attrs": [],
+    "attrs": [
+     "pipeline_desc_label"
+    ],
     "objectName": "",
     "toolTip": "",
     "styleSheet": "font-size: 10px; color: #888888;",
     "enabled": true,
     "hidden": false,
-    "text": "Stack counts in this run."
+    "text": "Stack counts for the cells segmentation."
    },
    {
     "class": "QLabel",
@@ -637,7 +864,7 @@
     "styleSheet": "font-weight: bold; font-size: 12px; color: #cccccc;",
     "enabled": true,
     "hidden": false,
-    "text": "Run:"
+    "text": "Segmentation:"
    },
    {
     "class": "QComboBox",
@@ -645,14 +872,14 @@
      "run_picker_combo"
     ],
     "objectName": "",
-    "toolTip": "The run these results belong to. This release has one run, Default; named runs, each with its own model, come later.",
+    "toolTip": "Segment and Measure & tidy show the same segmentation: picking another here also closes the stack open in Measure & tidy. Segmentations are made, renamed and deleted in Session.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
     "items": [
      [
-      "● Default  (0 stacks)",
-      null,
+      "cells  (0 of 0 stacks)",
+      "cells",
       null
      ]
     ],
@@ -738,46 +965,6 @@
     "styleSheet": "",
     "enabled": true,
     "hidden": true
-   },
-   {
-    "class": "QPushButton",
-    "attrs": [
-     "new_run_btn"
-    ],
-    "objectName": "",
-    "toolTip": "Named runs come after the release.",
-    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\n",
-    "enabled": false,
-    "hidden": false,
-    "text": "New Run",
-    "checkable": false,
-    "checked": false
-   },
-   {
-    "class": "QPushButton",
-    "attrs": [
-     "manage_runs_btn"
-    ],
-    "objectName": "",
-    "toolTip": "Named runs come after the release.",
-    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\n",
-    "enabled": false,
-    "hidden": false,
-    "text": "Manage",
-    "checkable": false,
-    "checked": false
-   },
-   {
-    "class": "QLabel",
-    "attrs": [
-     "run_row_note"
-    ],
-    "objectName": "",
-    "toolTip": "",
-    "styleSheet": "color: #999999; font-size: 10px;",
-    "enabled": true,
-    "hidden": false,
-    "text": "Named runs come after the release."
    },
    {
     "class": "QLabel",
@@ -2815,7 +3002,7 @@
      100000
     ],
     "step": 1,
-    "suffix": "",
+    "suffix": " voxels",
     "prefix": ""
    },
    {
@@ -2826,7 +3013,7 @@
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
-    "text": "10000",
+    "text": "10000 voxels",
     "placeholder": "",
     "readOnly": false
    },
@@ -3817,7 +4004,9 @@
    },
    {
     "class": "QLabel",
-    "attrs": [],
+    "attrs": [
+     "seg_model_desc"
+    ],
     "objectName": "",
     "toolTip": "",
     "styleSheet": "font-size: 10px; color: #888888;",
@@ -4372,6 +4561,130 @@
     "text": ""
    },
    {
+    "class": "QLabel",
+    "attrs": [
+     "_mt_target_label"
+    ],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "font-weight: bold; font-size: 12px; color: #cccccc;",
+    "enabled": true,
+    "hidden": true,
+    "text": "Segmentation:"
+   },
+   {
+    "class": "QComboBox",
+    "attrs": [
+     "mt_target_combo"
+    ],
+    "objectName": "",
+    "toolTip": "Segment and Measure & tidy show the same segmentation: picking another here also closes the stack open in Measure & tidy. Segmentations are made, renamed and deleted in Session.",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true,
+    "items": [
+     [
+      "cells  (0 of 0 stacks)",
+      "cells",
+      null
+     ]
+    ],
+    "currentIndex": 0
+   },
+   {
+    "class": "QFrame",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QListView",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_viewport",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_hcontainer",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QScrollBar",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_vcontainer",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QScrollBar",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QLabel",
+    "attrs": [
+     "_mt_target_sep"
+    ],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "background-color: #555555; margin: 4px 0px;",
+    "enabled": true,
+    "hidden": true,
+    "text": ""
+   },
+   {
     "class": "QSplitter",
     "attrs": [
      "mt_splitter"
@@ -4440,18 +4753,6 @@
     "text": "Measure"
    },
    {
-    "class": "QPushButton",
-    "attrs": [],
-    "objectName": "",
-    "toolTip": "Open the guide for this section",
-    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
-    "enabled": true,
-    "hidden": false,
-    "text": "",
-    "checkable": false,
-    "checked": false
-   },
-   {
     "class": "ElidedLabel",
     "attrs": [
      "mt_chip_measure"
@@ -4462,6 +4763,18 @@
     "enabled": true,
     "hidden": false,
     "text": ""
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "Open the guide for this section",
+    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
+    "enabled": true,
+    "hidden": false,
+    "text": "",
+    "checkable": false,
+    "checked": false
    },
    {
     "class": "QLabel",
@@ -4483,7 +4796,7 @@
     "styleSheet": "QPushButton {  background-color: rgba(106,191,105,0.25);  border: 1px solid rgba(106,191,105,0.4);  border-radius: 4px; padding: 7px 16px;  font-size: 11px; font-weight: bold; color: #eeeeee;}QPushButton:hover {  background-color: rgba(106,191,105,0.35);  border: 1px solid rgba(106,191,105,0.55);}QPushButton:pressed {  background-color: rgba(106,191,105,0.45);}QPushButton:disabled {  background-color: rgba(106,191,105,0.08);  border: 1px solid rgba(106,191,105,0.15);  color: #777777;}",
     "enabled": false,
     "hidden": false,
-    "text": "Measure cells…",
+    "text": "Measure…",
     "checkable": false,
     "checked": false
    },
@@ -4536,18 +4849,6 @@
     "text": "Review"
    },
    {
-    "class": "QPushButton",
-    "attrs": [],
-    "objectName": "",
-    "toolTip": "Open the guide for this section",
-    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
-    "enabled": true,
-    "hidden": false,
-    "text": "",
-    "checkable": false,
-    "checked": false
-   },
-   {
     "class": "QLabel",
     "attrs": [
      "mt_chip_review"
@@ -4558,6 +4859,18 @@
     "enabled": true,
     "hidden": false,
     "text": ""
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "Open the guide for this section",
+    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
+    "enabled": true,
+    "hidden": false,
+    "text": "",
+    "checkable": false,
+    "checked": false
    },
    {
     "class": "QLabel",
@@ -4618,18 +4931,6 @@
     "text": "Tidy"
    },
    {
-    "class": "QPushButton",
-    "attrs": [],
-    "objectName": "",
-    "toolTip": "Open the guide for this section",
-    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
-    "enabled": true,
-    "hidden": false,
-    "text": "",
-    "checkable": false,
-    "checked": false
-   },
-   {
     "class": "ElidedLabel",
     "attrs": [
      "mt_chip_tidy"
@@ -4640,6 +4941,18 @@
     "enabled": true,
     "hidden": false,
     "text": ""
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "Open the guide for this section",
+    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
+    "enabled": true,
+    "hidden": false,
+    "text": "",
+    "checkable": false,
+    "checked": false
    },
    {
     "class": "QLabel",
@@ -4796,18 +5109,6 @@
     "text": "Fix by hand"
    },
    {
-    "class": "QPushButton",
-    "attrs": [],
-    "objectName": "",
-    "toolTip": "Open the guide for this section",
-    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
-    "enabled": true,
-    "hidden": false,
-    "text": "",
-    "checkable": false,
-    "checked": false
-   },
-   {
     "class": "ElidedLabel",
     "attrs": [
      "mt_chip_fix"
@@ -4818,6 +5119,18 @@
     "enabled": true,
     "hidden": false,
     "text": "after the release"
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "Open the guide for this section",
+    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
+    "enabled": true,
+    "hidden": false,
+    "text": "",
+    "checkable": false,
+    "checked": false
    },
    {
     "class": "QLabel",
@@ -5141,7 +5454,7 @@
      "save_tiers_btn"
     ],
     "objectName": "",
-    "toolTip": "Write this stack’s cells and measurements to disk; after this, Undo cannot go back further.",
+    "toolTip": "Write this stack’s cells and measurements to disk; after this, Undo cannot go back further. Grey when nothing waits to be saved: marks are written as you make them, and the Workbench maps when you leave the stack. Removing, smoothing or painting cells turns it on.",
     "styleSheet": "QPushButton {  background-color: rgba(106,191,105,0.25);  border: 1px solid rgba(106,191,105,0.4);  border-radius: 4px; padding: 7px 16px;  font-size: 11px; font-weight: bold; color: #eeeeee;}QPushButton:hover {  background-color: rgba(106,191,105,0.35);  border: 1px solid rgba(106,191,105,0.55);}QPushButton:pressed {  background-color: rgba(106,191,105,0.45);}QPushButton:disabled {  background-color: rgba(106,191,105,0.08);  border: 1px solid rgba(106,191,105,0.15);  color: #777777;}QPushButton { padding: 7px 6px; }",
     "enabled": false,
     "hidden": false,
@@ -5218,6 +5531,20 @@
     "enabled": true,
     "hidden": false,
     "text": ""
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [
+     "marks_retry_btn"
+    ],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\nQPushButton { padding: 2px 10px; }",
+    "enabled": true,
+    "hidden": true,
+    "text": "Retry marks",
+    "checkable": false,
+    "checked": false
    },
    {
     "class": "QWidget",
@@ -5675,6 +6002,16 @@
     "toolTip": "",
     "styleSheet": "color: #aaaaaa; font-size: 11px;",
     "enabled": true,
+    "hidden": true,
+    "text": ""
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "color: #aaaaaa; font-size: 11px;",
+    "enabled": true,
     "hidden": false,
     "text": "0 of 0 stacks can go into Export features:"
    },
@@ -5923,7 +6260,9 @@
    },
    {
     "class": "QLabel",
-    "attrs": [],
+    "attrs": [
+     "flow_subtitle_label"
+    ],
     "objectName": "",
     "toolTip": "",
     "styleSheet": "font-size: 10px; color: #888888;",
@@ -6427,6 +6766,376 @@
     "text": ""
    },
    {
+    "class": "QWidget",
+    "attrs": [
+     "targets_block"
+    ],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "background-color: #555555; margin: 4px 0px;",
+    "enabled": true,
+    "hidden": false,
+    "text": ""
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "font-weight: bold; font-size: 12px; color: #cccccc;",
+    "enabled": true,
+    "hidden": false,
+    "text": "Segmentations"
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "Open the guide for this section",
+    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
+    "enabled": true,
+    "hidden": false,
+    "text": "",
+    "checkable": false,
+    "checked": false
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "font-size: 10px; color: #888888;",
+    "enabled": true,
+    "hidden": false,
+    "text": "What you segment in these stacks, such as cells or nuclei. Each keeps its own model, settings and results; the stacks and their voxel sizes are shared."
+   },
+   {
+    "class": "QListWidget",
+    "attrs": [
+     "targets_list"
+    ],
+    "objectName": "",
+    "toolTip": "Your segmentations: the dot marks the active one, which Segment and Measure & tidy show. Double-click a row to make it the active one.",
+    "styleSheet": "QListWidget {  background-color: rgba(255, 255, 255, 0.03);  border: 1px solid rgba(255, 255, 255, 0.08);  border-radius: 3px;  padding: 2px;  font-size: 11px;  color: #cccccc;}QListWidget::item {  padding: 3px 6px;  border-radius: 2px;}QListWidget::item:hover {  background-color: rgba(255, 255, 255, 0.06);}QListWidget::item:selected {  background-color: rgba(106, 191, 105, 0.25);  color: #eeeeee;}",
+    "enabled": true,
+    "hidden": false,
+    "items": [
+     {
+      "text": "",
+      "toolTip": "",
+      "check": 0,
+      "flags": 53,
+      "name": "cells",
+      "status": null,
+      "record": null
+     }
+    ]
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_viewport",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "step4TargetRow",
+    "toolTip": "",
+    "styleSheet": "QWidget#step4TargetRow, QWidget#step4TargetRow QLabel { background: transparent; }QLabel#step4TargetDot { color: #6abf69; font-size: 11px; }QLabel#step4TargetName { color: #dddddd; font-size: 11px; font-family: 'Consolas', 'Cascadia Mono', 'Courier New', monospace; }QLabel#step4TargetDim { color: #999999; font-size: 10px; }QWidget#step4TargetRow QLabel:disabled { color: #666666; }",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDot",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "●"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetName",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "cells"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDim",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true,
+    "text": "cells"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDim",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "0 of 0 stacks reconstructed · 0 measured"
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "step4TargetRow",
+    "toolTip": "",
+    "styleSheet": "QWidget#step4TargetRow, QWidget#step4TargetRow QLabel { background: transparent; }QLabel#step4TargetDot { color: #6abf69; font-size: 11px; }QLabel#step4TargetName { color: #dddddd; font-size: 11px; font-family: 'Consolas', 'Cascadia Mono', 'Courier New', monospace; }QLabel#step4TargetDim { color: #999999; font-size: 10px; }QWidget#step4TargetRow QLabel:disabled { color: #666666; }",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDot",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "●"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetName",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "cells"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDim",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true,
+    "text": "cells"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDim",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "0 of 3 stacks reconstructed · 0 measured"
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "step4TargetRow",
+    "toolTip": "",
+    "styleSheet": "QWidget#step4TargetRow, QWidget#step4TargetRow QLabel { background: transparent; }QLabel#step4TargetDot { color: #6abf69; font-size: 11px; }QLabel#step4TargetName { color: #dddddd; font-size: 11px; font-family: 'Consolas', 'Cascadia Mono', 'Courier New', monospace; }QLabel#step4TargetDim { color: #999999; font-size: 10px; }QWidget#step4TargetRow QLabel:disabled { color: #666666; }",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDot",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "●"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetName",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "cells"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDim",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true,
+    "text": "cells"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDim",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "0 of 3 stacks reconstructed · 0 measured"
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "step4TargetRow",
+    "toolTip": "",
+    "styleSheet": "QWidget#step4TargetRow, QWidget#step4TargetRow QLabel { background: transparent; }QLabel#step4TargetDot { color: #6abf69; font-size: 11px; }QLabel#step4TargetName { color: #dddddd; font-size: 11px; font-family: 'Consolas', 'Cascadia Mono', 'Courier New', monospace; }QLabel#step4TargetDim { color: #999999; font-size: 10px; }QWidget#step4TargetRow QLabel:disabled { color: #666666; }",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDot",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "●"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetName",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "cells"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDim",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true,
+    "text": "cells"
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "step4TargetDim",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false,
+    "text": "0 of 3 stacks reconstructed · 0 measured"
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_hcontainer",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QScrollBar",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_vcontainer",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QScrollBar",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [
+     "new_target_btn"
+    ],
+    "objectName": "",
+    "toolTip": "Make another segmentation of these stacks, such as nuclei beside cells, with its own model, settings and results.",
+    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\n",
+    "enabled": true,
+    "hidden": false,
+    "text": "New segmentation…",
+    "checkable": false,
+    "checked": false
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [
+     "rename_target_btn"
+    ],
+    "objectName": "",
+    "toolTip": "Rename the selected segmentation; its results stay where they are.",
+    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\n",
+    "enabled": true,
+    "hidden": false,
+    "text": "Rename…",
+    "checkable": false,
+    "checked": false
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [
+     "delete_target_btn"
+    ],
+    "objectName": "",
+    "toolTip": "Move the selected segmentation's results on every stack to the trash. The last segmentation cannot be deleted; rename it instead.",
+    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\n",
+    "enabled": false,
+    "hidden": false,
+    "text": "Delete…",
+    "checkable": false,
+    "checked": false
+   },
+   {
+    "class": "QLabel",
+    "attrs": [
+     "delete_target_note"
+    ],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "color: #999999; font-size: 10px;",
+    "enabled": true,
+    "hidden": false,
+    "text": "The last segmentation cannot be deleted; rename it instead."
+   },
+   {
     "class": "QLabel",
     "attrs": [],
     "objectName": "",
@@ -6448,13 +7157,15 @@
    },
    {
     "class": "QLabel",
-    "attrs": [],
+    "attrs": [
+     "pipeline_desc_label"
+    ],
     "objectName": "",
     "toolTip": "",
     "styleSheet": "font-size: 10px; color: #888888;",
     "enabled": true,
     "hidden": false,
-    "text": "Stack counts in this run."
+    "text": "Stack counts for the cells segmentation."
    },
    {
     "class": "QLabel",
@@ -6613,7 +7324,7 @@
     "toolTip": "",
     "styleSheet": "",
     "enabled": true,
-    "hidden": true
+    "hidden": false
    },
    {
     "class": "QScrollBar",
@@ -6711,7 +7422,7 @@
     "styleSheet": "font-weight: bold; font-size: 12px; color: #cccccc;",
     "enabled": true,
     "hidden": false,
-    "text": "Run:"
+    "text": "Segmentation:"
    },
    {
     "class": "QComboBox",
@@ -6719,14 +7430,14 @@
      "run_picker_combo"
     ],
     "objectName": "",
-    "toolTip": "The run these results belong to. This release has one run, Default; named runs, each with its own model, come later.",
+    "toolTip": "Segment and Measure & tidy show the same segmentation: picking another here also closes the stack open in Measure & tidy. Segmentations are made, renamed and deleted in Session.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
     "items": [
      [
-      "● Default  (3 stacks)",
-      null,
+      "● cells  (0 of 3 stacks)",
+      "cells",
       null
      ]
     ],
@@ -6812,46 +7523,6 @@
     "styleSheet": "",
     "enabled": true,
     "hidden": true
-   },
-   {
-    "class": "QPushButton",
-    "attrs": [
-     "new_run_btn"
-    ],
-    "objectName": "",
-    "toolTip": "Named runs come after the release.",
-    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\n",
-    "enabled": false,
-    "hidden": false,
-    "text": "New Run",
-    "checkable": false,
-    "checked": false
-   },
-   {
-    "class": "QPushButton",
-    "attrs": [
-     "manage_runs_btn"
-    ],
-    "objectName": "",
-    "toolTip": "Named runs come after the release.",
-    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\n",
-    "enabled": false,
-    "hidden": false,
-    "text": "Manage",
-    "checkable": false,
-    "checked": false
-   },
-   {
-    "class": "QLabel",
-    "attrs": [
-     "run_row_note"
-    ],
-    "objectName": "",
-    "toolTip": "",
-    "styleSheet": "color: #999999; font-size: 10px;",
-    "enabled": true,
-    "hidden": false,
-    "text": "Named runs come after the release."
    },
    {
     "class": "QLabel",
@@ -8904,7 +9575,7 @@
      "post_small_obj_sb"
     ],
     "objectName": "",
-    "toolTip": "Pieces of the 3D mask with fewer voxels than this are removed.",
+    "toolTip": "Pieces of the 3D mask with fewer voxels than this are removed.\n10,000 voxels ≈ 5,000 µm³ at 2 × 0.5 × 0.5 µm per voxel, a ball about 21.2 µm across.",
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
@@ -8915,7 +9586,7 @@
      100000
     ],
     "step": 1,
-    "suffix": "",
+    "suffix": " voxels",
     "prefix": ""
    },
    {
@@ -8926,7 +9597,7 @@
     "styleSheet": "",
     "enabled": true,
     "hidden": false,
-    "text": "10000",
+    "text": "10000 voxels",
     "placeholder": "",
     "readOnly": false
    },
@@ -9917,7 +10588,9 @@
    },
    {
     "class": "QLabel",
-    "attrs": [],
+    "attrs": [
+     "seg_model_desc"
+    ],
     "objectName": "",
     "toolTip": "",
     "styleSheet": "font-size: 10px; color: #888888;",
@@ -10654,6 +11327,130 @@
     "text": ""
    },
    {
+    "class": "QLabel",
+    "attrs": [
+     "_mt_target_label"
+    ],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "font-weight: bold; font-size: 12px; color: #cccccc;",
+    "enabled": true,
+    "hidden": true,
+    "text": "Segmentation:"
+   },
+   {
+    "class": "QComboBox",
+    "attrs": [
+     "mt_target_combo"
+    ],
+    "objectName": "",
+    "toolTip": "Segment and Measure & tidy show the same segmentation: picking another here also closes the stack open in Measure & tidy. Segmentations are made, renamed and deleted in Session.",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true,
+    "items": [
+     [
+      "● cells  (0 of 3 stacks)",
+      "cells",
+      null
+     ]
+    ],
+    "currentIndex": 0
+   },
+   {
+    "class": "QFrame",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QListView",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_viewport",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_hcontainer",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QScrollBar",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "qt_scrollarea_vcontainer",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QScrollBar",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": false
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QWidget",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "",
+    "enabled": true,
+    "hidden": true
+   },
+   {
+    "class": "QLabel",
+    "attrs": [
+     "_mt_target_sep"
+    ],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "background-color: #555555; margin: 4px 0px;",
+    "enabled": true,
+    "hidden": true,
+    "text": ""
+   },
+   {
     "class": "QSplitter",
     "attrs": [
      "mt_splitter"
@@ -10722,18 +11519,6 @@
     "text": "Measure"
    },
    {
-    "class": "QPushButton",
-    "attrs": [],
-    "objectName": "",
-    "toolTip": "Open the guide for this section",
-    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
-    "enabled": true,
-    "hidden": false,
-    "text": "",
-    "checkable": false,
-    "checked": false
-   },
-   {
     "class": "ElidedLabel",
     "attrs": [
      "mt_chip_measure"
@@ -10744,6 +11529,18 @@
     "enabled": true,
     "hidden": false,
     "text": ""
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "Open the guide for this section",
+    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
+    "enabled": true,
+    "hidden": false,
+    "text": "",
+    "checkable": false,
+    "checked": false
    },
    {
     "class": "QLabel",
@@ -10765,7 +11562,7 @@
     "styleSheet": "QPushButton {  background-color: rgba(106,191,105,0.25);  border: 1px solid rgba(106,191,105,0.4);  border-radius: 4px; padding: 7px 16px;  font-size: 11px; font-weight: bold; color: #eeeeee;}QPushButton:hover {  background-color: rgba(106,191,105,0.35);  border: 1px solid rgba(106,191,105,0.55);}QPushButton:pressed {  background-color: rgba(106,191,105,0.45);}QPushButton:disabled {  background-color: rgba(106,191,105,0.08);  border: 1px solid rgba(106,191,105,0.15);  color: #777777;}",
     "enabled": false,
     "hidden": false,
-    "text": "Measure cells…",
+    "text": "Measure…",
     "checkable": false,
     "checked": false
    },
@@ -10818,18 +11615,6 @@
     "text": "Review"
    },
    {
-    "class": "QPushButton",
-    "attrs": [],
-    "objectName": "",
-    "toolTip": "Open the guide for this section",
-    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
-    "enabled": true,
-    "hidden": false,
-    "text": "",
-    "checkable": false,
-    "checked": false
-   },
-   {
     "class": "QLabel",
     "attrs": [
      "mt_chip_review"
@@ -10840,6 +11625,18 @@
     "enabled": true,
     "hidden": false,
     "text": ""
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "Open the guide for this section",
+    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
+    "enabled": true,
+    "hidden": false,
+    "text": "",
+    "checkable": false,
+    "checked": false
    },
    {
     "class": "QLabel",
@@ -10900,18 +11697,6 @@
     "text": "Tidy"
    },
    {
-    "class": "QPushButton",
-    "attrs": [],
-    "objectName": "",
-    "toolTip": "Open the guide for this section",
-    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
-    "enabled": true,
-    "hidden": false,
-    "text": "",
-    "checkable": false,
-    "checked": false
-   },
-   {
     "class": "ElidedLabel",
     "attrs": [
      "mt_chip_tidy"
@@ -10922,6 +11707,18 @@
     "enabled": true,
     "hidden": false,
     "text": ""
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "Open the guide for this section",
+    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
+    "enabled": true,
+    "hidden": false,
+    "text": "",
+    "checkable": false,
+    "checked": false
    },
    {
     "class": "QLabel",
@@ -11078,18 +11875,6 @@
     "text": "Fix by hand"
    },
    {
-    "class": "QPushButton",
-    "attrs": [],
-    "objectName": "",
-    "toolTip": "Open the guide for this section",
-    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
-    "enabled": true,
-    "hidden": false,
-    "text": "",
-    "checkable": false,
-    "checked": false
-   },
-   {
     "class": "ElidedLabel",
     "attrs": [
      "mt_chip_fix"
@@ -11100,6 +11885,18 @@
     "enabled": true,
     "hidden": false,
     "text": "after the release"
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "Open the guide for this section",
+    "styleSheet": "QPushButton {  background-color: transparent;  border: 1px solid rgba(106,191,105,0.35);  border-radius: 11px;  color: rgba(106,191,105,0.8);  font-size: 11px; font-weight: bold;  padding: 0px;}QPushButton:hover {  background-color: rgba(106,191,105,0.15);  border: 1px solid rgba(106,191,105,0.55);  color: #f0f0f0;}QPushButton:pressed {  background-color: rgba(106,191,105,0.25);}",
+    "enabled": true,
+    "hidden": false,
+    "text": "",
+    "checkable": false,
+    "checked": false
    },
    {
     "class": "QLabel",
@@ -11423,7 +12220,7 @@
      "save_tiers_btn"
     ],
     "objectName": "",
-    "toolTip": "Write this stack’s cells and measurements to disk; after this, Undo cannot go back further.",
+    "toolTip": "Write this stack’s cells and measurements to disk; after this, Undo cannot go back further. Grey when nothing waits to be saved: marks are written as you make them, and the Workbench maps when you leave the stack. Removing, smoothing or painting cells turns it on.",
     "styleSheet": "QPushButton {  background-color: rgba(106,191,105,0.25);  border: 1px solid rgba(106,191,105,0.4);  border-radius: 4px; padding: 7px 16px;  font-size: 11px; font-weight: bold; color: #eeeeee;}QPushButton:hover {  background-color: rgba(106,191,105,0.35);  border: 1px solid rgba(106,191,105,0.55);}QPushButton:pressed {  background-color: rgba(106,191,105,0.45);}QPushButton:disabled {  background-color: rgba(106,191,105,0.08);  border: 1px solid rgba(106,191,105,0.15);  color: #777777;}QPushButton { padding: 7px 6px; }",
     "enabled": false,
     "hidden": false,
@@ -11500,6 +12297,20 @@
     "enabled": true,
     "hidden": false,
     "text": ""
+   },
+   {
+    "class": "QPushButton",
+    "attrs": [
+     "marks_retry_btn"
+    ],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "\nQPushButton {\n    background-color: rgba(255, 255, 255, 0.05);\n    border: 1px solid rgba(255, 255, 255, 0.10);\n    border-radius: 4px;\n    padding: 5px 12px;\n    font-size: 10px;\n    color: #cccccc;\n}\nQPushButton:hover {\n    background-color: rgba(255, 255, 255, 0.10);\n    border: 1px solid rgba(255, 255, 255, 0.18);\n}\nQPushButton:pressed {\n    background-color: rgba(255, 255, 255, 0.15);\n}\nQPushButton:disabled {\n    background-color: rgba(255, 255, 255, 0.02);\n    color: #666666;\n}\nQPushButton { padding: 2px 10px; }",
+    "enabled": true,
+    "hidden": true,
+    "text": "Retry marks",
+    "checkable": false,
+    "checked": false
    },
    {
     "class": "QWidget",
@@ -11949,6 +12760,16 @@
     "enabled": true,
     "hidden": false,
     "text": "Workspace-wide: works on every finalized stack, whichever stack is loaded."
+   },
+   {
+    "class": "QLabel",
+    "attrs": [],
+    "objectName": "",
+    "toolTip": "",
+    "styleSheet": "color: #aaaaaa; font-size: 11px;",
+    "enabled": true,
+    "hidden": true,
+    "text": ""
    },
    {
     "class": "QLabel",

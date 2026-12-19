@@ -1,5 +1,5 @@
 {
- "origin": "copied from the Step 4 design document, sections 7.1-7.3 first-column names, 2026-10-13",
+ "origin": "copied from the Step 4 design document, sections 7.1-7.3 first-column names, 2026-10-13; the segmentation names, 2026-12-15; the speck floor sentences, 2026-12-17",
  "data": [
   [
    "PIPE_SEGMENTING_START"
@@ -42,9 +42,6 @@
   ],
   [
    "ROW_RECONSTRUCTING"
-  ],
-  [
-   "RUN_ROW_DEFAULT"
   ],
   [
    "MODEL_NONE"
@@ -99,9 +96,6 @@
    "TICKED_COUNT"
   ],
   [
-   "PIPELINE_DESC"
-  ],
-  [
    "PIPELINE_COUNTS"
   ],
   [
@@ -150,10 +144,7 @@
    "CLEAR_PRED_CONFIRM"
   ],
   [
-   "RUN_ROW_AFTER_RELEASE"
-  ],
-  [
-   "SEG_MODEL_DESC"
+   "SEG_MODEL_DESC_KIND"
   ],
   [
    "SEG_MODEL_TRAINED_ON"
@@ -226,6 +217,21 @@
   ],
   [
    "ROW_WARN_CHANGED_SINCE_PREDICT"
+  ],
+  [
+   "ROW_WARN_SPECKS"
+  ],
+  [
+   "SEG_SPECKS_DROPPED"
+  ],
+  [
+   "SEG_SPECKS_LOWER"
+  ],
+  [
+   "SEG_SPECKS_SUFFIX"
+  ],
+  [
+   "SEG_SPECKS_SIZE"
   ],
   [
    "SEG_TICKED_LINE"
@@ -768,6 +774,195 @@
   ],
   [
    "STEP_EXIT_SAVE_FAILED_SHORT"
+  ],
+  [
+   "MT_MARKS_HELD"
+  ],
+  [
+   "MARKS_RETRY_BTN"
+  ],
+  [
+   "MT_MARKS_SAVED"
+  ],
+  [
+   "MARKS_HELD_TITLE"
+  ],
+  [
+   "EXIT_MARKS_HELD"
+  ],
+  [
+   "LOG_MARKS_DISCARDED"
+  ],
+  [
+   "LOG_MARKS_NOT_WRITTEN"
+  ],
+  [
+   "LOG_MARKS_DROPPED"
+  ],
+  [
+   "LOG_WB_TICKS_DROPPED"
+  ],
+  [
+   "LOG_IDS_RENUMBERED"
+  ],
+  [
+   "PIPELINE_DESC_TARGET"
+  ],
+  [
+   "TARGETS_TITLE"
+  ],
+  [
+   "TARGETS_DESC"
+  ],
+  [
+   "TARGET_ROW_LINE2"
+  ],
+  [
+   "TARGET_ROW_LABEL"
+  ],
+  [
+   "TARGET_ITEM"
+  ],
+  [
+   "TARGET_ROW_TIP"
+  ],
+  [
+   "NEW_TARGET_BTN"
+  ],
+  [
+   "RENAME_TARGET_BTN"
+  ],
+  [
+   "DELETE_TARGET_BTN"
+  ],
+  [
+   "NEW_TARGET_TITLE"
+  ],
+  [
+   "NEW_TARGET_NAME"
+  ],
+  [
+   "NEW_TARGET_KIND"
+  ],
+  [
+   "NEW_TARGET_HOW"
+  ],
+  [
+   "NEW_TARGET_START"
+  ],
+  [
+   "NEW_TARGET_ACTIVATE"
+  ],
+  [
+   "NEW_TARGET_CREATE"
+  ],
+  [
+   "NEW_TARGET_START_DEFAULTS"
+  ],
+  [
+   "NEW_TARGET_START_FROM"
+  ],
+  [
+   "NEW_TARGET_NAME_TAKEN"
+  ],
+  [
+   "NEW_TARGET_NAME_EMPTY"
+  ],
+  [
+   "RENAME_TARGET_TITLE"
+  ],
+  [
+   "RENAME_TARGET_OK"
+  ],
+  [
+   "TARGET_DELETE_TITLE"
+  ],
+  [
+   "TARGET_DELETE_CONFIRM"
+  ],
+  [
+   "TARGET_DELETE_CONFIRM_EMPTY"
+  ],
+  [
+   "TARGET_DELETE_CONFIRM_PREDICTIONS"
+  ],
+  [
+   "TARGET_DELETE_PREDICTIONS_ASIDE"
+  ],
+  [
+   "TARGET_DELETE_BTN"
+  ],
+  [
+   "TARGET_DELETE_LAST"
+  ],
+  [
+   "TARGET_DELETE_HELD"
+  ],
+  [
+   "STEP4_LOCK_DELETE"
+  ],
+  [
+   "LOG_TARGET_CREATED"
+  ],
+  [
+   "LOG_TARGET_SWITCHED"
+  ],
+  [
+   "LOG_TARGET_RENAMED"
+  ],
+  [
+   "LOG_TARGET_DELETED"
+  ],
+  [
+   "EXPORT_DEFAULT_NAME_TARGET"
+  ],
+  [
+   "EXPORT_TARGET_LINE"
+  ],
+  [
+   "ROW_TARGET_PART"
+  ],
+  [
+   "MT_MARKS_WAITING"
+  ],
+  [
+   "MT_MARKS_REFUSED"
+  ],
+  [
+   "MARK_READ_ONLY"
+  ],
+  [
+   "MARK_SEGMENTED_AGAIN"
+  ],
+  [
+   "MARK_NOT_OPENED"
+  ],
+  [
+   "MT_SAVED_MARKS_HELD"
+  ],
+  [
+   "FINALIZE_MARKS_HELD"
+  ],
+  [
+   "EXPORT_ROW_WHY_MARKS_HELD"
+  ],
+  [
+   "LOG_MARKS_DISCARDED_WHAT"
+  ],
+  [
+   "LOG_MARKS_NOT_OPENED"
+  ],
+  [
+   "LOG_MARKS_REFUSED"
+  ],
+  [
+   "LOG_MARKS_WITH_CELLS"
+  ],
+  [
+   "FLOW_SUBTITLE_KIND"
+  ],
+  [
+   "STATE_ADOPTED_DROPPED"
   ]
  ]
 }

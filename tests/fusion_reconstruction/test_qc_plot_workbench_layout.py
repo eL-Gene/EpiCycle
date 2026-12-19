@@ -296,3 +296,13 @@ def test_classic_has_no_workbench_hooks(app):
             w.add_axes_widget(None)
     finally:
         w.deleteLater()
+
+
+def test_step4_colour_by_starts_with_qc_tier(pw):
+    """"QC status" is offered only on a table with its column: on Step 4's
+    tables it painted every cell grey."""
+    items = [pw._color_combo.itemText(i) for i in range(pw._color_combo.count())]
+    assert items[0] == "QC tier"
+    assert "QC status" not in items
+    pw.set_features(_df().assign(qc_status="pass"))
+    assert pw._color_combo.itemText(0) == "QC status"

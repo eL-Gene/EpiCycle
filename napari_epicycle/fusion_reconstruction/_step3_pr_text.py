@@ -49,6 +49,15 @@ S3_CELL_WIDTH_SUFFIX = R.SEG_CELL_WIDTH_SUFFIX
 #: under the width, for the highlighted (else the first) patch Predict
 #: would run that has a voxel size: Step 4's shared line
 S3_CELL_WIDTH_PX = R.SEG_CELL_WIDTH_PX
+#: "Remove specks smaller than": its unit, its size at the voxel size of the
+#: patch the cell width line names (a second tooltip line), and the two
+#: sentences after a Reconstruct whose specks step removed most of what the
+#: model found or every object (the log line per patch, then the status
+#: line): Step 4's shared words
+S3_SPECKS_SUFFIX = R.SEG_SPECKS_SUFFIX
+S3_SPECKS_SIZE = R.SEG_SPECKS_SIZE
+S3_SPECKS_DROPPED = R.SEG_SPECKS_DROPPED
+S3_SPECKS_LOWER = R.SEG_SPECKS_LOWER
 #: under it, amber, while the width is not Auto and a patch Predict would
 #: run has no voxel size (that patch runs with the number as pixels)
 S3_NO_VOXEL_WARNING = "No voxel size — cell width falls back to pixels."

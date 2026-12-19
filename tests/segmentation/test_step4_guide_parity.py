@@ -52,7 +52,7 @@ def sentences() -> list:
               "PIPE_RECONSTRUCTING_START", "PIPE_RECONSTRUCTING_ITEM",
               "PIPE_RECONSTRUCTION_DONE", "PIPE_CANCELLING",
               "PIPE_ERROR_PREDICT", "PIPE_ERROR_RECON", "ROW_SEGMENTING",
-              "ROW_RECONSTRUCTING", "RUN_ROW_DEFAULT", "MODEL_NONE",
+              "ROW_RECONSTRUCTING", "MODEL_NONE",
               "MODEL_ACTIVE_PAIR")
     out.extend(getattr(th, k) for k in shared)
     for head in (th.PIPE_SEGMENTATION_DONE, th.PIPE_RECONSTRUCTION_DONE):

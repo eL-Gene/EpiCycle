@@ -151,7 +151,8 @@ ENTRIES = {
               "eigenvalues.",
         units=U_NONE,
         reading="About 1 for an ellipsoid-like object. Well below 1: the hallmark "
-                "of a dumbbell, two lobes joined by a neck."),
+                "of a dumbbell, two lobes joined by a neck. Blank for an object "
+                "one voxel thin, which has no ellipsoid to fit."),
     "discrete_compactness": dict(
         plain="How cube-like the object's voxels are, from the voxel faces it "
               "shows to the outside.",
@@ -176,7 +177,8 @@ ENTRIES = {
         where="I₀ ≥ I₁ ≥ I₂ are the eigenvalues of the object's inertia tensor.",
         units=U_NONE,
         reading="1 for a ball, about 1.4 for a flat disc, large for a rod. Merges "
-                "along any axis raise it."),
+                "along any axis raise it. Blank for an object one voxel thin, "
+                "which has no ellipsoid to fit."),
     "inertia_flatness": dict(
         plain="The middle eigenvalue of the inertia tensor over the largest, "
               "under a square root.",
@@ -409,7 +411,7 @@ ENTRIES = {
         math=[r"\dfrac{V_L \sum_{L'} c_{LL'}}{\sum_{L'} c_{LL'}\, V_{L'}}"],
         where="c counts the ring voxels that fall on each neighbour.",
         units=U_NONE),
-    # ------------------------------------------------------------------ Topology
+    # ----------------------------------------------------------- Neighbor layers
     "basal_neighbor_count": dict(
         plain="How many neighbours the object touches in the bottom third of its "
               "height.",

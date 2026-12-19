@@ -104,7 +104,11 @@ def test_a_copy_is_re_rooted_and_the_source_untouched(tmp_path):
     before = _tree_digest(a)
     m = SM.StackStateManager()
     m.load(str(b))
-    m.save()
+    # A schema-2 file with results is read-only until its results are
+    # copied into the region layout: the re-root is in memory, and the
+    # copy's own save writes it.
+    assert m.layout_pending and m.save() is False
+    assert m.save(layout_copy=True)
     state = m._state
     paths = [s for s in _strings(state) if os.path.isabs(s)]
     assert paths
@@ -192,10 +196,17 @@ def test_a_copy_whose_state_is_still_under_artifacts_is_re_rooted(tmp_path):
     b = _copy(a, tmp_path)
     m = SM.StackStateManager()
     m.load(str(b))
+    assert not (b / "step4_state.json").exists()      # read-only until the copy
+    assert m.save(layout_copy=True)
     saved = json.loads((b / "step4_state.json").read_text(encoding="utf-8"))
     bad = [p for p in _strings(saved) if os.path.isabs(p) and not _under(p, b)]
     assert not bad, bad
     assert _under(saved["session"]["stack_folders"][0], b)
+    # the schema-2 file: its byte copy kept, the original renamed aside
+    assert json.loads((b / "step4_state.v2.json").read_text(
+        encoding="utf-8"))["schema_version"] == 2
+    assert not (b / "artifacts" / "step4" / "step4_state.json").exists()
+    assert list((b / "artifacts" / "step4").glob("step4_state.json.moved-*"))
 
 
 def test_a_model_from_another_workspace_does_not_set_the_root(tmp_path):
@@ -219,5 +230,5 @@ def test_a_model_from_another_workspace_does_not_set_the_root(tmp_path):
                              "labels_path": str(lab)}}}), encoding="utf-8")
     m = SM.StackStateManager()
     m.load(str(ws))
-    assert m._state["session"]["active_model"]["lateral"] == str(other_model)
+    assert m.get_active_model()["lateral"] == str(other_model)
     assert m.get_record("a.tif")["labels_path"] == str(lab)

@@ -384,6 +384,12 @@ def test_a_readopted_manifest_keeps_made_with(qapp, ws, monkeypatch):
             "source_stack_path": str(ws / "old" / "Old.tif"),
             "labels_path": str(ws / "old" / "labels.tif"),
             "made_with": made})
+        # in the new layout a run folder is the backend's working output,
+        # never a result: nothing is adopted
+        c._refresh_stacks()
+        assert not c.state_manager.get_record("Old.tif").get("made_with")
+        # while the earlier layout is read (before the copy), it is
+        monkeypatch.setattr(c, "_layout_pending", lambda: True)
         c._refresh_stacks()
         assert c.state_manager.get_record("Old.tif")["made_with"] == made
     finally:

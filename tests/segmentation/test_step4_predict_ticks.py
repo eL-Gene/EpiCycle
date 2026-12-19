@@ -208,8 +208,8 @@ def test_clear_2d_predictions_returns_to_unprocessed(qapp, ws, monkeypatch):
         assert asked == ["red"]
         assert c.state_manager.get_stack_status("P1.tif") == "unprocessed"
         assert "predicted_with" not in c.state_manager.get_record("P1.tif")
-        assert not M.find_prediction_cache(c._prediction_cache_dir(),
-                                           "P1.tif")["complete"]
+        assert not M.find_prediction_cache(*c._cache_place("P1.tif"))[
+            "complete"]
     finally:
         close(w)
 

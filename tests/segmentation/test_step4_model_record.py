@@ -73,10 +73,10 @@ def test_predict_writes_predicted_with_fingerprint_and_meta(ws):
     assert rec["status"] == "predicted"
     assert rec["predicted_with"] == SNAP                       # I-6
     assert rec["source_fingerprint"] == M.file_fingerprint(src)
-    meta = M.read_cache_meta(ctrl._prediction_cache_dir(), "stack.tif")
+    meta = M.read_cache_meta(*ctrl._cache_place("stack.tif"))
     assert meta["model"] == SNAP and meta["axes"] == "ZYX"
     assert meta["channels"] == [1, 0]
-    found = M.find_prediction_cache(ctrl._prediction_cache_dir(), "stack.tif")
+    found = M.find_prediction_cache(*ctrl._cache_place("stack.tif"))
     assert found["kind"] == "name" and found["complete"]
 
 
@@ -97,8 +97,9 @@ def test_the_meta_is_deleted_first_and_written_last(ws, monkeypatch):
     ctrl._on_prediction_completed("stack.tif", {
         "views": _views(), "source_stack_path": str(ws / "stack.tif"),
         "model_snapshot": dict(SNAP), "cache_meta": {}})
-    cache = ctrl._prediction_cache_dir()
-    assert M.cache_meta_path(cache, "stack.tif").exists()
+    cache, key = ctrl._cache_place("stack.tif")    # by stack id
+    assert key != "stack.tif"
+    assert M.cache_meta_path(cache, key).exists()
     real_save = np.save
     calls = {"n": 0}
 
@@ -112,8 +113,8 @@ def test_the_meta_is_deleted_first_and_written_last(ws, monkeypatch):
     with pytest.raises(OSError):
         ctrl._persist_prediction_cache(_views(), "stack.tif", {"model": SNAP})
     # A half-written cache has no meta, so Reconstruct refuses it.
-    assert not M.cache_meta_path(cache, "stack.tif").exists()
-    assert M.find_prediction_cache(cache, "stack.tif")["complete"] is False
+    assert not M.cache_meta_path(cache, key).exists()
+    assert M.find_prediction_cache(cache, key)["complete"] is False
 
 
 # ------------------------------------------------------------ Reconstruct
@@ -201,9 +202,10 @@ def test_clearing_stack_leaves_stack_2(ws):
         ctrl.state_manager.register_stacks([name])
         ctrl._persist_prediction_cache(_views(), name, {"model": SNAP})
     ctrl._clear_prediction_cache_for("stack.tif")
-    cache = ctrl._prediction_cache_dir()
-    assert M.find_prediction_cache(cache, "stack.tif")["kind"] is None
-    assert M.find_prediction_cache(cache, "stack_2.tif")["complete"]
+    assert M.find_prediction_cache(*ctrl._cache_place("stack.tif"))[
+        "kind"] is None
+    assert M.find_prediction_cache(*ctrl._cache_place("stack_2.tif"))[
+        "complete"]
 
 
 def test_same_model_compares_paths_never_labels():
@@ -239,8 +241,8 @@ def test_a_new_predict_leaves_no_old_view_behind(ws):
     """Audit D11: a view the new Predict does not write cannot survive."""
     ctrl = controller(ws)
     ctrl._persist_prediction_cache(_views(), "stack.tif", {"model": SNAP})
-    cache = ctrl._prediction_cache_dir()
+    cache, key = ctrl._cache_place("stack.tif")
     partial = {"xy": _views()["xy"]}
     ctrl._persist_prediction_cache(partial, "stack.tif", {"model": SNAP})
-    assert not M.cache_array_path(cache, "stack.tif", "xz", "flows").exists()
-    assert M.find_prediction_cache(cache, "stack.tif")["complete"] is False
+    assert not M.cache_array_path(cache, key, "xz", "flows").exists()
+    assert M.find_prediction_cache(cache, key)["complete"] is False

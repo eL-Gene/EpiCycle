@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Dict
@@ -133,12 +134,47 @@ class WorkspaceLock:
 
 
 def _pid_alive(pid: int) -> bool:
-    """Check whether a process with the given PID is still running."""
+    """Check whether a process with the given PID is still running.
+
+    On Windows ``os.kill(pid, 0)`` sends a console control event instead of
+    probing, so a live process in another console reads as dead and a dead
+    one in this console as alive; the process is opened and its exit code
+    read instead."""
+    if sys.platform == "win32":
+        return _pid_alive_windows(int(pid))
     try:
         os.kill(pid, 0)
         return True
     except OSError:
         return False
+
+
+def _pid_alive_windows(pid: int) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    if pid <= 0:
+        return False
+    process_query_limited_information = 0x1000
+    still_active = 259
+    error_access_denied = 5
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.GetExitCodeProcess.restype = wintypes.BOOL
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = k32.OpenProcess(process_query_limited_information, False, pid)
+    if not handle:
+        # a process another user owns exists but cannot be opened
+        return ctypes.get_last_error() == error_access_denied
+    try:
+        code = wintypes.DWORD()
+        if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return True
+        return code.value == still_active
+    finally:
+        k32.CloseHandle(handle)
 
 
 class JSONStateStore:

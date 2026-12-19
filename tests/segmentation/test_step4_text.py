@@ -27,6 +27,8 @@ SPEC_PLACEHOLDERS = {
     "model", "lateral", "axial", "names", "status", "stage", "what", "action",
     "job", "map", "t", "hh:mm", "pct", "Z", "Y", "X", "c", "z", "y", "x", "um",
     "px", "source", "VIEW", "file", "folder", "time", "unit", "units",
+    # SEG_SPECKS_SIZE: a voxel count's volume in µm³ and its ball's width
+    "um3", "d",
 }
 #: Placeholders the agreed sentences use outside the table: ``{msg}``
 #: (PIPE_ERROR_*, log only), ``{shape}`` (MT_LOADED, log only), ``{slices}``
@@ -55,7 +57,14 @@ EXTRA_PLACEHOLDERS = {"msg", "shape", "slices", "index", "axes", "spacing", "why
                       "date",
                       # STATE_REROOTED / DELETE_OUTSIDE_REFUSED (log only):
                       # the copied-from workspace and a refused path
-                      "old", "path"}
+                      "old", "path",
+                      # the segmentations: a segmentation's name, what it
+                      # finds, and a stack's stage dots on a wide row
+                      "target", "kind", "dots",
+                      # STATE_ADOPTED_DROPPED (log only): a counted phrase,
+                      # "1 earlier-version result" / "3 earlier-version
+                      # results"
+                      "results"}
 
 
 def _table_names() -> list:
@@ -78,7 +87,7 @@ def _all_constants():
               "PIPE_RECONSTRUCTING_START", "PIPE_RECONSTRUCTING_ITEM",
               "PIPE_RECONSTRUCTION_DONE", "PIPE_CANCELLING",
               "PIPE_ERROR_PREDICT", "PIPE_ERROR_RECON", "ROW_SEGMENTING",
-              "ROW_RECONSTRUCTING", "RUN_ROW_DEFAULT", "MODEL_NONE",
+              "ROW_RECONSTRUCTING", "MODEL_NONE",
               "MODEL_ACTIVE_PAIR"):
         found[k] = getattr(theme, k)
     return found
@@ -164,10 +173,12 @@ def test_the_advanced_tables_agree():
 
 def test_the_shared_block_renders_both_units():
     from napari_epicycle.ui_shell import theme
-    assert theme.RUN_ROW_DEFAULT.format(
-        n=6, units=theme.pipe_units("stack", 6)) == "● Default  (6 stacks)"
-    assert theme.RUN_ROW_DEFAULT.format(
-        n=1, units=theme.pipe_units("stack", 1)) == "● Default  (1 stack)"
+    assert T.TARGET_ITEM.format(target="cells", k=5, n=6,
+                                units=theme.pipe_units("stack", 6)) == \
+        "cells  (5 of 6 stacks)"
+    assert T.TARGET_ITEM.format(target="cells", k=1, n=1,
+                                units=theme.pipe_units("stack", 1)) == \
+        "cells  (1 of 1 stack)"
     assert theme.PIPE_CANCELLING.format(unit="stack") == (
         "Cancelling... will stop after current stack completes")
 

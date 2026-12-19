@@ -13,6 +13,7 @@ STEP4_BLOCK_FLAGS = (
     "_predict_running", "_reconstruct_running", "_load_in_flight",
     "_preview_in_flight", "_measure_running", "_smooth_running",
     "_save_in_flight", "_export_running", "_mesh_running",
+    "_migrate_running", "_delete_running",
 )
 
 #: A Workbench map: greys Compute / Cluster only, never the nav.
