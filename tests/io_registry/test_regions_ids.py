@@ -137,6 +137,7 @@ def test_path_budget_passes_any_length_when_long_paths_are_on(tmp_path, monkeypa
     check_path_budget(tmp_path / ("d" * 300))
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="a C:\\ workspace path is absolute only on Windows")
 @pytest.mark.parametrize("length", [74, 107])
 def test_a_desktop_and_a_onedrive_desktop_workspace_both_fit(monkeypatch, length):
     monkeypatch.setattr(ids, "long_paths_enabled", lambda: False)
@@ -146,6 +147,7 @@ def test_a_desktop_and_a_onedrive_desktop_workspace_both_fit(monkeypatch, length
     assert n <= ids.WINDOWS_PATH_LIMIT
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="a C:\\ workspace path is absolute only on Windows")
 def test_the_budget_counts_the_real_handles_and_refuses_only_the_live_tree(monkeypatch):
     monkeypatch.setattr(ids, "long_paths_enabled", lambda: False)
     ws = "C:\\" + "w" * 71                                   # 74 characters
@@ -155,6 +157,7 @@ def test_the_budget_counts_the_real_handles_and_refuses_only_the_live_tree(monke
     assert ids.live_path_length(ws, "s1", "cells") == 74 + len("/regions/") + 2 + 1 + 5 + 1 + ids.LIVE_TREE_EXTRA
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="a C:\\ workspace path is absolute only on Windows")
 def test_a_path_only_the_trash_overflows_is_a_warning(monkeypatch, caplog):
     monkeypatch.setattr(ids, "long_paths_enabled", lambda: False)
     ws = "C:\\" + "w" * 100

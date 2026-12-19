@@ -118,6 +118,7 @@ from __future__ import annotations
 
 import copy
 import io
+import contextlib
 import json
 import logging
 import os
@@ -2081,14 +2082,13 @@ class RegionStore:
             gen = int((run.get("segmentation") or {}).get("generation") or 0)
             trash.mkdir(exist_ok=True)
             dest = trash / f"{self.target}-gen{gen}-{stamp}"
-            with path_lock(ann.path):
+            # The folder lock before the marks lock, as everywhere.  Windows cannot move a folder whose
+            # lock file is open, so there the move runs under the stack lock alone.
+            folder_lock = contextlib.nullcontext() if os.name == "nt" else self._lock()
+            with folder_lock, path_lock(ann.path):
                 if ann.has_pending:
                     ann.flush()
-                if os.name == "nt":              # Windows cannot move a folder whose lock file is open
-                    _move_entry(self.folder, dest)
-                else:
-                    with self._lock():
-                        _move_entry(self.folder, dest)
+                _move_entry(self.folder, dest)
                 forget_store(self.folder)
             pdir = self.stack_folder / "pairings"
             if pdir.is_dir():
