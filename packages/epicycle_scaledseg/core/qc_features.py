@@ -223,16 +223,31 @@ def extract_features(
         b_sq = np.clip(2.5 * (I0 - I1 + I2), 0, None)
         c_sq = np.clip(2.5 * (-I0 + I1 + I2), 0, None)
 
+        # A label with no third dimension (a one-voxel-thin thread or
+        # sheet) has no fitted ellipsoid: its smallest semi-axis is under
+        # half a voxel, often a rounding error above zero, and a ratio over
+        # it explodes (a 19-voxel thread reached 1e7 for a solidity meant to
+        # sit near 1).  Such a label's ellipsoid solidity and inertia
+        # elongation are NaN (not measured).  With a spacing the eigenvalues
+        # are physical, so half a voxel is half the smallest spacing step
+        # (a step that is not a finite positive number is skipped).
+        steps = [float(s) for s in spacing] if spacing is not None else []
+        steps = [s for s in steps if np.isfinite(s) and s > 0]
+        half_voxel = 0.5 * (min(steps) if steps else 1.0)
+        no_third_dim = c_sq < half_voxel ** 2
+
         ellipsoid_vol = (4.0 / 3.0) * np.pi * np.sqrt(a_sq * b_sq * c_sq)
         with np.errstate(divide="ignore", invalid="ignore"):
             df["ellipsoid_solidity"] = np.where(
-                ellipsoid_vol > 0, vol / ellipsoid_vol, 0.0,
+                no_third_dim | ~(ellipsoid_vol > 0),
+                np.nan, vol / ellipsoid_vol,
             )
 
         # Inertia-based elongation and flatness (direction-independent)
         with np.errstate(divide="ignore", invalid="ignore"):
             df["inertia_elongation"] = np.where(
-                I2 > 0, np.sqrt(np.clip(I0 / I2, 0, None)), 0.0,
+                no_third_dim | ~(I2 > 0),
+                np.nan, np.sqrt(np.clip(I0 / I2, 0, None)),
             )
             df["inertia_flatness"] = np.where(
                 I0 > 0, np.sqrt(np.clip(I1 / I0, 0, None)), 0.0,
@@ -243,8 +258,8 @@ def extract_features(
         df["axis_major_length"] = 2.0 * np.sqrt(a_sq)
         df["axis_minor_length"] = 2.0 * np.sqrt(c_sq)
     else:
-        df["ellipsoid_solidity"] = 0.0
-        df["inertia_elongation"] = 0.0
+        df["ellipsoid_solidity"] = np.nan
+        df["inertia_elongation"] = np.nan
         df["inertia_flatness"] = 0.0
         df["axis_major_length"] = 0.0
         df["axis_minor_length"] = 0.0

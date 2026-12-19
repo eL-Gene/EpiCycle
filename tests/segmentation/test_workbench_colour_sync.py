@@ -31,8 +31,9 @@ from ._workbench_ctrl import app, pump, wired
 napari = pytest.importorskip("napari")
 
 N = 60
-#: options whose colour is a category, not a scale
-CATEGORICAL = ("QC status", "QC tier", "Cluster", "Border cell", "Topology")
+#: options whose colour is a category, not a scale ("QC status" is offered
+#: only on a table with a ``qc_status`` column; Step 4's tables have none)
+CATEGORICAL = ("QC tier", "Cluster", "Border cell", "Topology")
 CONTINUOUS = ("with_nan", "constant", "area")
 SCALES = ("Linear", "Log", "Rank")
 #: the row that was removed (a ghost in the plot, no voxels in the volume)
@@ -175,13 +176,15 @@ def test_every_colour_by_option_shows_the_same_colours(tmp_path, option,
 
 
 def test_qc_tier_with_no_tier_column_paints_the_plot_grey(tmp_path):
-    """C2: the viewer never keeps a colouring the combo does not name."""
+    """C2: the viewer never keeps a colouring the combo does not name; and
+    "QC status", which painted every cell grey, is not offered without its
+    column."""
     c, wb, pw = _setup(tmp_path, _df(with_tier=False))
     _pick_colour(pw, "Topology")
     _pick_colour(pw, "QC tier")
     _assert_same(c, pw, "QC tier, no column")
-    _pick_colour(pw, "QC status")
-    _assert_same(c, pw, "QC status, no column")
+    assert pw._color_combo.findText("QC status") < 0
+    assert pw._color_combo.itemText(0) == "QC tier"
 
 
 def test_a_removed_cell_gets_no_colour(tmp_path):

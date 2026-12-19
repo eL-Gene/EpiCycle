@@ -68,7 +68,7 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "QLabel#||Run your trained model on whole stacks, "
+       "widget": "QLabel#|flow_subtitle_label|Run your trained model on whole stacks, "
       }
      ]
     }
@@ -89,7 +89,7 @@
     }
    },
    {
-    "id": "QLabel#||Run your trained model on whole stacks, ",
+    "id": "QLabel#|flow_subtitle_label|Run your trained model on whole stacks, ",
     "sizePolicy": [
      5,
      5,
@@ -427,7 +427,7 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "QLabel#||"
+       "widget": "QWidget#|targets_block|"
       },
       {
        "alignment": 0,
@@ -466,7 +466,7 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "QLabel#||Stack counts in this run."
+       "widget": "QLabel#|pipeline_desc_label|Stack counts for the cells segmentation."
       },
       {
        "alignment": 0,
@@ -1035,6 +1035,526 @@
     }
    },
    {
+    "id": "QWidget#|targets_block|",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QVBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 0,
+     "spacing": 5,
+     "direction": 2,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#||"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "layout": {
+        "class": "QHBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 8,
+        "direction": 0,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QLabel#||Segmentations"
+         },
+         {
+          "alignment": 0,
+          "stretch": 1,
+          "spacer": [
+           0,
+           0,
+           7,
+           1
+          ]
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QPushButton#||"
+         }
+        ]
+       }
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#||What you segment in these stacks, such a"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QListWidget#|targets_list|"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "layout": {
+        "class": "QHBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 6,
+        "direction": 0,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QPushButton#|new_target_btn|New segmentation…"
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QPushButton#|rename_target_btn|Rename…"
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QPushButton#|delete_target_btn|Delete…"
+         },
+         {
+          "alignment": 0,
+          "stretch": 1,
+          "spacer": [
+           0,
+           0,
+           7,
+           1
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#|delete_target_note|The last segmentation cannot be deleted;"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#||"
+      }
+     ]
+    }
+   },
+   {
+    "id": "QLabel#||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     1
+    ],
+    "maximum": [
+     16777215,
+     1
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#||Segmentations",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QPushButton#||",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "minimum": [
+     22,
+     22
+    ],
+    "maximum": [
+     22,
+     22
+    ],
+    "cursor": 13
+   },
+   {
+    "id": "QLabel#||What you segment in these stacks, such a",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": true,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QListWidget#|targets_list|",
+    "sizePolicy": [
+     7,
+     7,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     44
+    ],
+    "maximum": [
+     16777215,
+     44
+    ]
+   },
+   {
+    "id": "QWidget#qt_scrollarea_viewport||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#step4TargetRow||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "transparentForMouse": true,
+    "layout": {
+     "class": "QHBoxLayout",
+     "objectName": "",
+     "margins": [
+      6,
+      4,
+      8,
+      4
+     ],
+     "sizeConstraint": 0,
+     "spacing": 6,
+     "direction": 0,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#step4TargetDot||●"
+      },
+      {
+       "alignment": 0,
+       "stretch": 1,
+       "layout": {
+        "class": "QVBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 2,
+        "direction": 2,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "layout": {
+           "class": "QHBoxLayout",
+           "objectName": "",
+           "margins": [
+            0,
+            0,
+            0,
+            0
+           ],
+           "sizeConstraint": 0,
+           "spacing": 6,
+           "direction": 0,
+           "items": [
+            {
+             "alignment": 0,
+             "stretch": 0,
+             "widget": "QLabel#step4TargetName||cells"
+            },
+            {
+             "alignment": 0,
+             "stretch": 0,
+             "widget": "QLabel#step4TargetDim||cells"
+            },
+            {
+             "alignment": 0,
+             "stretch": 1,
+             "spacer": [
+              0,
+              0,
+              7,
+              1
+             ]
+            }
+           ]
+          }
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QLabel#step4TargetDim||0 of 0 stacks reconstructed · 0 measured"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDot||●",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     10,
+     0
+    ],
+    "maximum": [
+     10,
+     16777215
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 36,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetName||cells",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDim||cells",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDim||0 of 0 stacks reconstructed · 0 measured",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QWidget#qt_scrollarea_hcontainer||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 4,
+     "spacing": 0,
+     "direction": 0,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QScrollBar#||"
+      }
+     ]
+    }
+   },
+   {
+    "id": "QScrollBar#||",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#qt_scrollarea_vcontainer||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 4,
+     "spacing": 0,
+     "direction": 2,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QScrollBar#||"
+      }
+     ]
+    }
+   },
+   {
+    "id": "QScrollBar#||",
+    "sizePolicy": [
+     0,
+     1,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QPushButton#|new_target_btn|New segmentation…",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QPushButton#|rename_target_btn|Rename…",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QPushButton#|delete_target_btn|Delete…",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QLabel#|delete_target_note|The last segmentation cannot be deleted;",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": true,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
     "id": "QLabel#||",
     "sizePolicy": [
      5,
@@ -1073,7 +1593,7 @@
     }
    },
    {
-    "id": "QLabel#||Stack counts in this run.",
+    "id": "QLabel#|pipeline_desc_label|Stack counts for the cells segmentation.",
     "sizePolicy": [
      5,
      5,
@@ -1328,6 +1848,10 @@
      0,
      0
     ],
+    "maximum": [
+     6,
+     524287
+    ],
     "layout": {
      "class": "QBoxLayout",
      "objectName": "",
@@ -1473,30 +1997,15 @@
          {
           "alignment": 0,
           "stretch": 0,
-          "widget": "QLabel#||Run:"
+          "widget": "QLabel#||Segmentation:"
          },
          {
           "alignment": 0,
           "stretch": 1,
           "widget": "QComboBox#|run_picker_combo|"
-         },
-         {
-          "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#|new_run_btn|New Run"
-         },
-         {
-          "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#|manage_runs_btn|Manage"
          }
         ]
        }
-      },
-      {
-       "alignment": 0,
-       "stretch": 0,
-       "widget": "QLabel#|run_row_note|Named runs come after the release."
       },
       {
        "alignment": 0,
@@ -1576,7 +2085,7 @@
     }
    },
    {
-    "id": "QLabel#||Run:",
+    "id": "QLabel#||Segmentation:",
     "sizePolicy": [
      5,
      5,
@@ -1769,39 +2278,6 @@
      0,
      0
     ]
-   },
-   {
-    "id": "QPushButton#|new_run_btn|New Run",
-    "sizePolicy": [
-     1,
-     0,
-     0,
-     0
-    ]
-   },
-   {
-    "id": "QPushButton#|manage_runs_btn|Manage",
-    "sizePolicy": [
-     1,
-     0,
-     0,
-     0
-    ]
-   },
-   {
-    "id": "QLabel#|run_row_note|Named runs come after the release.",
-    "sizePolicy": [
-     5,
-     5,
-     0,
-     0
-    ],
-    "label": {
-     "wordWrap": true,
-     "textFormat": 2,
-     "alignment": 2,
-     "buddy": false
-    }
    },
    {
     "id": "QLabel#||",
@@ -7858,7 +8334,7 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "QLabel#||The model that finds the cells."
+       "widget": "QLabel#|seg_model_desc|The model that finds the cells."
       },
       {
        "alignment": 0,
@@ -8010,7 +8486,7 @@
     "cursor": 13
    },
    {
-    "id": "QLabel#||The model that finds the cells.",
+    "id": "QLabel#|seg_model_desc|The model that finds the cells.",
     "sizePolicy": [
      5,
      5,
@@ -8880,6 +9356,40 @@
       },
       {
        "alignment": 0,
+       "stretch": 0,
+       "layout": {
+        "class": "QHBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 6,
+        "direction": 0,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QLabel#|_mt_target_label|Segmentation:"
+         },
+         {
+          "alignment": 0,
+          "stretch": 1,
+          "widget": "QComboBox#|mt_target_combo|"
+         }
+        ]
+       }
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#|_mt_target_sep|"
+      },
+      {
+       "alignment": 0,
        "stretch": 1,
        "widget": "QSplitter#|mt_splitter|"
       }
@@ -8945,6 +9455,224 @@
     ],
     "label": {
      "wordWrap": true,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#|_mt_target_label|Segmentation:",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QComboBox#|mt_target_combo|",
+    "sizePolicy": [
+     5,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QFrame#||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 0,
+     "spacing": 0,
+     "direction": 2,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "spacer": [
+        0,
+        4,
+        1,
+        0
+       ]
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QWidget#||"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QListView#||"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QWidget#||"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "spacer": [
+        0,
+        4,
+        1,
+        0
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "QListView#||",
+    "sizePolicy": [
+     13,
+     13,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#qt_scrollarea_viewport||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#qt_scrollarea_hcontainer||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 4,
+     "spacing": 0,
+     "direction": 0,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QScrollBar#||"
+      }
+     ]
+    }
+   },
+   {
+    "id": "QScrollBar#||",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#qt_scrollarea_vcontainer||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 4,
+     "spacing": 0,
+     "direction": 2,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QScrollBar#||"
+      }
+     ]
+    }
+   },
+   {
+    "id": "QScrollBar#||",
+    "sizePolicy": [
+     0,
+     1,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#||",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#||",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QLabel#|_mt_target_sep|",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     1
+    ],
+    "maximum": [
+     16777215,
+     1
+    ],
+    "label": {
+     "wordWrap": false,
      "textFormat": 2,
      "alignment": 129,
      "buddy": false
@@ -9059,13 +9787,13 @@
          },
          {
           "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#||"
+          "stretch": 1,
+          "widget": "ElidedLabel#|mt_chip_measure|"
          },
          {
           "alignment": 0,
-          "stretch": 1,
-          "widget": "ElidedLabel#|mt_chip_measure|"
+          "stretch": 0,
+          "widget": "QPushButton#||"
          }
         ]
        }
@@ -9078,7 +9806,7 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "QPushButton#|extract_features_btn|Measure cells…"
+       "widget": "QPushButton#|extract_features_btn|Measure…"
       },
       {
        "alignment": 0,
@@ -9137,13 +9865,13 @@
          },
          {
           "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#||"
+          "stretch": 1,
+          "widget": "QLabel#|mt_chip_review|"
          },
          {
           "alignment": 0,
-          "stretch": 1,
-          "widget": "QLabel#|mt_chip_review|"
+          "stretch": 0,
+          "widget": "QPushButton#||"
          }
         ]
        }
@@ -9210,13 +9938,13 @@
          },
          {
           "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#||"
+          "stretch": 1,
+          "widget": "ElidedLabel#|mt_chip_tidy|"
          },
          {
           "alignment": 0,
-          "stretch": 1,
-          "widget": "ElidedLabel#|mt_chip_tidy|"
+          "stretch": 0,
+          "widget": "QPushButton#||"
          }
         ]
        }
@@ -9283,13 +10011,13 @@
          },
          {
           "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#||"
+          "stretch": 1,
+          "widget": "ElidedLabel#|mt_chip_fix|after the release"
          },
          {
           "alignment": 0,
-          "stretch": 1,
-          "widget": "ElidedLabel#|mt_chip_fix|after the release"
+          "stretch": 0,
+          "widget": "QPushButton#||"
          }
         ]
        }
@@ -9357,6 +10085,21 @@
     }
    },
    {
+    "id": "ElidedLabel#|mt_chip_measure|",
+    "sizePolicy": [
+     13,
+     0,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 130,
+     "buddy": false
+    }
+   },
+   {
     "id": "QPushButton#||",
     "sizePolicy": [
      1,
@@ -9375,21 +10118,6 @@
     "cursor": 13
    },
    {
-    "id": "ElidedLabel#|mt_chip_measure|",
-    "sizePolicy": [
-     13,
-     0,
-     0,
-     0
-    ],
-    "label": {
-     "wordWrap": false,
-     "textFormat": 2,
-     "alignment": 130,
-     "buddy": false
-    }
-   },
-   {
     "id": "QLabel#||Measure every cell — size, shape, bright",
     "sizePolicy": [
      5,
@@ -9405,7 +10133,7 @@
     }
    },
    {
-    "id": "QPushButton#|extract_features_btn|Measure cells…",
+    "id": "QPushButton#|extract_features_btn|Measure…",
     "sizePolicy": [
      13,
      0,
@@ -9478,6 +10206,21 @@
     }
    },
    {
+    "id": "QLabel#|mt_chip_review|",
+    "sizePolicy": [
+     13,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 1,
+     "alignment": 130,
+     "buddy": false
+    }
+   },
+   {
     "id": "QPushButton#||",
     "sizePolicy": [
      1,
@@ -9494,21 +10237,6 @@
      22
     ],
     "cursor": 13
-   },
-   {
-    "id": "QLabel#|mt_chip_review|",
-    "sizePolicy": [
-     13,
-     5,
-     0,
-     0
-    ],
-    "label": {
-     "wordWrap": false,
-     "textFormat": 1,
-     "alignment": 130,
-     "buddy": false
-    }
    },
    {
     "id": "QLabel#||Cells you mark good or bad in the Workbe",
@@ -9590,6 +10318,21 @@
     }
    },
    {
+    "id": "ElidedLabel#|mt_chip_tidy|",
+    "sizePolicy": [
+     13,
+     0,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 130,
+     "buddy": false
+    }
+   },
+   {
     "id": "QPushButton#||",
     "sizePolicy": [
      1,
@@ -9606,21 +10349,6 @@
      22
     ],
     "cursor": 13
-   },
-   {
-    "id": "ElidedLabel#|mt_chip_tidy|",
-    "sizePolicy": [
-     13,
-     0,
-     0,
-     0
-    ],
-    "label": {
-     "wordWrap": false,
-     "textFormat": 2,
-     "alignment": 130,
-     "buddy": false
-    }
    },
    {
     "id": "QLabel#||Round off jagged outlines. A cell too th",
@@ -9873,6 +10601,21 @@
     }
    },
    {
+    "id": "ElidedLabel#|mt_chip_fix|after the release",
+    "sizePolicy": [
+     13,
+     0,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 130,
+     "buddy": false
+    }
+   },
+   {
     "id": "QPushButton#||",
     "sizePolicy": [
      1,
@@ -9889,21 +10632,6 @@
      22
     ],
     "cursor": 13
-   },
-   {
-    "id": "ElidedLabel#|mt_chip_fix|after the release",
-    "sizePolicy": [
-     13,
-     0,
-     0,
-     0
-    ],
-    "label": {
-     "wordWrap": false,
-     "textFormat": 2,
-     "alignment": 130,
-     "buddy": false
-    }
    },
    {
     "id": "QLabel#||Opens the 3D curator on this stack. Afte",
@@ -10597,7 +11325,31 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "ElidedLabel#|qc_status_line|"
+       "layout": {
+        "class": "QHBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 8,
+        "direction": 0,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 1,
+          "widget": "ElidedLabel#|qc_status_line|"
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QPushButton#|marks_retry_btn|Retry marks"
+         }
+        ]
+       }
       }
      ]
     }
@@ -10721,6 +11473,23 @@
      "alignment": 129,
      "buddy": false
     }
+   },
+   {
+    "id": "QPushButton#|marks_retry_btn|Retry marks",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     22
+    ],
+    "maximum": [
+     16777215,
+     22
+    ]
    },
    {
     "id": "QWidget#|mt_left|",
@@ -11623,6 +12392,11 @@
       {
        "alignment": 0,
        "stretch": 0,
+       "widget": "QLabel#||"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
        "widget": "QLabel#||0 of 0 stacks can go into Export feature"
       },
       {
@@ -11743,6 +12517,21 @@
    },
    {
     "id": "QLabel#||Workspace-wide: works on every finalized",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": true,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#||",
     "sizePolicy": [
      5,
      5,
@@ -12073,7 +12862,7 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "QLabel#||Run your trained model on whole stacks, "
+       "widget": "QLabel#|flow_subtitle_label|Run your trained model on whole stacks, "
       }
      ]
     }
@@ -12094,7 +12883,7 @@
     }
    },
    {
-    "id": "QLabel#||Run your trained model on whole stacks, ",
+    "id": "QLabel#|flow_subtitle_label|Run your trained model on whole stacks, ",
     "sizePolicy": [
      5,
      5,
@@ -12432,7 +13221,7 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "QLabel#||"
+       "widget": "QWidget#|targets_block|"
       },
       {
        "alignment": 0,
@@ -12471,7 +13260,7 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "QLabel#||Stack counts in this run."
+       "widget": "QLabel#|pipeline_desc_label|Stack counts for the cells segmentation."
       },
       {
        "alignment": 0,
@@ -13044,6 +13833,1045 @@
     }
    },
    {
+    "id": "QWidget#|targets_block|",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QVBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 0,
+     "spacing": 5,
+     "direction": 2,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#||"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "layout": {
+        "class": "QHBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 8,
+        "direction": 0,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QLabel#||Segmentations"
+         },
+         {
+          "alignment": 0,
+          "stretch": 1,
+          "spacer": [
+           0,
+           0,
+           7,
+           1
+          ]
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QPushButton#||"
+         }
+        ]
+       }
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#||What you segment in these stacks, such a"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QListWidget#|targets_list|"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "layout": {
+        "class": "QHBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 6,
+        "direction": 0,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QPushButton#|new_target_btn|New segmentation…"
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QPushButton#|rename_target_btn|Rename…"
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QPushButton#|delete_target_btn|Delete…"
+         },
+         {
+          "alignment": 0,
+          "stretch": 1,
+          "spacer": [
+           0,
+           0,
+           7,
+           1
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#|delete_target_note|The last segmentation cannot be deleted;"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#||"
+      }
+     ]
+    }
+   },
+   {
+    "id": "QLabel#||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     1
+    ],
+    "maximum": [
+     16777215,
+     1
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#||Segmentations",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QPushButton#||",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "minimum": [
+     22,
+     22
+    ],
+    "maximum": [
+     22,
+     22
+    ],
+    "cursor": 13
+   },
+   {
+    "id": "QLabel#||What you segment in these stacks, such a",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": true,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QListWidget#|targets_list|",
+    "sizePolicy": [
+     7,
+     7,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     44
+    ],
+    "maximum": [
+     16777215,
+     44
+    ]
+   },
+   {
+    "id": "QWidget#qt_scrollarea_viewport||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#step4TargetRow||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "transparentForMouse": true,
+    "layout": {
+     "class": "QHBoxLayout",
+     "objectName": "",
+     "margins": [
+      6,
+      4,
+      8,
+      4
+     ],
+     "sizeConstraint": 0,
+     "spacing": 6,
+     "direction": 0,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#step4TargetDot||●"
+      },
+      {
+       "alignment": 0,
+       "stretch": 1,
+       "layout": {
+        "class": "QVBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 2,
+        "direction": 2,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "layout": {
+           "class": "QHBoxLayout",
+           "objectName": "",
+           "margins": [
+            0,
+            0,
+            0,
+            0
+           ],
+           "sizeConstraint": 0,
+           "spacing": 6,
+           "direction": 0,
+           "items": [
+            {
+             "alignment": 0,
+             "stretch": 0,
+             "widget": "QLabel#step4TargetName||cells"
+            },
+            {
+             "alignment": 0,
+             "stretch": 0,
+             "widget": "QLabel#step4TargetDim||cells"
+            },
+            {
+             "alignment": 0,
+             "stretch": 1,
+             "spacer": [
+              0,
+              0,
+              7,
+              1
+             ]
+            }
+           ]
+          }
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QLabel#step4TargetDim||0 of 0 stacks reconstructed · 0 measured"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDot||●",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     10,
+     0
+    ],
+    "maximum": [
+     10,
+     16777215
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 36,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetName||cells",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDim||cells",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDim||0 of 0 stacks reconstructed · 0 measured",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QWidget#step4TargetRow||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "transparentForMouse": true,
+    "layout": {
+     "class": "QHBoxLayout",
+     "objectName": "",
+     "margins": [
+      6,
+      4,
+      8,
+      4
+     ],
+     "sizeConstraint": 0,
+     "spacing": 6,
+     "direction": 0,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#step4TargetDot||●"
+      },
+      {
+       "alignment": 0,
+       "stretch": 1,
+       "layout": {
+        "class": "QVBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 2,
+        "direction": 2,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "layout": {
+           "class": "QHBoxLayout",
+           "objectName": "",
+           "margins": [
+            0,
+            0,
+            0,
+            0
+           ],
+           "sizeConstraint": 0,
+           "spacing": 6,
+           "direction": 0,
+           "items": [
+            {
+             "alignment": 0,
+             "stretch": 0,
+             "widget": "QLabel#step4TargetName||cells"
+            },
+            {
+             "alignment": 0,
+             "stretch": 0,
+             "widget": "QLabel#step4TargetDim||cells"
+            },
+            {
+             "alignment": 0,
+             "stretch": 1,
+             "spacer": [
+              0,
+              0,
+              7,
+              1
+             ]
+            }
+           ]
+          }
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QLabel#step4TargetDim||0 of 3 stacks reconstructed · 0 measured"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDot||●",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     10,
+     0
+    ],
+    "maximum": [
+     10,
+     16777215
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 36,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetName||cells",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDim||cells",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDim||0 of 3 stacks reconstructed · 0 measured",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QWidget#step4TargetRow||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "transparentForMouse": true,
+    "layout": {
+     "class": "QHBoxLayout",
+     "objectName": "",
+     "margins": [
+      6,
+      4,
+      8,
+      4
+     ],
+     "sizeConstraint": 0,
+     "spacing": 6,
+     "direction": 0,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#step4TargetDot||●"
+      },
+      {
+       "alignment": 0,
+       "stretch": 1,
+       "layout": {
+        "class": "QVBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 2,
+        "direction": 2,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "layout": {
+           "class": "QHBoxLayout",
+           "objectName": "",
+           "margins": [
+            0,
+            0,
+            0,
+            0
+           ],
+           "sizeConstraint": 0,
+           "spacing": 6,
+           "direction": 0,
+           "items": [
+            {
+             "alignment": 0,
+             "stretch": 0,
+             "widget": "QLabel#step4TargetName||cells"
+            },
+            {
+             "alignment": 0,
+             "stretch": 0,
+             "widget": "QLabel#step4TargetDim||cells"
+            },
+            {
+             "alignment": 0,
+             "stretch": 1,
+             "spacer": [
+              0,
+              0,
+              7,
+              1
+             ]
+            }
+           ]
+          }
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QLabel#step4TargetDim||0 of 3 stacks reconstructed · 0 measured"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDot||●",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     10,
+     0
+    ],
+    "maximum": [
+     10,
+     16777215
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 36,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetName||cells",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDim||cells",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDim||0 of 3 stacks reconstructed · 0 measured",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QWidget#step4TargetRow||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "transparentForMouse": true,
+    "layout": {
+     "class": "QHBoxLayout",
+     "objectName": "",
+     "margins": [
+      6,
+      4,
+      8,
+      4
+     ],
+     "sizeConstraint": 0,
+     "spacing": 6,
+     "direction": 0,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#step4TargetDot||●"
+      },
+      {
+       "alignment": 0,
+       "stretch": 1,
+       "layout": {
+        "class": "QVBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 2,
+        "direction": 2,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "layout": {
+           "class": "QHBoxLayout",
+           "objectName": "",
+           "margins": [
+            0,
+            0,
+            0,
+            0
+           ],
+           "sizeConstraint": 0,
+           "spacing": 6,
+           "direction": 0,
+           "items": [
+            {
+             "alignment": 0,
+             "stretch": 0,
+             "widget": "QLabel#step4TargetName||cells"
+            },
+            {
+             "alignment": 0,
+             "stretch": 0,
+             "widget": "QLabel#step4TargetDim||cells"
+            },
+            {
+             "alignment": 0,
+             "stretch": 1,
+             "spacer": [
+              0,
+              0,
+              7,
+              1
+             ]
+            }
+           ]
+          }
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QLabel#step4TargetDim||0 of 3 stacks reconstructed · 0 measured"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDot||●",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     10,
+     0
+    ],
+    "maximum": [
+     10,
+     16777215
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 36,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetName||cells",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDim||cells",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#step4TargetDim||0 of 3 stacks reconstructed · 0 measured",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     14
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QWidget#qt_scrollarea_hcontainer||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 4,
+     "spacing": 0,
+     "direction": 0,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QScrollBar#||"
+      }
+     ]
+    }
+   },
+   {
+    "id": "QScrollBar#||",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#qt_scrollarea_vcontainer||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 4,
+     "spacing": 0,
+     "direction": 2,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QScrollBar#||"
+      }
+     ]
+    }
+   },
+   {
+    "id": "QScrollBar#||",
+    "sizePolicy": [
+     0,
+     1,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QPushButton#|new_target_btn|New segmentation…",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QPushButton#|rename_target_btn|Rename…",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QPushButton#|delete_target_btn|Delete…",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QLabel#|delete_target_note|The last segmentation cannot be deleted;",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": true,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
     "id": "QLabel#||",
     "sizePolicy": [
      5,
@@ -13082,7 +14910,7 @@
     }
    },
    {
-    "id": "QLabel#||Stack counts in this run.",
+    "id": "QLabel#|pipeline_desc_label|Stack counts for the cells segmentation.",
     "sizePolicy": [
      5,
      5,
@@ -13337,6 +15165,10 @@
      0,
      0
     ],
+    "maximum": [
+     6,
+     524287
+    ],
     "layout": {
      "class": "QBoxLayout",
      "objectName": "",
@@ -13482,30 +15314,15 @@
          {
           "alignment": 0,
           "stretch": 0,
-          "widget": "QLabel#||Run:"
+          "widget": "QLabel#||Segmentation:"
          },
          {
           "alignment": 0,
           "stretch": 1,
           "widget": "QComboBox#|run_picker_combo|"
-         },
-         {
-          "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#|new_run_btn|New Run"
-         },
-         {
-          "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#|manage_runs_btn|Manage"
          }
         ]
        }
-      },
-      {
-       "alignment": 0,
-       "stretch": 0,
-       "widget": "QLabel#|run_row_note|Named runs come after the release."
       },
       {
        "alignment": 0,
@@ -13585,7 +15402,7 @@
     }
    },
    {
-    "id": "QLabel#||Run:",
+    "id": "QLabel#||Segmentation:",
     "sizePolicy": [
      5,
      5,
@@ -13778,39 +15595,6 @@
      0,
      0
     ]
-   },
-   {
-    "id": "QPushButton#|new_run_btn|New Run",
-    "sizePolicy": [
-     1,
-     0,
-     0,
-     0
-    ]
-   },
-   {
-    "id": "QPushButton#|manage_runs_btn|Manage",
-    "sizePolicy": [
-     1,
-     0,
-     0,
-     0
-    ]
-   },
-   {
-    "id": "QLabel#|run_row_note|Named runs come after the release.",
-    "sizePolicy": [
-     5,
-     5,
-     0,
-     0
-    ],
-    "label": {
-     "wordWrap": true,
-     "textFormat": 2,
-     "alignment": 2,
-     "buddy": false
-    }
    },
    {
     "id": "QLabel#||",
@@ -19871,7 +21655,7 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "QLabel#||The model that finds the cells."
+       "widget": "QLabel#|seg_model_desc|The model that finds the cells."
       },
       {
        "alignment": 0,
@@ -20023,7 +21807,7 @@
     "cursor": 13
    },
    {
-    "id": "QLabel#||The model that finds the cells.",
+    "id": "QLabel#|seg_model_desc|The model that finds the cells.",
     "sizePolicy": [
      5,
      5,
@@ -20769,10 +22553,6 @@
      0,
      0
     ],
-    "maximum": [
-     6,
-     524287
-    ],
     "layout": {
      "class": "QBoxLayout",
      "objectName": "",
@@ -20901,6 +22681,40 @@
       },
       {
        "alignment": 0,
+       "stretch": 0,
+       "layout": {
+        "class": "QHBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 6,
+        "direction": 0,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QLabel#|_mt_target_label|Segmentation:"
+         },
+         {
+          "alignment": 0,
+          "stretch": 1,
+          "widget": "QComboBox#|mt_target_combo|"
+         }
+        ]
+       }
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QLabel#|_mt_target_sep|"
+      },
+      {
+       "alignment": 0,
        "stretch": 1,
        "widget": "QSplitter#|mt_splitter|"
       }
@@ -20966,6 +22780,224 @@
     ],
     "label": {
      "wordWrap": true,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#|_mt_target_label|Segmentation:",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QComboBox#|mt_target_combo|",
+    "sizePolicy": [
+     5,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QFrame#||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 0,
+     "spacing": 0,
+     "direction": 2,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "spacer": [
+        0,
+        4,
+        1,
+        0
+       ]
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QWidget#||"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QListView#||"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QWidget#||"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "spacer": [
+        0,
+        4,
+        1,
+        0
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "QListView#||",
+    "sizePolicy": [
+     13,
+     13,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#qt_scrollarea_viewport||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#qt_scrollarea_hcontainer||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 4,
+     "spacing": 0,
+     "direction": 0,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QScrollBar#||"
+      }
+     ]
+    }
+   },
+   {
+    "id": "QScrollBar#||",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#qt_scrollarea_vcontainer||",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "layout": {
+     "class": "QBoxLayout",
+     "objectName": "",
+     "margins": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "sizeConstraint": 4,
+     "spacing": 0,
+     "direction": 2,
+     "items": [
+      {
+       "alignment": 0,
+       "stretch": 0,
+       "widget": "QScrollBar#||"
+      }
+     ]
+    }
+   },
+   {
+    "id": "QScrollBar#||",
+    "sizePolicy": [
+     0,
+     1,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#||",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QWidget#||",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "QLabel#|_mt_target_sep|",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     1
+    ],
+    "maximum": [
+     16777215,
+     1
+    ],
+    "label": {
+     "wordWrap": false,
      "textFormat": 2,
      "alignment": 129,
      "buddy": false
@@ -21080,13 +23112,13 @@
          },
          {
           "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#||"
+          "stretch": 1,
+          "widget": "ElidedLabel#|mt_chip_measure|"
          },
          {
           "alignment": 0,
-          "stretch": 1,
-          "widget": "ElidedLabel#|mt_chip_measure|"
+          "stretch": 0,
+          "widget": "QPushButton#||"
          }
         ]
        }
@@ -21099,7 +23131,7 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "QPushButton#|extract_features_btn|Measure cells…"
+       "widget": "QPushButton#|extract_features_btn|Measure…"
       },
       {
        "alignment": 0,
@@ -21158,13 +23190,13 @@
          },
          {
           "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#||"
+          "stretch": 1,
+          "widget": "QLabel#|mt_chip_review|"
          },
          {
           "alignment": 0,
-          "stretch": 1,
-          "widget": "QLabel#|mt_chip_review|"
+          "stretch": 0,
+          "widget": "QPushButton#||"
          }
         ]
        }
@@ -21231,13 +23263,13 @@
          },
          {
           "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#||"
+          "stretch": 1,
+          "widget": "ElidedLabel#|mt_chip_tidy|"
          },
          {
           "alignment": 0,
-          "stretch": 1,
-          "widget": "ElidedLabel#|mt_chip_tidy|"
+          "stretch": 0,
+          "widget": "QPushButton#||"
          }
         ]
        }
@@ -21304,13 +23336,13 @@
          },
          {
           "alignment": 0,
-          "stretch": 0,
-          "widget": "QPushButton#||"
+          "stretch": 1,
+          "widget": "ElidedLabel#|mt_chip_fix|after the release"
          },
          {
           "alignment": 0,
-          "stretch": 1,
-          "widget": "ElidedLabel#|mt_chip_fix|after the release"
+          "stretch": 0,
+          "widget": "QPushButton#||"
          }
         ]
        }
@@ -21378,6 +23410,21 @@
     }
    },
    {
+    "id": "ElidedLabel#|mt_chip_measure|",
+    "sizePolicy": [
+     13,
+     0,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 130,
+     "buddy": false
+    }
+   },
+   {
     "id": "QPushButton#||",
     "sizePolicy": [
      1,
@@ -21396,21 +23443,6 @@
     "cursor": 13
    },
    {
-    "id": "ElidedLabel#|mt_chip_measure|",
-    "sizePolicy": [
-     13,
-     0,
-     0,
-     0
-    ],
-    "label": {
-     "wordWrap": false,
-     "textFormat": 2,
-     "alignment": 130,
-     "buddy": false
-    }
-   },
-   {
     "id": "QLabel#||Measure every cell — size, shape, bright",
     "sizePolicy": [
      5,
@@ -21426,7 +23458,7 @@
     }
    },
    {
-    "id": "QPushButton#|extract_features_btn|Measure cells…",
+    "id": "QPushButton#|extract_features_btn|Measure…",
     "sizePolicy": [
      13,
      0,
@@ -21499,6 +23531,21 @@
     }
    },
    {
+    "id": "QLabel#|mt_chip_review|",
+    "sizePolicy": [
+     13,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 1,
+     "alignment": 130,
+     "buddy": false
+    }
+   },
+   {
     "id": "QPushButton#||",
     "sizePolicy": [
      1,
@@ -21515,21 +23562,6 @@
      22
     ],
     "cursor": 13
-   },
-   {
-    "id": "QLabel#|mt_chip_review|",
-    "sizePolicy": [
-     13,
-     5,
-     0,
-     0
-    ],
-    "label": {
-     "wordWrap": false,
-     "textFormat": 1,
-     "alignment": 130,
-     "buddy": false
-    }
    },
    {
     "id": "QLabel#||Cells you mark good or bad in the Workbe",
@@ -21611,6 +23643,21 @@
     }
    },
    {
+    "id": "ElidedLabel#|mt_chip_tidy|",
+    "sizePolicy": [
+     13,
+     0,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 130,
+     "buddy": false
+    }
+   },
+   {
     "id": "QPushButton#||",
     "sizePolicy": [
      1,
@@ -21627,21 +23674,6 @@
      22
     ],
     "cursor": 13
-   },
-   {
-    "id": "ElidedLabel#|mt_chip_tidy|",
-    "sizePolicy": [
-     13,
-     0,
-     0,
-     0
-    ],
-    "label": {
-     "wordWrap": false,
-     "textFormat": 2,
-     "alignment": 130,
-     "buddy": false
-    }
    },
    {
     "id": "QLabel#||Round off jagged outlines. A cell too th",
@@ -21894,6 +23926,21 @@
     }
    },
    {
+    "id": "ElidedLabel#|mt_chip_fix|after the release",
+    "sizePolicy": [
+     13,
+     0,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": false,
+     "textFormat": 2,
+     "alignment": 130,
+     "buddy": false
+    }
+   },
+   {
     "id": "QPushButton#||",
     "sizePolicy": [
      1,
@@ -21910,21 +23957,6 @@
      22
     ],
     "cursor": 13
-   },
-   {
-    "id": "ElidedLabel#|mt_chip_fix|after the release",
-    "sizePolicy": [
-     13,
-     0,
-     0,
-     0
-    ],
-    "label": {
-     "wordWrap": false,
-     "textFormat": 2,
-     "alignment": 130,
-     "buddy": false
-    }
    },
    {
     "id": "QLabel#||Opens the 3D curator on this stack. Afte",
@@ -22618,7 +24650,31 @@
       {
        "alignment": 0,
        "stretch": 0,
-       "widget": "ElidedLabel#|qc_status_line|"
+       "layout": {
+        "class": "QHBoxLayout",
+        "objectName": "",
+        "margins": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "sizeConstraint": 0,
+        "spacing": 8,
+        "direction": 0,
+        "items": [
+         {
+          "alignment": 0,
+          "stretch": 1,
+          "widget": "ElidedLabel#|qc_status_line|"
+         },
+         {
+          "alignment": 0,
+          "stretch": 0,
+          "widget": "QPushButton#|marks_retry_btn|Retry marks"
+         }
+        ]
+       }
       }
      ]
     }
@@ -22742,6 +24798,23 @@
      "alignment": 129,
      "buddy": false
     }
+   },
+   {
+    "id": "QPushButton#|marks_retry_btn|Retry marks",
+    "sizePolicy": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "minimum": [
+     0,
+     22
+    ],
+    "maximum": [
+     16777215,
+     22
+    ]
    },
    {
     "id": "QWidget#|mt_left|",
@@ -23644,6 +25717,11 @@
       {
        "alignment": 0,
        "stretch": 0,
+       "widget": "QLabel#||"
+      },
+      {
+       "alignment": 0,
+       "stretch": 0,
        "widget": "QLabel#||0 of 0 stacks can go into Export feature"
       },
       {
@@ -23764,6 +25842,21 @@
    },
    {
     "id": "QLabel#||Workspace-wide: works on every finalized",
+    "sizePolicy": [
+     5,
+     5,
+     0,
+     0
+    ],
+    "label": {
+     "wordWrap": true,
+     "textFormat": 2,
+     "alignment": 129,
+     "buddy": false
+    }
+   },
+   {
+    "id": "QLabel#||",
     "sizePolicy": [
      5,
      5,

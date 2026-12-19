@@ -29,7 +29,8 @@ PAINTED = {"row tick": "row_tick", "row chip": "row_chip",
            "export row tick": "export_row_tick"}
 #: the ① / ② widgets B1a builds (③ and the Export window are B1b's)
 B1A_WIDGETS = (
-    "run_picker_combo", "new_run_btn", "manage_runs_btn", "model_change_btn",
+    "run_picker_combo", "mt_target_combo", "targets_list", "new_target_btn",
+    "rename_target_btn", "delete_target_btn", "model_change_btn",
     "start_from_combo", "chan1_combo", "chan2_combo", "cell_width_um_sb",
     "normalize_cb", "rescale_cb", "predict_btn", "reconstruct_btn",
     "cancel_btn", "view_btn", "browse_workdir_btn", "add_folder_btn",

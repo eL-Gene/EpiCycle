@@ -2058,6 +2058,8 @@ class FusionReconstructionCuration(QWidget):
         col.addWidget(self._pr_hidden_buttons)
 
         self._apply_pr_help_lines()
+        self._specks_zyx = None
+        self.post_small_obj_sb.valueChanged.connect(self._show_specks_tip)
         lay.addWidget(self._pr_settings)
 
     def _pr_adv_row(self, grid: QGridLayout, widget_name: str, widget):
@@ -2214,6 +2216,7 @@ class FusionReconstructionCuration(QWidget):
         self.ccp_apply_one_d_p_cb = check(True)
         # Clean the mask
         self.post_small_obj_sb = ispin(0, 100000, 10000)
+        self.post_small_obj_sb.setSuffix(_PRT.S3_SPECKS_SUFFIX)
         self.post_fill_cb = check(True)
         self.post_closing_sb = ispin(0, 50, 1)
         self.post_dilation_sb = ispin(0, 50, 1)
@@ -2302,6 +2305,23 @@ class FusionReconstructionCuration(QWidget):
             im.addWidget(w)
         self._indirect_method_container.setVisible(False)
         adv_lay.addWidget(self._indirect_method_container)
+
+    def set_specks_spacing(self, zyx) -> None:
+        """The voxel size ([z, y, x] µm, or None) whose size line follows
+        "Remove specks smaller than"'s help line in its tooltip."""
+        self._specks_zyx = list(zyx) if zyx else None
+        self._show_specks_tip()
+
+    def _show_specks_tip(self, *_):
+        """The help line, then ``S3_SPECKS_SIZE`` while a voxel size is
+        known and the step is on."""
+        from ._unit_axis import voxel_volume_parts
+        sb = self.post_small_obj_sb
+        line = _PRT.S3_HELP_LINES["post_small_obj_sb"]
+        parts = voxel_volume_parts(sb.value(),
+                                   getattr(self, "_specks_zyx", None))
+        sb.setToolTip(line if parts is None
+                      else line + "\n" + _PRT.S3_SPECKS_SIZE.format(**parts))
 
     def _apply_pr_help_lines(self) -> None:
         """Every settings control gets its help line as tooltip

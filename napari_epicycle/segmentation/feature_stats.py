@@ -294,6 +294,76 @@ def resolve_auto_method(
 
 
 # ---------------------------------------------------------------------------
+# Odd values: a value far outside the rest of its feature
+# ---------------------------------------------------------------------------
+
+#: A bounded feature (a fraction or a ratio of 0 to 1) is odd outside this.
+ODD_BOUNDED_RANGE = (-0.5, 2.0)
+#: Any other feature is odd beyond this many robust spreads from the
+#: median, on the feature's rescale (a merged cell or a cell with many
+#: neighbours stays far inside it; a broken fit does not).
+ODD_ROBUST_Z = 20.0
+
+
+def find_odd_values(
+    values: np.ndarray,
+    feature_name: str = "",
+    method: str = "auto",
+    bounded: Optional[bool] = None,
+    *,
+    k: float = ODD_ROBUST_Z,
+    rescaled: Optional[np.ndarray] = None,
+) -> Tuple[int, List[int]]:
+    """Count the values far outside the rest of a feature.
+
+    A bounded feature (``BOUNDED_FEATURES`` when *bounded* is None) is odd
+    outside ``ODD_BOUNDED_RANGE``.  Any other feature is odd when its
+    robust z, ``(x - median) / (1.4826 * MAD)``, is beyond *k* on the
+    feature's rescale (*method*, ``auto`` resolved as it applies; pass the
+    already rescaled column as *rescaled* to skip the work).  A MAD of 0
+    gives none; NaN is skipped.
+
+    Returns ``(count, positions)``: the positions (into *values*) of up to
+    three odd values, the farthest first.
+    """
+    arr = np.asarray(values, dtype=np.float64)
+    if bounded is None:
+        from napari_epicycle.fusion_reconstruction.qc_features import (
+            BOUNDED_FEATURES,
+        )
+        bounded = feature_name in BOUNDED_FEATURES
+    if bounded:
+        lo, hi = ODD_BOUNDED_RANGE
+        finite = np.isfinite(arr)
+        odd = finite & ((arr < lo) | (arr > hi))
+        score = np.zeros(arr.shape)
+        score[odd] = np.abs(arr[odd] - np.clip(arr[odd], lo, hi))
+    else:
+        if rescaled is not None:
+            x = np.asarray(rescaled, dtype=np.float64)
+        else:
+            m = (resolve_auto_method(arr, feature_name) if method == "auto"
+                 else method)
+            x = apply_transform(arr, m, feature_name=feature_name)
+        finite = np.isfinite(x)
+        if finite.sum() < 3:
+            return 0, []
+        fx = x[finite]
+        med = float(np.median(fx))
+        mad = float(np.median(np.abs(fx - med)))
+        if not np.isfinite(mad) or mad <= 0:
+            return 0, []
+        score = np.zeros(x.shape)
+        score[finite] = np.abs(fx - med) / (1.4826 * mad)
+        odd = finite & (score > k)
+    idx = np.flatnonzero(odd)
+    if not idx.size:
+        return 0, []
+    order = idx[np.argsort(-score[idx], kind="stable")]
+    return int(idx.size), [int(i) for i in order[:3]]
+
+
+# ---------------------------------------------------------------------------
 # Detail stats (Phase 4)
 # ---------------------------------------------------------------------------
 

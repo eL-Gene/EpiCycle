@@ -36,6 +36,21 @@ def test_the_mockup_has_the_spec_36():
 def test_the_help_lines_are_verbatim():
     from napari_epicycle.segmentation._workbench_text import WORKBENCH_HELP_LINES
 
-    # Step 4's one word "unmarked".
-    reworded = {"Unmark": "Return the selected cells to unmarked."}
+    # Step 4's one word "unmarked"; the lasso's add / remove keys.
+    reworded = {
+        "Unmark": "Return the selected cells to unmarked.",
+        "Lasso": ("Drag a loop around cells to select them. Click without "
+                  "dragging to select one cell. Ctrl+drag adds cells; "
+                  "Alt+drag (or Ctrl+Shift+drag) removes them."),
+        "Shape": ("A small histogram of the feature after its rescale; "
+                  "border cells are left out."),
+    }
     assert WORKBENCH_HELP_LINES == dict(mockup_help(), **reworded)
+
+
+def test_the_lasso_line_says_the_add_and_remove_keys():
+    from napari_epicycle.segmentation import _workbench_text as T
+
+    line = T.WORKBENCH_HELP_LINES["Lasso"]
+    for keys in ("Ctrl+drag adds", "Alt+drag", "Ctrl+Shift+drag"):
+        assert keys in line, keys

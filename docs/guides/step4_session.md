@@ -7,7 +7,7 @@
 
 1. The box under Workspace shows the folder in use.
 2. Press **Browse** and pick another project folder.
-3. If the loaded stack has unsaved edits or marks, Step 4 asks first: **Save**, **Discard** or **Stay**.
+3. If the loaded stack has unsaved edits, Step 4 asks first: **Save**, **Discard** or **Stay**.
 4. **Stay** keeps the old folder. After **Save** or **Discard**, the new folder opens and the stack is unloaded.
 5. Step 4 then lists the new folder's stacks, each with its stage and voxel size.
 
@@ -80,9 +80,25 @@ Tip: A stack that cannot run keeps a tick you gave it earlier. You can untick it
 Related: [Warnings on a row](#warnings-on-a-row) · [Problems](#problems)
 <!-- /quick -->
 
+<!-- quick card | segmentations -->
+**Add a nuclei segmentation**
+
+> A stack can hold several segmentations, such as cells and nuclei. Each keeps its own model, settings and results.
+
+1. Under Segmentations, press **New segmentation…**.
+2. Keep or change the name, pick what it finds (cells or nuclei), and what its settings start from.
+3. Press **Create**. With **Make it the active segmentation** ticked, it becomes the active one, marked by the dot.
+4. Segment and Measure & tidy now show it: pick its model with **Change…** and run it.
+5. Double-click a row, or select it and press Enter, to make another segmentation active.
+
+Tip: **Delete…** moves a segmentation's results to the trash; the last one cannot be deleted. **Rename…** changes only its name.
+
+Related: [Segmentations](#segmentations) · [Segment](step4_segment.md)
+<!-- /quick -->
+
 Session is where Step 4 starts. It shows the project folder you work in and lists the 3D stacks you can segment. You tick the stacks to run here; the **Segment** section below runs on the same ticks.
 
-Step 4 finds your cells (or nuclei, if your model finds nuclei: Step 4 calls everything it segments a cell). It measures them in real units when a stack has a **voxel size**, how many micrometres one voxel covers in Z, Y and X. Session holds that size. The model is chosen in Segment, above its stack list.
+Step 4 finds your cells, your nuclei or both: each is a segmentation (see Segmentations). Measure & tidy calls every object it measures a cell. It measures them in real units when a stack has a **voxel size**, how many micrometres one voxel covers in Z, Y and X. Session holds that size. The model is chosen in Segment, above its stack list.
 
 ## How Session works
 
@@ -90,7 +106,7 @@ Session lists the stacks and gives each one its units.
 
 The flow hint at the top of the panel says the whole of Step 4 in one line: "Stacks → predict → reconstruct → measure & tidy → export". Under it: "Run your trained model on whole stacks, then measure the cells."
 
-1. **Session**: pick the stacks and check their voxel sizes.
+1. **Session**: pick the stacks, check their voxel sizes, and choose what to segment (Segmentations).
 2. **Segment**: **Predict Selected**, then **Reconstruct Selected**.
 3. **Measure & tidy**: measure, mark, tidy, then **Save** and **Finalize**.
 4. **Export…**: one table of cells from every finalized stack.
@@ -104,7 +120,7 @@ The line under its title says so: "The project folder every step reads and write
 The box shows the folder, and **Browse** changes it. Its help line: "Choose the project folder. Every step reads and writes it."
 
 - Step 4 keeps a record of every stack inside the project folder: its status, the model that made it, its voxel size. A project copied to another computer keeps all of it.
-- **Unsaved work first.** If the stack loaded in Measure & tidy has unsaved edits or marks, Browse asks first: **Save**, **Discard** or **Stay**. Stay cancels the Browse, and the folder is not changed. After Save or Discard, the new folder opens and the stack is unloaded.
+- **Unsaved work first.** If the stack loaded in Measure & tidy has unsaved edits, Browse asks first: **Save**, **Discard** or **Stay**. Stay cancels the Browse, and the folder is not changed. After Save or Discard, the new folder opens and the stack is unloaded.
 - **While a Step 4 job runs** (a Predict, a Measure, a Save…), Browse is grey. Changing the project mid-job would send the results to the wrong place.
 
 ## Stacks
@@ -222,11 +238,31 @@ Before OK applies such a change, a confirmation names what goes out of date. For
 - a measured stack shows "Voxel size changed since the last Measure." in Measure & tidy, until you measure it again;
 - a predicted stack's chip in Segment reads "2D made with other axes: Predict again". Reconstruct refuses it until you do.
 
+## Segmentations
+
+Segmentations lists what you segment in these stacks.
+
+Its line: "What you segment in these stacks, such as cells or nuclei. Each keeps its own model, settings and results; the stacks and their voxel sizes are shared."
+
+A new workspace has one segmentation, cells. Each row shows a dot on the active one, the name, what it finds (cells or nuclei) when the name does not already say it, and, dim under it, its results over the listed stacks, for example "5 of 6 stacks reconstructed · 2 measured". The list shows two rows; with more segmentations it scrolls.
+
+Two models for the same thing are two segmentations of one kind, for example cells-cyto3 and cells-wound, each with its own results.
+
+- **Double-click** a row, or select it and press Enter, to make it the active one. A single click only selects it, for Rename… and Delete…. Segment and Measure & tidy show the active one, and Predict, Reconstruct, Measure, Save, Finalize, Reset and Export act on it only. The other one's results are never touched. Segment's and Measure & tidy's Segmentation rows switch too.
+- **New segmentation…** opens a small window: a name, what it finds, how it is made (Cellpose, then u-Segment3D) and what its settings start from ("EpiCycle defaults", or the settings of another segmentation). With "Make it the active segmentation" ticked, it becomes the active one. The name starts as the first of cells / nuclei that no segmentation uses yet, and empty when both are used. A name another segmentation has is refused under the form: "A segmentation is already named cells; pick another name."
+- **Rename…** renames the selected row; its results stay where they are.
+- **Delete…** deletes the selected row (the active one when none is selected). It asks first: "Delete the nuclei segmentation? Its cells, measurements, marks and tags on 3 stacks move to each stack's trash folder; its tidied outlines, saved maps and exported 3D meshes are deleted." A segmentation with 2D predictions but no 3D cells yet asks: "Delete the nuclei segmentation? It has no 3D cells yet; its 2D predictions are set aside in the prediction cache's .deleted folder." When it has both, the first question ends with the same news: "Its 2D predictions are set aside in the prediction cache's .deleted folder." Only a segmentation nothing was made for (no stack past unprocessed, no 2D predictions) asks just: "Delete the nuclei segmentation? It has no results yet." While the results move, Step 4 is locked and the amber line says so: "Deleting the nuclei segmentation. Wait for it to finish. Step 4 and the other steps are locked." When a file of one stack is open in another program, that stack's result stays, and so does the segmentation (see *Messages*).
+- **Delete…** is grey while only one segmentation is left. Its reason is under the buttons: "The last segmentation cannot be deleted; rename it instead."
+
+From the second segmentation on, each stack's row in the list above adds a line naming every segmentation and its stage dots, for example “cells ●●● · nuclei ○”.
+
+A switch first asks about unsaved edits of the stack open in Measure & tidy (**Save**, **Discard** or **Stay**). The stack is then closed, and Segment is filled with the other segmentation's model and settings (a new segmentation starts from what you picked under Start from when you made it: EpiCycle's defaults, Advanced included, or a copy of another segmentation's settings). The same stack opens again when the other segmentation has a result for it; otherwise the stack that segmentation had open when you left it opens again.
+
 ## Pipeline status
 
 Pipeline status counts the stacks at each stage.
 
-Its line: "Stack counts in this run."
+Its line names the active segmentation: "Stack counts for the cells segmentation."
 
 **Pipeline status** is a row of counts: Unprocessed · Predicted · Reconstructed · Measured · Finalized. Each number is in its status colour. A red **Failed** count appears only while some stack has failed.
 
@@ -257,9 +293,10 @@ A stack an older EpiCycle marked *segmented* had a Reconstruct that never finish
 A grey control shows no tooltip, so the page says why.
 
 - **While a Step 4 job runs,** an amber line at the top of this section names the job. The same line shows in Segment and in Measure & tidy. For example: "Predicting — Cancel stops it after the current stack. The workspace, the ticks, the model, the settings, Measure & tidy and the other steps are locked."
-- Browse, Add a folder…, Set spacing… and the ticks are then grey until it ends. The ⋯ menus and the eyes are dimmed and do not open. The eye still works during a Predict or a Reconstruct, so you can look at stacks while they run.
-- The stack list gives up a little height while the amber line shows, so Pipeline status stays on screen.
+- Browse, Add a folder…, Set spacing…, the ticks and the Segmentations block (its list, New segmentation…, Rename… and Delete…) are then grey until it ends. The ⋯ menus and the eyes are dimmed and do not open. The eye still works during a Predict or a Reconstruct, so you can look at stacks while they run.
+- Session scrolls. Its stack list shows at most four rows, and is a little shorter while the amber line shows. Below it is the Segmentations block (its list shows at most two rows and scrolls beyond), and Pipeline status sits below that: scroll Session down to reach it.
 - **Set spacing…** is grey with no stacks or no ticks. Its reason is under it (above).
+- **Delete…** is grey while only one segmentation is left. Its reason is under it: "The last segmentation cannot be deleted; rename it instead."
 - A row's tick is grey when the stack cannot run. The row's amber line says why. A grey row you ticked earlier keeps its tick, and you can take it off; you cannot tick a grey row.
 - **Clear 2D predictions** is grey on a stack with 3D cells. The item's own text says why.
 
@@ -271,7 +308,11 @@ Step 4 remembers your stacks, ticks, model and results in `step4_state.json` at 
 
 A project made with an earlier build kept the file in `artifacts/step4/`. The first time Step 4 opens such a project it moves the file to the root. It keeps the old copy there as `step4_state.json.moved-` followed by the date and time.
 
-The file can be damaged, for example by a crash during a save. Step 4 then does not silently start over. It sets the damaged file aside under a new name, and tells you what it did (see *Messages*).
+The file can be damaged, for example by a crash during a save. Step 4 then does not silently start over. It sets the damaged file aside under a new name, and tells you what it did (see *Messages*). A file saved by a newer EpiCycle is never set aside: Step 4 shows nothing from it and changes nothing in it.
+
+Each stack's results live in `regions/`, one folder per stack and, inside it, one folder per segmentation (`cells`, `nuclei`): its cells, their measurements and your marks. A deleted segmentation's folders move to the stack's `.trash/` folder. Step 4's own file only names them. Step 4's own files of a stack (the Workbench's saved maps, the removed border cells, the exported 3D meshes) are kept per segmentation: the first one, cells, uses the stack's name (`artifacts/step4/meshes/P1.tif/`), every other one adds its own (`artifacts/step4/meshes/P1.tif__nuclei/`).
+
+A project an earlier version saved kept its results in `artifacts/step4/`. When you choose such a project with **Browse**, Step 4 asks to copy them into `regions/` (**Copy now** or **Later**); a project opened in another step is asked at its first change in Step 4. The copy runs while Step 4 and the other steps are locked, keeps `step4_state.v2.json` as the earlier file, and deletes nothing. If you choose **Later**, Step 4 shows the results but changes nothing until they are copied, and asks again at each change. Ticks and settings you change in the meantime are not kept.
 
 ## Under the hood
 
@@ -295,7 +336,17 @@ What each Session message means, and what to do.
 | "Step 4's saved state could not be read. It was kept as step4_state.json.corrupt-20260928-141502, and Step 4 started with no stacks." | No backup could be read. | Step 1's patches are listed again by themselves; add your other folders again. |
 | "Step 4 cannot save: its state file could not be set aside. Close other programs using it, then reopen the workspace." | Another program holds the damaged file open, so Step 4 refuses to save rather than overwrite it. | Close that program, then open the workspace again with **Browse**. |
 | "Step 4 could not save its state. The log in Diagnostics says why." | A save failed for another reason. | Read the reason in Diagnostics. |
+| "A newer EpiCycle saved Step 4 in this workspace. This version changes nothing in it; install the newer one to work on it here, or Browse to another workspace." | The project was last saved by a later release, whose state file this version cannot read. Step 4 lists nothing and refuses every action, so nothing in the project changes. | Install that release with the README's install steps, or open the project on the computer where it was saved; **Browse** opens another workspace. |
 | "An older EpiCycle wrote Step 4 results after this one moved to its new state file. Those results are not shown here." | An older copy of EpiCycle wrote to the same project. Shown once. | Use one version of EpiCycle on a project. |
+| "These results were saved by an earlier EpiCycle. Step 4 shows them but changes nothing until it copies them into the project's regions folder; each change you make asks to copy them first." | The project was saved by an earlier version and you chose **Later** when Step 4 asked to copy its results. | Make the change again and choose **Copy now**. |
+| "Copying the Step 4 results into the project's regions folder (2 of 5 stacks). Wait for it to finish. Step 4 and the other steps are locked." | The one-time copy is running. | Wait; the line goes when it is done. |
+| "Step 4 is copying the results of an earlier version. Close EpiCycle again when the copy is done." | You closed EpiCycle while the copy was writing; the window stays open so the copy finishes. | Close EpiCycle again when the amber line goes. |
+| "The results were copied into the project's regions folder, but Step 4 could not save its own file. The log in Diagnostics says why; Step 4 tries again at your next change." | The copy finished, then saving Step 4's state file failed. | Read the reason in Diagnostics. |
+| "The results were not copied: another EpiCycle has this workspace open. Close it there, then try again." | Another EpiCycle window or computer holds the project. Nothing was copied. | Close the project there, then open it again with **Browse**. |
+| "The results were not copied; nothing was lost, and the next try picks up where this one stopped. The log in Diagnostics says why." | The copy stopped part way. The earlier files are untouched. | Read the reason in Diagnostics, then open the project again with **Browse**. |
+| "An older EpiCycle changed 2 stacks after their results were copied; this copy brought those changes in." | An older copy of EpiCycle edited those stacks in the earlier layout after the first copy, and you copied again. | Check those stacks; use one version of EpiCycle on a project. |
+| "Deleting the nuclei segmentation. Wait for it to finish. Step 4 and the other steps are locked." | Delete… is moving that segmentation's results to each stack's trash folder. | Wait; the line goes when it is done. |
+| "1 stack of the nuclei segmentation could not be moved to the trash: a file is open in another program (Excel?). Close it there, then Delete again." | A file of that segmentation's result is open in another program. The other stacks' results were moved; the segmentation stays, with what was left. | Close the file there, then press **Delete…** again. |
 | "Set spacing needs at least one stack." | The list is empty. | Extract a patch in Step 1, or add a folder. |
 | "Tick a stack, or use a row’s ⋯ menu." | No stack is ticked. | Tick a stack, or open one row's ⋯ menu. |
 

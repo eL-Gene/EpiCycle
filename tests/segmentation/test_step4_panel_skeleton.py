@@ -138,7 +138,9 @@ def test_the_splitter_numbers(app, w):
 NEW_NAMES = (
     "session_stacks_list", "session_stacks_status", "add_folder_btn",
     "set_spacing_btn", "session_lock_line", "seg_lock_line", "mt_lock_line",
-    "run_picker_combo", "new_run_btn", "manage_runs_btn", "run_row_note",
+    "run_picker_combo", "mt_target_combo",
+    "targets_list", "new_target_btn",
+    "rename_target_btn", "delete_target_btn",
     "model_active_indicator_label", "model_change_btn", "model_trained_label",
     "seg_ticked_label", "start_from_combo", "cell_width_um_sb", "view_btn",
 )
@@ -167,9 +169,16 @@ def test_the_labels_and_words(app, w):
             for i in range(w.method_combo.count())] == [T.SEG_METHOD_DIRECT]
     assert not w.flow_thresh_sb.isVisibleTo(w)
     assert not w.cellprob_sb.isVisibleTo(w)
-    assert w.run_picker_combo.itemText(0) == "● Default  (6 stacks)"
-    assert not w.new_run_btn.isEnabled() and not w.manage_runs_btn.isEnabled()
-    assert w.run_row_note.text() == T.RUN_ROW_AFTER_RELEASE
+    assert w.run_picker_combo.itemText(0) == "● cells  (0 of 6 stacks)"
+    assert w.mt_target_combo.itemText(0) == w.run_picker_combo.itemText(0)
+    # no dim line under the row: where segmentations are made is the
+    # combo's help line
+    assert not hasattr(w, "target_row_pointer")
+    assert w.run_picker_combo.toolTip() == T.TARGET_ROW_TIP
+    assert T.TARGET_ROW_TIP.endswith(
+        "Segmentations are made, renamed and deleted in Session.")
+    assert w.new_target_btn.isEnabled()
+    assert not w.delete_target_btn.isEnabled()      # the last one
 
 
 def test_the_seven_groups_and_the_size_off_note(app, w):
@@ -386,12 +395,15 @@ def measure(w, qapp):
     _open(w, qapp, 0)
     content = w.accordion._sections[0]._scroll.widget()
     out["session"] = _hfw(content, 566)
+    out["block_h"] = w.targets_block.height()
+    out["list_h"] = w.session_stacks_list.height()
     return out
 
 
 def _session_fits(w, qapp):
-    """The pointer line's bottom inside ①'s scroll viewport, without
-    scrolling (15 stacks: Pipeline status stays on screen)."""
+    """The pointer line's bottom inside ①'s content, measured against the
+    content height (15 stacks).  Since the Segmentations block, ① is taller
+    than its viewport and scrolls: Pipeline status sits below the block."""
     _open(w, qapp, 0)
     sec = w.accordion._sections[0]
     content = sec._scroll.widget()
@@ -403,6 +415,23 @@ def _session_fits(w, qapp):
             "viewport_h": sec._scroll.viewport().height(),
             "list_h": w.session_stacks_list.height(),
             "session": _hfw(content, 566)}
+
+
+def _targets_geometry(w) -> dict:
+    """The Segmentations list: its height, its rows, and each text line's
+    height against its font's line."""
+    lw = w.targets_list
+    lines = []
+    for i in range(lw.count()):
+        row = lw.itemWidget(lw.item(i))
+        for label in (row._name, row._line2):
+            lines.append([label.height(), label.fontMetrics().height()])
+    return {"targets_h": lw.height(),
+            "targets_vp_h": lw.viewport().height(),
+            "targets_row_hs": [lw.sizeHintForRow(i)
+                               for i in range(lw.count())],
+            "targets_lines": lines,
+            "block_h": w.targets_block.height()}
 
 
 def measure_all(qapp):
@@ -423,11 +452,22 @@ def measure_all(qapp):
             pump(qapp, 10)
             out["n15"] = w.session_stacks_list.count()
             out["fifteen"] = _session_fits(w, qapp)
+            out["fifteen"].update(_targets_geometry(w))
             # R1-9 / (a): fifteen stacks under the lock, longest sentence
             _busy(w, True)
             pump(qapp, 10)
             out["fifteen_busy"] = _session_fits(w, qapp)
             _busy(w, False)
+            pump(qapp, 10)
+            # two and three segmentations: the Segmentations list grows to
+            # two rows, then scrolls
+            sm = w.controller.state_manager
+            for n in (2, 3):
+                sm.add_target("nuclei", f"segmentation {n}")
+                w.controller._refresh_stacks()
+                pump(qapp, 10)
+                out[f"fifteen_{n}"] = _session_fits(w, qapp)
+                out[f"fifteen_{n}"].update(_targets_geometry(w))
         finally:
             close(w)
             pump(qapp, 5)
@@ -541,18 +581,36 @@ def test_three_rows_show_at_the_default_height(ceilings, state):
 #: still measures the same as idle).
 STEP4_SESSION_B_BUILD_PX = 857
 
+#: The Segmentations block (2026-12-15) ADDS its height to ①: the stack
+#: list keeps its four rows with any number of segmentations, and the
+#: section scrolls, as it does since A3.  So ① is held to the 857 px above
+#: for everything but the block, and the block to its own measured height:
+#: its two separators, the title, the two-line description, the list (one
+#: row, or two rows of about 38 px; more scroll), the buttons and, with one
+#: segmentation, the dim Delete… reason.  The block stands where one 1 px
+#: separator stood, so ① grows by the block's height less 1 px.
+STEP4_TARGETS_BLOCK_ONE_PX = 165
+STEP4_TARGETS_BLOCK_TWO_PX = 184
+
+
+def _session_less_block(got) -> int:
+    return got["session"] - (got["block_h"] - 1)
+
 
 def test_session_state_b(ceilings, state):
     """State B idle and busy: the measured build ceiling, which
     is below the mockup-derived 626 and is never above the mockup's own
-    measurement plus a lock line."""
-    h = ceilings[state]["session"]
-    print(f"[CEIL] session B {state}: {h} (ceiling "
-          f"{STEP4_SESSION_B_BUILD_PX})")
+    measurement plus a lock line; the Segmentations block adds to it."""
+    got = ceilings[state]
+    h = _session_less_block(got)
+    print(f"[CEIL] session B {state}: {got['session']} = {h} + the block "
+          f"{got['block_h']} - 1 (ceiling {STEP4_SESSION_B_BUILD_PX} + "
+          f"{STEP4_TARGETS_BLOCK_ONE_PX} - 1)")
     # (A3: the mockup data file's STEP4_SESSION_B_PX is 857 too, owner-
     # approved with the rows mockup v3's sizes)
     assert STEP4_SESSION_B_BUILD_PX <= CEIL["STEP4_SESSION_B_PX"]
     assert h <= STEP4_SESSION_B_BUILD_PX
+    assert got["block_h"] <= STEP4_TARGETS_BLOCK_ONE_PX
 
 
 def test_fifteen_stacks_cap_the_list_at_four_rows(ceilings):
@@ -563,10 +621,38 @@ def test_fifteen_stacks_cap_the_list_at_four_rows(ceilings):
     got = ceilings["fifteen"]
     print(f"[CEIL] 15 stacks: {got}")
     assert ceilings["n15"] == 15
-    assert got["session"] <= STEP4_SESSION_B_BUILD_PX
+    assert _session_less_block(got) <= STEP4_SESSION_B_BUILD_PX
+    assert got["block_h"] <= STEP4_TARGETS_BLOCK_ONE_PX
     from napari_epicycle.segmentation.ui import SESSION_LIST_MAX_H
+    # the block adds to ①'s height: the list keeps its four rows
     assert got["list_h"] == SESSION_LIST_MAX_H
     assert got["pointer_bottom"] <= got["session"]
+
+
+def test_two_and_three_segmentations_keep_four_stack_rows(ceilings):
+    """The Segmentations list shows two rows at most (it scrolls beyond);
+    with any number of segmentations the stack list keeps its four rows
+    and ① grows by the block (two rows' height, at most)."""
+    from napari_epicycle.segmentation.ui import SESSION_LIST_MAX_H
+    two, three = ceilings["fifteen_2"], ceilings["fifteen_3"]
+    print(f"[CEIL] 15 stacks, 2 / 3 segmentations: {two} / {three}")
+    for got in (two, three):
+        assert _session_less_block(got) <= STEP4_SESSION_B_BUILD_PX
+        assert got["block_h"] <= STEP4_TARGETS_BLOCK_TWO_PX
+        assert got["list_h"] == SESSION_LIST_MAX_H
+    assert three["targets_h"] == two["targets_h"]       # capped at two rows
+    assert three["block_h"] == two["block_h"]
+
+
+def test_a_segmentation_row_fits_its_two_lines(ceilings):
+    """A row is about 38 px, every row the same, and each of its two text
+    lines is at least its font's line high (no descender cut)."""
+    for key in ("fifteen", "fifteen_2", "fifteen_3"):
+        got = ceilings[key]
+        assert len(set(got["targets_row_hs"])) == 1, got["targets_row_hs"]
+        assert 36 <= got["targets_row_hs"][0] <= 40, got["targets_row_hs"]
+        for h, font_h in got["targets_lines"]:
+            assert h >= font_h
 
 
 def test_fifteen_stacks_under_a_lock_give_up_the_lock_lines_room(

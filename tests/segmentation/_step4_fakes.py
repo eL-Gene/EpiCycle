@@ -214,8 +214,14 @@ class UI:
         self.session_summary = (main, amber, dict(counts), n_ticked,
                                 spacing_note)
 
-    def show_run_row(self, n):
-        self.run_row_n = n
+    def show_targets(self, rows, *, selected=None):
+        self.target_rows = [dict(r) for r in rows]
+
+    def set_active_target_words(self, *, kind, name):
+        self.active_target_words = (kind, name)
+
+    def selected_target(self):
+        return getattr(self, "selected", None)
 
     def show_model_card(self, text, colour, trained, missing=False):
         self.model_card = (text, colour, trained, missing)
@@ -223,8 +229,10 @@ class UI:
     def show_ticked_line(self, dim, amber):
         self.ticked_line = (dim, amber)
 
-    def show_seg_status(self, text, *, active=False):
+    def show_seg_status(self, text, *, active=False, warn=False, tip=""):
         self.run_status_label.setText(text)
+        self.seg_status = {"text": text, "active": active,
+                           "warn": warn, "tip": tip or text}
 
     def show_cell_width_px(self, text):
         self.cell_width_px = text
@@ -249,6 +257,9 @@ class UI:
     # ③ panel API (B1b; the controller computes, the panel shows)
     def show_mt_status(self, text, tip=None):
         self.qc_status_line.setText(text)
+
+    def show_marks_retry(self, visible, tip=""):
+        self.marks_retry = (bool(visible), tip)
 
     def show_stack_card(self, name="", pill="", *, pill_grey=False,
                         line="", line_amber="", note=""):

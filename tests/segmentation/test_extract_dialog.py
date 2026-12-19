@@ -102,6 +102,33 @@ class TestFeatureManifest:
         assert "Intensity" not in manifest
         assert "Membrane" not in manifest
 
+    def test_the_feature_groups(self):
+        """Solidity and true sphericity read with the other shape ratios, the
+        long axis's tilt with the axis directions, the inertia values (sizes
+        along the axes) with the fitted ellipsoid, and the bottom-to-top
+        neighbour counts under their own plain group word."""
+        from napari_epicycle.segmentation.analysis_widget import (
+            _CATEGORY_ORDER, _FEATURE_CATEGORIES,
+        )
+        from napari_epicycle.segmentation.feature_registry import (
+            get_feature_manifest,
+        )
+        for f in ("solidity", "true_sphericity", "inertia_eigval_major",
+                  "inertia_eigval_mid", "inertia_eigval_minor"):
+            assert _FEATURE_CATEGORIES[f] == "Shape", f
+        assert _FEATURE_CATEGORIES["major_axis_z_angle"] == "Orientation"
+        layers = ("basal_neighbor_count", "apical_neighbor_count",
+                  "neighbor_z_turnover", "neighbor_persistence_ratio")
+        for f in layers:
+            assert _FEATURE_CATEGORIES[f] == "Neighbor layers", f
+        assert "Topology" not in _CATEGORY_ORDER
+        assert "Topology" not in set(_FEATURE_CATEGORIES.values())
+        manifest = get_feature_manifest()
+        assert set(manifest["Neighbor layers"]) == set(layers)
+        assert "major_axis_z_angle" in manifest["Orientation"]
+        assert "solidity" in manifest["Shape"]
+        assert "solidity" not in manifest["Surface"]
+
     def test_each_category_has_features(self):
         from napari_epicycle.segmentation.feature_registry import (
             get_feature_manifest,

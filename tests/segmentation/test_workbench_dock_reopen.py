@@ -222,7 +222,8 @@ def test_a_later_workbench_gets_no_competing_stretch(qapp, setup):
     """napari's module-wide counter already past 0 (another stretched dock
     opened earlier, or napari's X): the Workbench's root layout gets no
     spacer with a stretch, and its content area fills the widget under the
-    "what you see" row."""
+    "what you see" row (less the px the dock's title bar covers, which the
+    Workbench leaves clear on purpose)."""
     from napari._qt.widgets import qt_viewer_dock_widget as q
     for _ in range(3):
         next(q.counter)
@@ -236,8 +237,9 @@ def test_a_later_workbench_gets_no_competing_stretch(qapp, setup):
             assert root.stretch(i) == 0, ("napari stretch", i, root.stretch(i))
     main_area = aw._splitter.parentWidget()
     see = root.itemAt(0).widget()
-    assert main_area.height() >= aw.height() - see.height() - 1, (
-        main_area.height(), aw.height(), see.height())
+    gap = aw.title_bar_overlap()
+    assert main_area.height() >= aw.height() - see.height() - gap - 1, (
+        main_area.height(), aw.height(), see.height(), gap)
 
 
 # --------------------------------------------------------------------------

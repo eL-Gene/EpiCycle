@@ -305,9 +305,10 @@ class TestBrowseWritesTheNewStateFile:
         new = workspace / "step4_state.json"
         assert new.exists()
         data = json.loads(new.read_text(encoding="utf-8"))
-        assert data["schema_version"] == 2
+        assert data["schema_version"] == 3
         assert data["migrated_from_legacy_at"]
-        assert set(data["stacks"]) == {"a.tif", "b.tif"}
+        assert {r["display_name"] for r in data["stacks"].values()} == {
+            "a.tif", "b.tif"}
         assert legacy.read_bytes() == before
 
     def test_adopt_still_writes_no_state_file(self, tmp_path, workspace):

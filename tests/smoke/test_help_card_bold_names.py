@@ -228,11 +228,13 @@ GUIDE_SOURCES = {
         "step1_load_preprocess.md", "step1_draw_extract.md",
         "step1_review_library.md")},
 
-    # Step 4: Session's Workspace and Stacks, the row's words and the Set
-    # spacing window (Step 4's subclass passes its words to the shared one)
+    # Step 4: Session's Workspace, Stacks and Segmentations, the row's
+    # words, the Set spacing window (Step 4's subclass passes its words to
+    # the shared one) and the New segmentation window
     "step4_session.md": _STEP4_PANEL + (
         "napari_epicycle/segmentation/_set_spacing_dialog.py",
         "napari_epicycle/ui_shell/_set_spacing_dialog.py",
+        "napari_epicycle/segmentation/_new_target_dialog.py",
     ),
     # Segment's Model (and the Change... window), Stacks, the foot and the
     # Settings column with its shared words
@@ -248,7 +250,7 @@ GUIDE_SOURCES = {
         "napari_epicycle/segmentation/_export_dialog.py",
     ) + _STEP4_WORKBENCH,
     # the Workbench dock, its words, its plot, and the Step 4 buttons that
-    # open it (Open Workbench, Measure cells...)
+    # open it
     "step4_workbench.md": _STEP4_WORKBENCH + _STEP4_PANEL,
 }
 

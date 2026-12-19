@@ -151,3 +151,24 @@ def test_cluster_done_names_method_and_seed(cw):
         k=3, method="K-means", seed=9)
     assert not wb.groups_legend.isHidden()
     assert "G3" in wb._groups_legend_label.text()
+
+
+def test_a_second_segmentations_saved_maps_come_back(cw):
+    """Save writes the EDA cache under the segmentation's keyed name;
+    the restore must look under the same name, or every segmentation
+    after the first opens with its maps and seed forgotten."""
+    c, wb = cw
+    sm = c.state_manager
+    handle = sm.add_target("nuclei", "Nuclei")
+    with sm.for_target(handle):
+        assert c._keyed("s.tif") == f"s.tif__{handle}"
+        wb._cluster_seed_spin.setValue(4343)
+        c._last_pca_projected = np.zeros((len(c._qc_features_df), 2))
+        wb.qc_plot_widget._umap_cache = np.zeros((len(c._qc_features_df), 2))
+        c._save_eda_state()
+        assert (c._eda_dir() / f"s.tif__{handle}_eda.json").is_file()
+        wb._cluster_seed_spin.setValue(1)
+        c._cached_eda_state = None
+        c._restore_eda_state()
+        assert c._cached_eda_state is not None
+        assert c._cached_eda_state["ui_state"]["cluster_seed"] == 4343

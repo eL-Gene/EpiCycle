@@ -234,6 +234,10 @@ class Step4ExportDialog(QDialog):
         lay.addWidget(self.title_label)
         self.desc_label = self._wrap(T.EXPORT_DESC, FLOW_SUBTITLE_STYLE)
         lay.addWidget(self.desc_label)
+        # from the second segmentation on: the one this window exports
+        self.target_label = self._wrap("", COUNT_STYLE)
+        self.target_label.setVisible(False)
+        lay.addWidget(self.target_label)
         self.count_label = self._wrap("", COUNT_STYLE)
         lay.addWidget(self.count_label)
 
@@ -392,6 +396,13 @@ class Step4ExportDialog(QDialog):
             self._fit_height()      # R1-3: a wrapped status line
 
     # -- meshes (9) ---------------------------------------------
+
+    def set_target_line(self, text: str) -> None:
+        """The segmentation the window exports ("" hides the line: one
+        segmentation needs no name)."""
+        self.target_label.setText(text)
+        self.target_label.setVisible(bool(text))
+        self._fit_height()
 
     def set_mesh_target(self, stack: Optional[str], folder: str) -> None:
         self._mesh_stack = stack or None

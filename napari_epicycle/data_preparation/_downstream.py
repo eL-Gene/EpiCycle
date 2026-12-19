@@ -586,24 +586,88 @@ def _read_step4_state(workspace) -> Optional[dict]:
     return None
 
 
+def _step4_newer_uses(workspace, patch: str) -> Optional[Tuple[str, ...]]:
+    """A state file a newer EpiCycle wrote (schema above 3) has a layout
+    this version cannot read: a key or text in it naming the patch, or no
+    stack table at all, answers "used" (a 3D result).  None for a file this
+    version reads."""
+    main = os.path.join(workspace, *_STEP4_STATE)
+    if not os.path.exists(main):
+        main = os.path.join(workspace, *_STEP4_OLD_STATE)
+
+    def newer(d):
+        v = d.get("schema_version") if isinstance(d, dict) else None
+        return not isinstance(v, bool) and isinstance(v, (int, float)) \
+            and v > 3
+
+    data = _read_json(main)
+    if not newer(data) and not (data and isinstance(data.get("stacks"),
+                                                    dict)):
+        # the main file does not read as Step 4's: its backup decides
+        data = _read_json(os.path.join(workspace, *_STEP4_BACKUP))
+    if not newer(data):
+        return None
+    if not isinstance(data.get("stacks"), dict):
+        return ("reconstruction",)
+
+    def texts(x):
+        if isinstance(x, str):
+            yield x
+        elif isinstance(x, dict):
+            for k, v in x.items():
+                yield str(k)
+                yield from texts(v)
+        elif isinstance(x, list):
+            for v in x:
+                yield from texts(v)
+
+    hit = any(_stem(t) == patch for t in texts(data))
+    return ("reconstruction",) if hit else ()
+
+
+def _step4_results(state: dict):
+    """``(name, stack record, result)`` per Step 4 result.  Schema 3 keys a
+    stack by its id and holds a result per segmentation: the name is its
+    file name (``display_name``, else the earlier key), and every
+    segmentation's result is yielded.  Schema 2 (and 1) is one flat record
+    per file name."""
+    v3 = state.get("schema_version") == 3
+    for key, rec in (state.get("stacks") or {}).items():
+        if not isinstance(rec, dict):
+            continue
+        if not v3:
+            yield str(key), rec, rec
+            continue
+        name = str(rec.get("display_name") or rec.get("legacy_key") or key)
+        for result in (rec.get("results") or {}).values():
+            if isinstance(result, dict):
+                yield name, rec, result
+
+
 def _step4_uses(workspace, patch: str) -> Tuple[str, ...]:
     """What Step 4 holds for *patch* (F21): ``("prediction",)``,
     ``("reconstruction",)`` or ``()`` -- Step 3's word for a 3D result.
     Reads the state file, its backup, then the legacy file; a file that
-    cannot be parsed answers nothing (the guard never blocks)."""
+    cannot be parsed answers nothing (the guard never blocks).  A file a
+    newer EpiCycle wrote answers by ``_step4_newer_uses``."""
+    newer = _step4_newer_uses(workspace, patch)
+    if newer is not None:
+        return newer
     state = _read_step4_state(workspace)
     if state is None:
         return ()
     patch_rel = _step1_patch_rel(workspace, patch)
     kinds = []
-    for name, rec in state["stacks"].items():
-        if not isinstance(rec, dict) or not _step4_record_names_patch(
+    for name, rec, result in _step4_results(state):
+        if not _step4_record_names_patch(
                 str(name), rec, patch, patch_rel, str(workspace)):
             continue
-        status = str(rec.get("status") or "unprocessed")
-        if status in _STEP4_3D or rec.get("labels_path"):
+        status = str(result.get("status") or "unprocessed")
+        lp = result.get("legacy_paths") or {}
+        if status in _STEP4_3D or result.get("labels_path") or \
+                result.get("region") or lp.get("labels_path"):
             kind = "reconstruction"
-        elif status == "predicted" or rec.get("predicted_with"):
+        elif status == "predicted" or result.get("predicted_with"):
             kind = "prediction"
         else:
             continue

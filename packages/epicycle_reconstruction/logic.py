@@ -12,8 +12,10 @@ Ported from epicycle-training/epicycle_local/reconstruction/local.py
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import json
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -93,6 +95,119 @@ def smooth_flows_3d(
             flows_smooth *= prob_sigmoid[np.newaxis, ...]
 
     return flows_smooth
+
+
+
+# ---------------------------------------------------------------------------
+# What "Remove specks smaller than" removed
+# ---------------------------------------------------------------------------
+#
+# u-Segment3D cleans its joined 3D mask with skimage's
+# ``remove_small_objects`` inside its own aggregation and reports nothing
+# about it.  While a reconstruction aggregates, the module's function is
+# wrapped by one that counts the mask's voxels before and after each call
+# made on THIS thread (any other thread passes straight through); the
+# function is put back when the last reconstruction leaves.  Counting is two
+# ``count_nonzero`` passes over the mask; nothing is computed twice.
+
+_SPECK_LOCK = threading.Lock()
+_SPECK_LOCAL = threading.local()
+_SPECK_STATE: Dict[str, Any] = {"depth": 0, "original": None}
+
+
+def _counting_remove_small_objects(ar, *args, **kwargs):
+    original = _SPECK_STATE["original"]
+    calls = getattr(_SPECK_LOCAL, "calls", None)
+    if calls is None:
+        return original(ar, *args, **kwargs)
+    before = int(np.count_nonzero(ar))
+    out = original(ar, *args, **kwargs)
+    min_size = kwargs.get("min_size", args[0] if args else None)
+    try:
+        min_size = int(min_size)
+    except (TypeError, ValueError):
+        min_size = None
+    calls.append({"min_size": min_size, "voxels_before": before,
+                  "voxels_after": int(np.count_nonzero(out))})
+    return out
+
+
+@contextlib.contextmanager
+def _speck_counter():
+    """Count every skimage ``remove_small_objects`` call this thread makes
+    inside the block; yields the list the calls are appended to."""
+    import skimage.morphology as skmorph
+    calls: List[Dict[str, Any]] = []
+    with _SPECK_LOCK:
+        if _SPECK_STATE["depth"] == 0:
+            current = skmorph.remove_small_objects
+            if current is not _counting_remove_small_objects:
+                _SPECK_STATE["original"] = current
+            skmorph.remove_small_objects = _counting_remove_small_objects
+        _SPECK_STATE["depth"] += 1
+    previous = getattr(_SPECK_LOCAL, "calls", None)
+    _SPECK_LOCAL.calls = calls
+    try:
+        yield calls
+    finally:
+        _SPECK_LOCAL.calls = previous
+        with _SPECK_LOCK:
+            _SPECK_STATE["depth"] -= 1
+            if (_SPECK_STATE["depth"] == 0 and skmorph.remove_small_objects
+                    is _counting_remove_small_objects):
+                skmorph.remove_small_objects = _SPECK_STATE["original"]
+
+
+def _speck_record(calls, min_size) -> Optional[Dict[str, int]]:
+    """``{"min_size", "voxels_before", "voxels_after", "voxels_removed"}``
+    of the first counted call made with the knob's value, or ``None`` when
+    the step is off (0) or no such call was seen."""
+    try:
+        n = int(min_size or 0)
+    except (TypeError, ValueError):
+        return None
+    if n <= 0:
+        return None
+    for call in calls or ():
+        if call.get("min_size") == n:
+            before = int(call["voxels_before"])
+            after = int(call["voxels_after"])
+            return {"min_size": n, "voxels_before": before,
+                    "voxels_after": after, "voxels_removed": before - after}
+    return None
+
+
+def speck_loss(speck: Optional[Dict[str, Any]],
+               num_cells_final) -> Optional[Dict[str, int]]:
+    """``{"min_size", "removed", "before", "pct"}`` when what the specks
+    step removed is worth saying, else ``None``.
+
+    Said when the mask had voxels before the step and either the step
+    removed more than half of them, or the result has no object at all and
+    the step removed some (a result emptied by another step does not name
+    this one).  ``pct`` is a whole percentage, never 0 and never 100 while
+    a voxel is left."""
+    if not isinstance(speck, dict):
+        return None
+    try:
+        before = int(speck.get("voxels_before") or 0)
+        removed = int(speck.get("voxels_removed") or 0)
+        n = int(speck.get("min_size") or 0)
+    except (TypeError, ValueError):
+        return None
+    if before <= 0 or removed <= 0:
+        return None
+    try:
+        empty = int(num_cells_final) == 0
+    except (TypeError, ValueError):
+        empty = False
+    if not (empty or 2 * removed > before):
+        return None
+    pct = int(round(100.0 * removed / before))
+    if removed < before:
+        pct = min(pct, 99)
+    return {"min_size": n, "removed": removed, "before": before,
+            "pct": max(pct, 1)}
 
 
 # ---------------------------------------------------------------------------
@@ -345,6 +460,7 @@ def build_real_manifest(
     recon_config: ReconstructionConfig,
     extra_manifest: Optional[Dict[str, Any]] = None,
     generated_at: Optional[str] = None,
+    speck_filter: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """``manifest.json`` of a real reconstruction (version 2).
 
@@ -355,7 +471,9 @@ def build_real_manifest(
     ``recon_config`` every ``ReconstructionConfig`` field
     (``dataclasses.asdict``).  The keys of *extra_manifest* are added as
     given; a key that is already a core key is dropped with a log line,
-    never written over it.  JSON-safe."""
+    never written over it.  *speck_filter* (what "Remove specks smaller
+    than" removed, :func:`_speck_record`) is written as ``speck_filter``
+    only when given: an additive key.  JSON-safe."""
     seg = _config_dict(seg_config)
     if seg_config is None:
         seg["channels"] = [0, 0]
@@ -377,6 +495,9 @@ def build_real_manifest(
         "seg_config": seg,
         "recon_config": _config_dict(recon_config),
     }
+    if speck_filter is not None:
+        manifest["speck_filter"] = {k: (None if v is None else int(v))
+                                    for k, v in speck_filter.items()}
     for key, value in (extra_manifest or {}).items():
         if key in manifest:
             print(f"[RECON-MANIFEST] extra key {key!r} dropped: it is a "
@@ -445,7 +566,10 @@ class ReconstructionPipelineService:
                 with a log line; :func:`build_real_manifest`).
 
         Returns:
-            Dict with run_id, labels_path, manifest_path, mode="real", result
+            Dict with run_id, labels_path, manifest_path, mode="real",
+            result, and speck_filter (what "Remove specks smaller than"
+            removed, :func:`_speck_record`; ``None`` when the step was off
+            or not seen)
         """
         import segment3D.usegment3d as uSegment3D
         import segment3D.parameters as uSegment3D_params
@@ -550,11 +674,20 @@ class ReconstructionPipelineService:
         if progress_cb is not None:
             progress_cb("reconstruct", 0, 1)
 
-        seg3D, (prob3D, grad3D) = uSegment3D.aggregate_2D_to_3D_segmentation_direct_method(
-            probs=[xy_probs, xz_probs, yz_probs],
-            gradients=[xy_flows, xz_flows, yz_flows],
-            params=reconstruct_params,
-        )
+        with _speck_counter() as speck_calls:
+            seg3D, (prob3D, grad3D) = uSegment3D.aggregate_2D_to_3D_segmentation_direct_method(
+                probs=[xy_probs, xz_probs, yz_probs],
+                gradients=[xy_flows, xz_flows, yz_flows],
+                params=reconstruct_params,
+            )
+        speck_filter = _speck_record(
+            speck_calls,
+            reconstruct_params["postprocess_binary"].get("remove_small_objects"))
+        if speck_filter is not None:
+            print(f"[RECON-SPECKS] remove_small_objects("
+                  f"{speck_filter['min_size']}) removed "
+                  f"{speck_filter['voxels_removed']} of "
+                  f"{speck_filter['voxels_before']} mask voxels")
 
         num_cells_raw = len(np.unique(seg3D)) - 1
 
@@ -591,6 +724,7 @@ class ReconstructionPipelineService:
                 "num_cells_raw": num_cells_raw,
                 "num_cells_final": num_cells_final,
                 "shape": list(seg3D_final.shape),
+                "speck_filter": speck_filter,
             },
         )
 
@@ -619,6 +753,7 @@ class ReconstructionPipelineService:
             seg_config=seg_config,
             recon_config=recon_config,
             extra_manifest=extra_manifest,
+            speck_filter=speck_filter,
         )
         manifest_path = out_dir / "manifest.json"
         manifest_path.write_text(
@@ -633,6 +768,7 @@ class ReconstructionPipelineService:
             "manifest_path": str(manifest_path),
             "mode": "real",
             "result": result,
+            "speck_filter": speck_filter,
         }
 
     # ------------------------------------------------------------------

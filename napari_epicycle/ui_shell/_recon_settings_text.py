@@ -54,6 +54,21 @@ SEG_SIZE_DESC = (
 SEG_SIZE_OFF_NOTE = "Size limits are off while this is ticked."
 SEG_MAX_SIZE_NONE = "no limit"
 SEG_PROB_THRESH_AUTO = "Auto"
+#: "Remove specks smaller than": its unit on the spin box, and its size at
+#: the voxel size of the stack / patch the run would use (a second tooltip
+#: line; {n} with thousands separated)
+SEG_SPECKS_SUFFIX = " voxels"
+SEG_SPECKS_SIZE = (
+    "{n} voxels ≈ {um3} µm³ at {z} × {y} × {x} µm per voxel, a ball "
+    "about {d} µm across.")
+#: after a Reconstruct whose specks step removed most of what the model
+#: found, or every object: the log line, the status line and (Step 4) the
+#: start of the row's note.  {k} and {n} with thousands separated.
+SEG_SPECKS_DROPPED = (
+    "{name}: Remove specks smaller than {n} voxels removed {pct} % of what "
+    "the model found ({k} voxels).")
+SEG_SPECKS_LOWER = (
+    "Lower it in Advanced ▸ Clean the mask to keep smaller objects.")
 #: F7: the dim note under the two fields "Smooth the flows" switches on
 PS_FLOWS_OFF_NOTE = "The two fields above are used only with Smooth the flows."
 

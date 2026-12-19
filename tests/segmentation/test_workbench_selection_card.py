@@ -82,7 +82,8 @@ def test_a_lasso_fills_line_one_the_bar_and_the_chips(cw):
     assert not wb.sel_mix_bar.isHidden()
     assert wb.sel_mix_bar._shares == [("#50C878", 2), ("#8b909a", 3)]
     assert "unmarked" in wb.sel_chips_label.text()
-    assert wb.sel_msg_label.text() == T.LASSO_DONE.format(m="5")
+    assert wb.sel_msg_label.text() == T.LASSO_DONE.format(
+        count=T.kind_count(5, wb._kind_word))
     assert wb.mark_good_btn.isEnabled() and wb.unmark_btn.isEnabled()
     assert not wb.undo_mark_btn.isEnabled()
 
@@ -180,8 +181,8 @@ def test_the_grey_unassigned_entry_selects_the_unmarked_cells(cw):
 
 def test_a_gate_keeps_its_gate_line(cw):
     c, wb = cw
-    wb.show_card_message(T.GATE_LINE.format(m="2", feat="x", a="0", b="1"),
-                         "ok")
+    wb.show_card_message(T.GATE_LINE.format(m="2", kind="cells", feat="x",
+                                           a="0", b="1"), "ok")
     c._on_eda_gate_selection([1, 2])
     assert wb.sel_msg_label.text().startswith("Gate:")
     assert wb.qc_selection_label.text() == T.SEL_COUNT.format(m="2")

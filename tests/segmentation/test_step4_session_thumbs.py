@@ -24,6 +24,18 @@ def _thumbs(w):
             for i in range(lw.count())}
 
 
+def _first_worker_done(c, qapp):
+    """The panel's own first thumbnail worker (started when the workspace
+    opened) must have finished before a test deletes its pictures: a
+    finished PNG is reused by the next worker, so one written back after
+    the delete would hide the read the test watches for."""
+    t = getattr(c, "_thumb_thread", None)
+    deadline = time.monotonic() + 20
+    while t is not None and t.isRunning() and time.monotonic() < deadline:
+        pump(qapp)
+        time.sleep(0.02)
+
+
 def _png_bytes():
     from qtpy.QtCore import QBuffer, QByteArray, QIODevice
     from qtpy.QtGui import QColor, QImage
@@ -99,8 +111,9 @@ def test_the_main_thread_never_reads_a_tiff_for_a_thumbnail(
     try:
         c = w.controller
         # the listing (header reads) is done; now only the thumbnails run
+        _first_worker_done(c, qapp)
         c._thumb_cache = None
-        for p in (ws / "artifacts/step4/thumbs").glob("*.png"):
+        for p in c._thumb_cache_dir().glob("*.png"):
             p.unlink()
         calls = []
         real = tifffile.TiffFile.__init__
@@ -111,11 +124,10 @@ def test_the_main_thread_never_reads_a_tiff_for_a_thumbnail(
 
         monkeypatch.setattr(tifffile.TiffFile, "__init__", spy)
         c._start_thumbs()
-        deadline = time.monotonic() + 20
-        while (None in _thumbs(w).values()
-               and time.monotonic() < deadline):
-            pump(qapp)
-            time.sleep(0.02)
+        # wait for THIS worker (the rows may already hold the first
+        # worker's pictures, so they say nothing about this run)
+        _first_worker_done(c, qapp)
+        pump(qapp)
         assert None not in _thumbs(w).values()
         assert calls and not any(calls), calls
     finally:
@@ -126,8 +138,9 @@ def test_shutdown_stops_the_worker(qapp, ws):
     w = panel(qapp, ws)
     try:
         c = w.controller
+        _first_worker_done(c, qapp)
         c._thumb_cache = None
-        for p in (ws / "artifacts/step4/thumbs").glob("*.png"):
+        for p in c._thumb_cache_dir().glob("*.png"):
             p.unlink()
         c._start_thumbs()
         thread = c._thumb_thread

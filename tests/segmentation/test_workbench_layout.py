@@ -38,6 +38,10 @@ WIDE_W = 1000
 #: in-process tests below are font-agnostic and never change the app's
 #: font, so their result does not depend on which test file ran first.
 _FONT_DIR = "C:/Windows/Fonts"
+#: What the subprocess measure may still read under the live dock (px).
+#: Measured on the live dock in napari at 578 px (a feature colour, a
+#: lasso's stand-out line and a map running): 338 px live against 337 here.
+LIVE_SLACK_PX = 2
 _REPO = Path(__file__).resolve().parents[2]
 
 
@@ -106,9 +110,35 @@ def _every_optional_line(wb, app, *, busy: bool):
                       mix=[("#50C878", 1204), ("#FFC83C", 312),
                            ("#FF7828", 88), ("#8b909a", 1396)],
                       chips_html=chips)
-    wb.show_card_message(T.GATE_LINE.format(
-        m="1,204", feat="membrane_boundary_intensity_mean", a="0.25",
-        b="12.50"), "ok")
+    # the longest card line: the lasso line with what it added, naming
+    # the three longest real names (the catalogue's longest, and a
+    # channel feature with a twelve-letter channel word) in two groups,
+    # for the longest kind word; longer than the gate line; More… a link
+    from napari_epicycle.segmentation._workbench_rank import (
+        stands_out_sentence,
+    )
+    gate = T.GATE_LINE.format(
+        m="1,204", kind="nuclei", feat="membrane_boundary_intensity_mean",
+        a="0.25", b="12.50")
+    from functools import partial
+
+    refit = partial(stands_out_sentence, T.kind_count(30_000, "nuclei"), [
+        ("contact_weighted_neighbor_size_ratio", 0.91, 1, 1, 10, 10),
+        ("phalloidin48_boundary_interior_ratio", -0.83, 1, 1, 10, 10),
+        ("max_cross_section_z_relative", 0.71, 1, 1, 10, 10)],
+        " (12,345 added)")
+    assert len(refit()) > len(gate)
+    wb.show_card_message(gate, "ok")
+    assert wb.show_card_stands_out("", refit=refit)
+    # every control of card line 1: ◎ Go to between the mix bar and Clear
+    # (shown while something is selected)
+    wb.set_mark_state(has_selection=True, can_undo=True)
+    assert not wb.go_to_btn.isHidden()
+    # the plot toolbar's Rescaled toggle, when the plot has one
+    from qtpy.QtWidgets import QAbstractButton
+    for b in pw.findChildren(QAbstractButton):
+        if b.text() == "Rescaled":
+            b.setVisible(True)
     wb.tier_summary_label.setText(T.TOTALS_STEP4.format(g=1204, b=88, u=1708))
     if busy:
         wb.set_busy_strip(T.BUSY.format(map="UMAP", s=45))
@@ -119,6 +149,16 @@ def _every_optional_line(wb, app, *, busy: bool):
     assert not wb.sel_chips_label.isHidden()
     assert not wb.sel_msg_label.isHidden()
     assert wb.busy_strip.isHidden() is (not busy)
+
+
+def _card_line_count(wb) -> int:
+    """How many text lines the card's message takes at its width."""
+    lab = wb.sel_msg_label
+    ls = lab.fontMetrics().lineSpacing()
+    h = lab.heightForWidth(lab.width())
+    if h < 0:               # no wrapping: its one line's height
+        h = lab.sizeHint().height()
+    return int((h + ls // 2) // ls)
 
 
 def _measured_chrome(wb, width):
@@ -156,6 +196,14 @@ from qtpy.QtGui import QFont
 from qtpy.QtWidgets import QApplication
 app = QApplication([])
 app.setFont(QFont("Segoe UI", 9))
+# napari's own style sheet, as the dock gets it inside napari's window: its
+# combo, spin box and button rules make each row taller than the bare
+# widgets (without it this measure read 11 px under the live dock)
+try:
+    from napari.qt import get_stylesheet
+    app.setStyleSheet(get_stylesheet("dark"))
+except Exception:
+    pass
 import test_workbench_layout as t
 from napari_epicycle.segmentation.analysis_widget import AnalysisControlsWidget
 out = {"font": app.font().family()}
@@ -202,6 +250,8 @@ def _busy_and_idle(wb, app, width):
     for busy in (True, False):
         _every_optional_line(wb, app, busy=busy)
         got = _measured_chrome(wb, width)
+        out["card_lines"] = max(out.get("card_lines", 0),
+                                _card_line_count(wb))
         # the widget's own sum (used by the divider reset) agrees
         assert abs(wb.pinned_chrome_height(width) - got) <= 2, (
             wb.pinned_chrome_height(width), got)
@@ -218,7 +268,7 @@ def test_the_dock_fits_578(wb):
     assert not wb.is_wide()
 
 
-@pytest.mark.parametrize("tab", [0, 1, 2])
+@pytest.mark.parametrize("tab", [0, 1, 2, 3])
 def test_no_tab_scrolls_sideways_at_578(wb, app, tab):
     wb._tabs.setCurrentIndex(tab)
     _pump(app)
@@ -241,11 +291,14 @@ def test_pinned_ceiling_at_578(ceilings):
 
     got = ceilings["578"]
     print(f"[WB-CEILING] 578 px ({ceilings['font']}): busy {got['busy']} px, "
-          f"idle {got['idle']} px (ceiling {WORKBENCH_PINNED_PX})")
+          f"idle {got['idle']} px (ceiling {WORKBENCH_PINNED_PX}); "
+          f"the card's longest line in {got['card_lines']} line(s)")
     assert not got["wide"]
     assert got["busy"] > got["idle"], "the busy strip adds height"
-    assert max(got["busy"], got["idle"]) <= WORKBENCH_PINNED_PX
+    assert max(got["busy"], got["idle"]) + LIVE_SLACK_PX <= WORKBENCH_PINNED_PX
     assert got["min_width"] <= NARROW_W
+    # the longest card line (three long names, fitted) is ONE line
+    assert got["card_lines"] == 1
 
 
 def test_pinned_ceiling_at_1000(ceilings):
@@ -258,7 +311,7 @@ def test_pinned_ceiling_at_1000(ceilings):
           f"(ceiling {WORKBENCH_PINNED_PX})")
     assert got["wide"]
     assert got["column"] >= WIDE_W - WORKBENCH_LEFT_COL_W - 2
-    assert max(got["busy"], got["idle"]) <= WORKBENCH_PINNED_PX
+    assert max(got["busy"], got["idle"]) + LIVE_SLACK_PX <= WORKBENCH_PINNED_PX
     # W1-4: the split-out dock can shrink below its own hysteresis edge
     assert got["min_width"] < WORKBENCH_WIDE_OFF_PX
 
@@ -392,10 +445,48 @@ def test_the_plot_is_clamped(wb, app):
 # --------------------------------------------------------------------------
 
 def test_three_tabs(wb):
+    """Features · Map · Groups, then the Cells tab named by the kind word
+    ("Objects" until the segmentation names it; found by its page, never
+    by a fixed index)."""
     from napari_epicycle.segmentation import _workbench_text as T
 
     names = [wb._tabs.tabText(i) for i in range(wb._tabs.count())]
-    assert names == [T.TAB_FEATURES, T.TAB_MAP, T.TAB_GROUPS]
+    assert names == [T.TAB_FEATURES, T.TAB_MAP, T.TAB_GROUPS, "Objects"]
+    assert wb._tabs.indexOf(wb._cells_scroll) == 3
+
+
+def test_the_cells_tab_scrolls_sideways_only_in_its_tables(wb, app):
+    """At 578 px a long selection table scrolls inside itself; the page
+    never does."""
+    import numpy as np
+
+    page = wb.cells_page
+    cols = ["label", "mark", "group"] + [f"feature_{i}" for i in range(30)]
+    page.show_result({"m": 40, "k": 40, "n": 200, "rows": [
+        ("a_feature_with_a_very_long_name_x", 0.5, 1.0, 2.0, 40, 200)],
+        "typical": [], "similar": [], "pca_state": "none",
+        "table_columns": cols,
+        "table_rows": [[i, "good", ""] + list(np.arange(30.0))
+                       for i in range(40)],
+        "table_total": 40})
+    wb._tabs.setCurrentIndex(wb._tabs.indexOf(wb._cells_scroll))
+    _pump(app)
+    scroll = wb._cells_scroll
+    assert scroll.horizontalScrollBar().maximum() == 0
+    assert scroll.widget().minimumSizeHint().width() <= \
+        scroll.viewport().width() + 1
+    assert page.selection_table.horizontalScrollBar().maximum() > 0
+
+
+def test_the_cells_tab_stays_beside_map_and_groups_at_1000(wb, app):
+    """Split out, Features moves to the left column; the right side shows
+    Map · Groups · Cells."""
+    wb.resize(WIDE_W, 900)
+    _pump(app)
+    assert wb.is_wide()
+    idx = wb._tabs.indexOf(wb._cells_scroll)
+    assert not wb._tabs.isTabVisible(0)
+    assert wb._tabs.isTabVisible(idx)
 
 
 def test_the_card_replaces_the_triage_tab(wb):
@@ -519,6 +610,48 @@ def test_feature_columns(wb):
     assert wb.reset_defaults_btn.text() == "Defaults"
     assert wb.auto_transform_btn.text() == "Auto rescale"
     assert wb._sync_colors_cb.text() == "Colour plot by this"
+
+
+#: the region table's bookkeeping columns (where each cell is and how
+#: big it is in voxels and µm), written beside the features
+_REGION_COLUMNS = (
+    [f"centroid_{a}_{u}" for a in "zyx" for u in ("vox", "um")]
+    + ["volume_vox", "volume_um3"]
+    + [f"bbox_{a}{e}" for a in "zyx" for e in "01"])
+
+
+def test_region_bookkeeping_columns_are_not_features(app):
+    """A table with the region table's 14 bookkeeping columns offers the
+    same features as one without them: the Features list, its count and
+    the plot's axes skip them."""
+    from napari_epicycle.segmentation.analysis_widget import (
+        AnalysisControlsWidget,
+    )
+    assert len(_REGION_COLUMNS) == 14
+    plain = _df()
+    rich = plain.copy()
+    rng = np.random.RandomState(1)
+    for c in _REGION_COLUMNS:
+        rich[c] = rng.rand(len(rich)) * 100
+    rich["bbox_volume"] = rng.rand(len(rich)) * 100    # a real feature
+    plain["bbox_volume"] = rich["bbox_volume"]
+    names = []
+    for df in (plain, rich):
+        w = AnalysisControlsWidget()
+        try:
+            w.set_feature_data(df)
+            w.qc_plot_widget.set_features(df)
+            _pump(app)
+            names.append(list(w._feature_names))
+            axes = [w.qc_plot_widget._feature_x_combo.itemText(i)
+                    for i in range(w.qc_plot_widget._feature_x_combo.count())]
+            assert not set(_REGION_COLUMNS) & set(axes)
+        finally:
+            w.deleteLater()
+            _pump(app)
+    assert names[0] == names[1]
+    assert "bbox_volume" in names[1]
+    assert not set(_REGION_COLUMNS) & set(names[1])
 
 
 def test_category_headers_and_channel_groups(wb):
@@ -679,6 +812,55 @@ def test_clear_is_always_shown_and_greyed_without_a_selection(wb, app):
     assert btn.isEnabled() and not btn.isHidden()
     wb.qc_plot_widget._clear_selection()
     assert not btn.isEnabled() and not btn.isHidden()
+
+
+def test_go_to_is_hidden_while_nothing_is_selected(wb, app):
+    """Hidden, not greyed: the card's "No cells selected" line keeps one
+    line's room."""
+    assert wb.go_to_btn.isHidden()
+    wb.set_mark_state(has_selection=True, can_undo=False)
+    assert not wb.go_to_btn.isHidden()
+    wb.set_mark_state(has_selection=False, can_undo=False)
+    assert wb.go_to_btn.isHidden()
+
+
+def test_the_card_line_never_wraps_and_never_widens_the_card(wb, app):
+    from functools import partial
+
+    from qtpy.QtWidgets import QSizePolicy
+
+    from napari_epicycle.segmentation import _workbench_text as T
+    from napari_epicycle.segmentation._workbench_rank import (
+        stands_out_sentence,
+    )
+    refit = partial(stands_out_sentence, "3,000 cells", [
+        ("contact_weighted_neighbor_size_ratio", 0.91, 1, 1, 10, 10),
+        ("phalloidin48_boundary_interior_ratio", -0.83, 1, 1, 10, 10)], "")
+    _pump(app)
+    assert wb.show_card_stands_out("", refit=refit)
+    _pump(app)
+    lab = wb.sel_msg_label
+    assert not lab.wordWrap()
+    assert lab.sizePolicy().horizontalPolicy() == QSizePolicy.Ignored
+    assert lab.text().endswith(T.STANDS_MORE + "</a>")
+    # another message wraps again and drops the builder
+    wb.show_card_message(T.MARK_NEEDS_SEL)
+    assert lab.wordWrap() and wb._stands_out_refit is None
+
+
+def test_the_group_header_box_is_whole(wb, app):
+    from napari_epicycle.segmentation.analysis_widget import (
+        HEADER_BOX_MIN_W, _HeaderBox,
+    )
+    _pump(app)
+    boxes = wb.feature_table.findChildren(_HeaderBox)
+    assert boxes
+    for b in boxes:
+        if b.isHidden():
+            continue
+        assert b.width() >= HEADER_BOX_MIN_W >= 22
+        assert b.rect().contains(b.indicator_rect()), (
+            b.rect(), b.indicator_rect())
 
 
 def test_no_empty_band_at_the_card_foot(wb):
@@ -861,3 +1043,31 @@ def test_the_divider_at_its_top_stop_never_overlaps_the_plot(wb, app):
                  if not pw.axes_flow.itemAt(i).widget().isHidden())
     assert lowest < plot.y(), (lowest, plot)
     assert plot.height() >= pw._plot_widget.minimumHeight()
+
+
+def test_a_saved_tick_on_a_bookkeeping_column_is_dropped_with_a_line(app):
+    """A selection saved before those columns were skipped: the tick is
+    dropped with one log line naming it (never silently), and the plot's
+    feature list is the kept ticks."""
+    from napari_epicycle.segmentation import _step4_text as S4T
+    from .test_step4_layout_copy_panel import _ctrl
+
+    c = _ctrl()
+    got = {}
+
+    class _AW:
+        def restore_selected_features(self, feats):
+            got["aw"] = list(feats)
+
+    class _PW:
+        _pca_features = None
+
+    pw = _PW()
+    saved = ["area", "centroid_z_um", "volume_vox", "solidity"]
+    c._restore_workbench_ticks(_AW(), pw, saved)
+    assert got["aw"] == ["area", "solidity"]
+    assert pw._pca_features == ["area", "solidity"]
+    line = S4T.LOG_WB_TICKS_DROPPED.format(names="centroid_z_um, volume_vox")
+    assert c.ui.log_output.text().count(line) == 1
+    c._restore_workbench_ticks(_AW(), pw, ["area"])
+    assert c.ui.log_output.text().count(line) == 1      # nothing to say

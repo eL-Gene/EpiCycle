@@ -3,7 +3,7 @@
 Qt-free.  Every sentence Step 4 puts on screen or in its log is a named
 constant here, so a test can read it and a reword happens in one place.
 The sentences Step 3 and Step 4 share (the ``PIPE_*`` run sentences, the
-running row words, ``RUN_ROW_DEFAULT``, ``MODEL_NONE``, ``MODEL_ACTIVE_PAIR``)
+running row words, ``MODEL_NONE``, ``MODEL_ACTIVE_PAIR``)
 live in ``ui_shell/theme.py``'s pipeline block; this module does not
 import them, so it stays Qt-free (``state_manager`` imports it).
 
@@ -43,6 +43,10 @@ from ..ui_shell._recon_settings_text import (  # noqa: F401
     SEG_SIZE_OFF_NOTE,
     SEG_MAX_SIZE_NONE,
     SEG_PROB_THRESH_AUTO,
+    SEG_SPECKS_SUFFIX,
+    SEG_SPECKS_SIZE,
+    SEG_SPECKS_DROPPED,
+    SEG_SPECKS_LOWER,
     PS_FLOWS_OFF_NOTE,
     STEP4_ADVANCED_LABELS,
     STEP4_ADVANCED_GROUPS,
@@ -54,6 +58,9 @@ from ..ui_shell._recon_settings_text import (  # noqa: F401
 # ── The frame ─────────────────────────────────────────────────────────
 FLOW_TITLE = "Stacks → predict → reconstruct → measure & tidy → export"
 FLOW_SUBTITLE = "Run your trained model on whole stacks, then measure the cells."
+#: The same, naming what the active segmentation finds
+FLOW_SUBTITLE_KIND = (
+    "Run your trained model on whole stacks, then measure the {kind}.")
 SECTION_SESSION = "Session"
 SECTION_SEGMENT = "Segment"
 SECTION_MEASURE = "Measure & tidy"
@@ -81,7 +88,8 @@ SET_SPACING_NEEDS_STACK = "Set spacing needs at least one stack."
 SET_SPACING_NEEDS_TICK = "Tick a stack, or use a row’s ⋯ menu."
 TICKED_COUNT = "{n} ticked"
 PIPELINE_TITLE = "Pipeline status"
-PIPELINE_DESC = "Stack counts in this run."
+#: Pipeline status names the segmentation it counts.
+PIPELINE_DESC_TARGET = "Stack counts for the {target} segmentation."
 #: The counts' words, in order; Failed only while above zero.
 PIPELINE_COUNTS = (
     "Unprocessed · Predicted · Reconstructed · Measured · Finalized")
@@ -94,6 +102,68 @@ PIPELINE_COUNT_LABELS = (
 )
 PIPELINE_FAILED_LABEL = "Failed:"
 SESSION_MODEL_POINTER = "The model is chosen in Segment, above its stack list."
+
+# Segmentations (between Stacks and Pipeline status)
+TARGETS_TITLE = "Segmentations"
+TARGETS_DESC = (
+    "What you segment in these stacks, such as cells or nuclei. Each keeps "
+    "its own model, settings and results; the stacks and their voxel sizes "
+    "are shared.")
+#: a segmentation row's second line: its results over the listed stacks
+TARGET_ROW_LINE2 = "{k} of {n} {units} reconstructed · {m} measured"
+#: the kinds a new segmentation offers (the store keeps the kind as a free
+#: word: a third kind costs words, not a layout)
+TARGET_KINDS = ("cells", "nuclei")
+#: the active segmentation's mark in the list and the two rows' combos
+TARGET_ACTIVE_DOT = "●"
+#: one part of a wide row's segmentations line, from the second on
+ROW_TARGET_PART = "{target} {dots}"
+ROW_TARGET_JOIN = " · "
+NEW_TARGET_BTN = "New segmentation…"
+RENAME_TARGET_BTN = "Rename…"
+DELETE_TARGET_BTN = "Delete…"
+NEW_TARGET_TITLE = "New segmentation"
+NEW_TARGET_NAME = "Name:"
+NEW_TARGET_KIND = "What it finds:"
+NEW_TARGET_HOW = "How:"
+NEW_TARGET_START = "Start from:"
+NEW_TARGET_ACTIVATE = "Make it the active segmentation"
+NEW_TARGET_CREATE = "Create"
+NEW_TARGET_HOW_ITEMS = ("Cellpose, then u-Segment3D",)
+NEW_TARGET_START_DEFAULTS = "EpiCycle defaults"
+NEW_TARGET_START_FROM = "The settings of {target}"
+NEW_TARGET_NAME_TAKEN = "A segmentation is already named {target}; pick another name."
+NEW_TARGET_NAME_EMPTY = "Give the segmentation a name."
+RENAME_TARGET_TITLE = "Rename segmentation"
+RENAME_TARGET_OK = "Rename"
+TARGET_DELETE_TITLE = "Delete segmentation"
+TARGET_DELETE_CONFIRM = (
+    "Delete the {target} segmentation? Its cells, measurements, marks and "
+    "tags on {n} {units} move to each stack's trash folder; its tidied "
+    "outlines, saved maps and exported 3D meshes are deleted.")
+#: added to the question when the segmentation has 2D predictions
+TARGET_DELETE_PREDICTIONS_ASIDE = (
+    "Its 2D predictions are set aside in the prediction cache's .deleted "
+    "folder.")
+#: the question for a segmentation with 2D predictions but no 3D cells
+TARGET_DELETE_CONFIRM_PREDICTIONS = (
+    "Delete the {target} segmentation? It has no 3D cells yet; its 2D "
+    "predictions are set aside in the prediction cache's .deleted folder.")
+#: the question for a segmentation nothing was made for: no stack past
+#: unprocessed, no 2D predictions
+TARGET_DELETE_CONFIRM_EMPTY = (
+    "Delete the {target} segmentation? It has no results yet.")
+TARGET_DELETE_BTN = "Delete"
+TARGET_DELETE_LAST = (
+    "The last segmentation cannot be deleted; rename it instead.")
+TARGET_DELETE_HELD = (
+    "{n} {units} of the {target} segmentation could not be moved to the "
+    "trash: a file is open in another program (Excel?). Close it there, then "
+    "Delete again.")
+LOG_TARGET_CREATED = "Segmentation {target} created."
+LOG_TARGET_SWITCHED = "Active segmentation: {target}."
+LOG_TARGET_RENAMED = "Segmentation {old} renamed {target}."
+LOG_TARGET_DELETED = "Segmentation {target} deleted ({n} {units})."
 
 # Row parts
 ROW_SPACING_STEP1 = "{z} × {y} × {x} µm (from Step 1)"
@@ -155,12 +225,19 @@ SPACING_SAVE_FAILED = (
     "The voxel size could not be saved. The log in Diagnostics says why.")
 
 # ── ② Segment ───────────────────────────────────────────────────────
-RUN_ROW_LABEL = "Run:"
-NEW_RUN_BTN = "New Run"
-MANAGE_RUNS_BTN = "Manage"
-RUN_ROW_AFTER_RELEASE = "Named runs come after the release."
+#: The Segmentation row of ② and ③ (it took the run row's place): one item
+#: per segmentation, the active one marked.  Where segmentations are made,
+#: renamed and deleted is the last sentence of the row's help line (the dim
+#: line that said it under ②'s row is retired)
+TARGET_ROW_LABEL = "Segmentation:"
+TARGET_ITEM = "{target}  ({k} of {n} {units})"
+TARGET_ROW_TIP = (
+    "Segment and Measure & tidy show the same segmentation: picking another "
+    "here also closes the stack open in Measure & tidy. Segmentations are "
+    "made, renamed and deleted in Session.")
 SEG_MODEL_TITLE = "Model"
-SEG_MODEL_DESC = "The model that finds the cells."
+#: the Model block's line follows the active segmentation's kind
+SEG_MODEL_DESC_KIND = "The model that finds the {kind}."
 SEG_ACTIVE_LABEL = "Active:"
 MODEL_CHANGE_BTN = "Change…"
 #: no count: the named channels say how many there are (Step 3's words)
@@ -205,6 +282,14 @@ ROW_RUNNING_VIEW = " · {VIEW} {c} / {t}"
 ROW_2D_STALE = "2D made with other axes: Predict again"
 ROW_2D_BY_UNKNOWN = "2D made before models were recorded"
 ROW_LAST_RUN_FAILED = "The last {stage} failed; the earlier result is kept."
+#: the row's note after a Reconstruct whose "Remove specks smaller than"
+#: removed most of what the model found (the log and the status line carry
+#: the whole sentence, ``SEG_SPECKS_DROPPED`` + ``SEG_SPECKS_LOWER``)
+ROW_WARN_SPECKS = "{pct} % of what the model found was removed as specks."
+#: ②'s done line after such a Reconstruct (two short lines, in amber; the
+#: whole sentence is its tooltip and the log line)
+SEG_DONE_SPECKS = ("Specks removed {pct} % of what the model found. "
+                   "Lower Remove specks smaller than.")
 #: ``{stage}`` on screen (stored lowercase in ``failed_stage``).
 ROW_STAGE_WORDS = {"predict": "Predict", "reconstruct": "Reconstruct"}
 SEG_TICKED_LINE = "{n} ticked"
@@ -252,8 +337,10 @@ RECON_SOURCE_CHANGED = (
     "again first.")
 RECON_OVERWRITES_TITLE = "Reconstruct again"
 RECON_OVERWRITES_CONFIRM = (
-    "{stack} is {status}. Reconstructing it again deletes its current cells, "
-    "measurements, marks and exported 3D meshes, and starts from new cells."
+    "{stack} is {status}. Reconstructing it again replaces its {target} "
+    "segmentation: the cells and their measurements move to the trash, the "
+    "tidied outlines, saved maps and exported 3D meshes are deleted, and "
+    "the marks and tags are set aside, not moved onto the new cells."
 )
 RECON_OVERWRITES_BTN = "Reconstruct"
 PREDICT_OVER_3D_TITLE = "Predict again"
@@ -313,6 +400,18 @@ STEP4_LOCK_LOAD = (
 STEP4_LOCK_EXPORT = (
     "Exporting. Wait for it to finish. The stack list, the edits, Save, "
     "Finalize, Export and the other steps are locked.")
+STEP4_LOCK_MIGRATE = (
+    "Copying the Step 4 results into the project's regions folder ({k} of "
+    "{n} stacks). Wait for it to finish. Step 4 and the other steps are "
+    "locked.")
+#: Delete… of a segmentation, while its results move to the trash
+STEP4_LOCK_DELETE = (
+    "Deleting the {target} segmentation. Wait for it to finish. Step 4 "
+    "and the other steps are locked.")
+#: the same, before the copy has counted its stacks
+STEP4_LOCK_MIGRATE_START = (
+    "Copying the Step 4 results into the project's regions folder. Wait "
+    "for it to finish. Step 4 and the other steps are locked.")
 # One owner: the Workbench's text module (the selection card shows it).
 from ._workbench_text import WB_LOCKED  # noqa: E402,F401
 LOCK_WORKSPACE_REFUSED = (
@@ -322,7 +421,7 @@ LOCK_WORKSPACE_REFUSED = (
 #: prompt's words are today's ("unchanged prompt"), now constants.
 STEP_EXIT_TITLE = "Unsaved Changes"
 STEP_EXIT_BODY = (
-    "You have unsaved changes (deletions, smoothing, marks or hand edits) "
+    "You have unsaved changes (deletions, smoothing or hand edits) "
     "that will be lost if "
     "you leave without saving.\n\nSave changes now?")
 STEP_EXIT_SAVE_BTN = "Save & Leave"
@@ -381,7 +480,7 @@ MT_CHIP_FIX_LATER = "after the release"
 MEASURE_DESC = (
     "Measure every cell — size, shape, brightness, neighbours — in real "
     "units.")
-MEASURE_BTN_FIRST = "Measure cells…"
+MEASURE_BTN_FIRST = "Measure…"
 MEASURE_BTN_AGAIN = "Measure again…"
 MEASURE_BTN_RUNNING = "Measuring…"
 REVIEW_DESC = "Cells you mark good or bad in the Workbench are counted here."
@@ -434,6 +533,15 @@ REMEASURE_FINALIZED_CONFIRM = (
 LOAD_UNSAVED_TITLE = "Unsaved edits"
 LOAD_UNSAVED_BODY = "{stack} has edits that are not saved."
 SAVE_NO_STACK = "Load a stack to save it."
+#: Save's help line: what it does, then why it is grey (Qt's tooltip on
+#: the grey button; the stack card's "Saved" pill says it too)
+SAVE_LINE_HEAD = (
+    "Write this stack’s cells and measurements to disk; after this, Undo "
+    "cannot go back further.")
+SAVE_GREY_WHY = (
+    "Grey when nothing waits to be saved: marks are written as you make "
+    "them, and the Workbench maps when you leave the stack. Removing, "
+    "smoothing or painting cells turns it on.")
 RESET_NO_BACKUP = "There is no original result to go back to for {stack}."
 DIAG_LOG_DESC = "Segmentation run events and output status."
 
@@ -513,6 +621,9 @@ EXPORT_FILE_TITLE = "Export features"
 #: owner: the default file of Export features, dated
 #: and counted, so a re-export never overwrites the previous table
 EXPORT_DEFAULT_NAME = "features_{date}_{n}stacks.csv"
+#: from the second segmentation on, the file names the one it exports
+EXPORT_DEFAULT_NAME_TARGET = "features_{target}_{date}_{n}stacks.csv"
+EXPORT_TARGET_LINE = "Segmentation: {target}"
 
 # ── The Export window ──────────────────────────────────────────
 EXPORT_WINDOW_TITLE = "Export — the end of Step 4"
@@ -536,6 +647,8 @@ EXPORT_ROW_LEGACY = "finalized before its files were recorded"
 EXPORT_ROW_UNITS_UNKNOWN = (
     "measured before units were recorded: measure and finalize it again")
 EXPORT_ROW_WHY_REFINALIZE = "changed after Finalize: finalize it again"
+#: the Export window: the stack's marks are not all on disk yet
+EXPORT_ROW_WHY_MARKS_HELD = "some marks are not saved yet: press Retry marks"
 EXPORT_ROWS_CHANGED = "The list changed; check the ticks and export again."
 EXPORT_NONE_TICKED = "Tick a stack to export."
 EXPORT_RUNNING = "Exporting… the window’s buttons wait until it ends."
@@ -580,6 +693,13 @@ STATE_LEGACY_NEWER = (
     "An older EpiCycle wrote Step 4 results after this one moved to its new "
     "state file. Those results are not shown here."
 )
+#: log: results a non-first segmentation took from an earlier version's
+#: run folders, dropped at load (they belong to the first segmentation);
+#: {target} is its display name, {results} a count_phrase of
+#: "earlier-version result"
+STATE_ADOPTED_DROPPED = (
+    "[state] dropped {results} listed under {target}; they belong to the "
+    "first segmentation (nothing on disk changed)")
 #: log: a COPIED workspace's paths moved onto this workspace
 STATE_REROOTED = (
     "[state] this workspace was copied from {old}: {n} stored paths now "
@@ -600,6 +720,175 @@ STATE_RECONCILED = "Updated {n} stacks to match the files on disk."
 STATE_SAVE_FAILED = (
     "Step 4 could not save its state. The log in Diagnostics says why."
 )
+#: A state file a newer EpiCycle wrote: the lock lines while it is open.
+STATE_NEWER = (
+    "A newer EpiCycle saved Step 4 in this workspace. This version changes "
+    "nothing in it; install the newer one to work on it here, or Browse to "
+    "another workspace."
+)
+#: log: an action refused on that workspace ({v}: its schema, log only)
+STATE_NEWER_REFUSED = (
+    "[state] {action} refused: a newer EpiCycle saved Step 4 in this "
+    "workspace (state schema {v})")
+# ── The one-time copy into the new layout ───────────────────────────
+#: A workspace an earlier EpiCycle saved: its results are copied once,
+#: when the user says so (the earlier files are never deleted).
+MIGRATE_TITLE = "Step 4 results from an earlier version"
+MIGRATE_BODY = (
+    "An earlier EpiCycle saved these Step 4 results. Before Step 4 changes "
+    "any of them, it copies each stack's cells, measurements and marks into "
+    "the project's regions folder; the earlier files stay. Copy them now?")
+MIGRATE_NOW = "Copy now"
+MIGRATE_LATER = "Later"
+#: the lock lines' slot and the log while the copy is declined
+MIGRATE_READ_ONLY = (
+    "These results were saved by an earlier EpiCycle. Step 4 shows them but "
+    "changes nothing until it copies them into the project's regions "
+    "folder; each change you make asks to copy them first.")
+#: log: an action refused while the copy is declined
+MIGRATE_REFUSED = "[state] {action} refused: the results are not copied yet"
+MIGRATE_DONE = (
+    "Copied the Step 4 results of {n} stacks into the project's regions "
+    "folder. The earlier files stay where they were.")
+#: the results were copied, then Step 4's own file could not be saved
+MIGRATE_SAVE_FAILED = (
+    "The results were copied into the project's regions folder, but Step 4 "
+    "could not save its own file. The log in Diagnostics says why; Step 4 "
+    "tries again at your next change.")
+#: log: a stack whose measurements did not describe its cells any more
+MIGRATE_STACK_STALE = (
+    "[state] {stack}: copied; its measurements did not match its cells "
+    "({why}), so Measure it again")
+#: log: a stack the copy skipped (its folder belongs to another stack)
+MIGRATE_STACK_REFUSED = "[state] {stack}: not copied ({why})"
+MIGRATE_BUSY = (
+    "The results were not copied: another EpiCycle has this workspace open. "
+    "Close it there, then try again.")
+MIGRATE_FAILED = (
+    "The results were not copied; nothing was lost, and the next try picks "
+    "up where this one stopped. The log in Diagnostics says why.")
+#: an older EpiCycle edited a result after the copy
+MIGRATE_CHANGED_SINCE = (
+    "An older EpiCycle changed {n} stacks after their results were copied; "
+    "this copy brought those changes in.")
+#: log: after this version's state is put back, the stacks an older
+#: EpiCycle edited after the copy (their edits are not in regions/)
+RECOVER_CHANGED_SINCE = (
+    "An older EpiCycle changed {n} stacks after their results were copied "
+    "({names}); those changes are not in the project's regions folder, "
+    "which still holds the copied results.")
+#: an older EpiCycle set this version's state aside
+RECOVER_TITLE = "Step 4 state from this version"
+RECOVER_BODY = (
+    "An older EpiCycle opened Step 4 here after this version did, and set "
+    "this version's state aside as {file}. Use that state again? Whatever "
+    "the older one saved is kept beside it.")
+RECOVER_USE = "Use it again"
+RECOVER_KEEP = "Keep the older one"
+#: a Save refused because the labels changed under it (another window)
+LABELS_STALE = (
+    "{stack} was changed elsewhere since it was loaded, so this Save would "
+    "undo that change. Nothing was written. To see the change, click its "
+    "row and choose Discard; your edits here are then lost.")
+#: Reset refused: the labels changed under it (another window)
+RESET_STALE = (
+    "{stack} was changed elsewhere since it was loaded, so Reset would "
+    "undo that change. Nothing was written. Click its row to load the "
+    "newer cells.")
+#: Reset refused: the original belongs to an earlier segmentation
+RESET_OTHER_SEGMENTATION = (
+    "{stack} was reconstructed again since its original was kept, so Reset "
+    "cannot put that original back. Reconstruct it again to start over.")
+#: Reconstruct left a stack out: another program has its marks file open
+RECON_MARKS_HELD = (
+    "[reconstruct] {stack} skipped: another program has its marks file "
+    "open. Close it there, then reconstruct it again.")
+#: ② when Reconstruct left out every ticked stack for that reason
+SEG_MARKS_HELD = (
+    "Nothing was reconstructed: another program has the marks file "
+    "(annotations.csv) of every ticked stack open. Close it there, then "
+    "reconstruct again. The log in Diagnostics names them.")
+#: A mark is written at once into the stack's marks file; another program
+#: (a spreadsheet) has that file open, so it is kept here (③'s status line,
+#: with Retry beside it)
+MT_MARKS_HELD = (
+    "The marks of {stack} are not saved yet: another program (a "
+    "spreadsheet?) has its marks file (annotations.csv) open. They are kept "
+    "in Step 4; close the file there, then press Retry marks.")
+#: the same while the stack is being segmented again (Retry once done)
+MT_MARKS_WAITING = (
+    "The marks of {stack} are waiting: the stack is being segmented again. "
+    "They are kept in Step 4; press Retry marks when it is done.")
+#: the same for a refusal Retry cannot fix (no Retry; the log says why)
+MT_MARKS_REFUSED = (
+    "The marks of {stack} could not be saved. They are kept in Step 4 until "
+    "you leave it; the log in Diagnostics says why.")
+MARKS_RETRY_BTN = "Retry marks"
+#: Retry wrote them
+MT_MARKS_SAVED = "The marks of {stack} are saved."
+#: a mark refused before anything changed (the result cannot be written)
+MARK_READ_ONLY = (
+    "The marks of {stack} cannot be changed: a newer EpiCycle wrote this "
+    "result, or it was moved to the trash. The mark was not saved.")
+#: a mark refused: the stack was segmented again since its load
+MARK_SEGMENTED_AGAIN = (
+    "{stack} was segmented again since it was loaded, so the mark was not "
+    "saved. Click its row to load the new cells.")
+#: a mark refused: the marks could not be opened (the log says why)
+MARK_NOT_OPENED = (
+    "The marks of {stack} could not be opened, so the mark was not saved. "
+    "The log in Diagnostics says why.")
+#: Save wrote the cells while some marks are still not on disk
+MT_SAVED_MARKS_HELD = (
+    "Saved {stack}'s cells. Some of its marks are not saved yet; they are "
+    "kept in Step 4 (Retry marks).")
+#: Finalize refused while marks are not on disk
+FINALIZE_MARKS_HELD = (
+    "{stack} was not finalized: some of its marks are not saved yet. Save "
+    "them with Retry marks, then finalize.")
+#: the step exit, the window close or a workspace change while a marks
+#: write is held (Stay / Leave Without Saving)
+MARKS_HELD_TITLE = "Marks not saved"
+EXIT_MARKS_HELD = (
+    "The marks of {n} cells of {stack} could not be saved yet. Leave anyway "
+    "and lose them?")
+#: the log: Leave Without Saving dropped the held marks (and what they were)
+LOG_MARKS_DISCARDED = (
+    "[marks] The marks of {n} cells of {stack} were not saved: you left "
+    "without them.")
+LOG_MARKS_DISCARDED_WHAT = "[marks] {stack}, not saved (cell: before → after): {what}"
+#: the log: a mark on cells that were segmented again since their load
+LOG_MARKS_NOT_WRITTEN = "[marks] " + MARK_SEGMENTED_AGAIN
+#: the log: the marks could not be opened
+LOG_MARKS_NOT_OPENED = "[marks] {stack}: the marks could not be opened ({why})"
+#: the log: a refusal Retry cannot fix (the store's own words)
+LOG_MARKS_REFUSED = "[marks] {stack}: the marks were not saved ({why})"
+#: the log: marks made before a new segmentation, never put on its cells
+LOG_MARKS_DROPPED = (
+    "[marks] The marks of {n} cells of {stack} were not saved: the stack "
+    "was segmented again, so those cell numbers now belong to other cells.")
+#: the log: a saved Workbench selection ticked columns that are bookkeeping
+#: (positions, bounding boxes, sizes), never features; their ticks are dropped
+LOG_WB_TICKS_DROPPED = (
+    "[eda-restore] The saved feature selection ticked {names}; these are "
+    "bookkeeping columns, not features, so those ticks were dropped.")
+#: the log: marks of cells drawn since the last Save wait for that Save
+LOG_MARKS_WITH_CELLS = (
+    "[marks] {stack}: the marks of {n} cells drawn since the last Save are "
+    "kept in Step 4 and saved with the cells at the next Save.")
+#: the log: a Save gave painted cells new ids (they had the id of a removed
+#: cell)
+LOG_IDS_RENUMBERED = (
+    "{stack}: {n} cells you painted had the ID of a removed cell, so Save "
+    "gave them new IDs; their marks moved with them.")
+#: the window close while a Save is writing
+CLOSE_WHILE_SAVING = (
+    "Step 4 is saving {stack}. Close EpiCycle again when the save is done.")
+#: the window close while the one-time copy of earlier results runs
+CLOSE_WHILE_COPYING = (
+    "Step 4 is copying the results of an earlier version. Close EpiCycle "
+    "again when the copy is done.")
+
 #: Adopt (read-only) found an unreadable state file: nothing was renamed.
 STATE_UNREADABLE_ON_ADOPT = (
     "Step 4's saved state could not be read. It will be set aside the first "
@@ -619,6 +908,11 @@ MT_SAVE_FAILED = (
     "Saving {stack} failed. Nothing was overwritten. The log in Diagnostics "
     "says why."
 )
+#: a Save that wrote the cells and then stopped before the measurements
+MT_SAVE_PARTIAL = (
+    "{stack} was only partly saved: its cells are saved, but its "
+    "measurements are not. Save again to write the rest. The log in "
+    "Diagnostics says why.")
 MT_RESET_FAILED = (
     "Resetting {stack} failed. Nothing was changed. The log in Diagnostics "
     "says why."
@@ -632,11 +926,19 @@ EXPORT_MESH_FAILED = "The mesh export failed. The log in Diagnostics says why."
 # and ``export_row_tick`` (the Export window).  ``flow_thresh_sb`` and
 # ``cellprob_sb`` are hidden and have no line.
 STEP4_HELP_LINES = {
-    "run_picker_combo": (
-        "The run these results belong to. This release has one run, Default; "
-        "named runs, each with its own model, come later."),
-    "new_run_btn": RUN_ROW_AFTER_RELEASE,
-    "manage_runs_btn": RUN_ROW_AFTER_RELEASE,
+    "run_picker_combo": TARGET_ROW_TIP,
+    "mt_target_combo": TARGET_ROW_TIP,
+    "targets_list": (
+        "Your segmentations: the dot marks the active one, which Segment and "
+        "Measure & tidy show. Double-click a row to make it the active one."),
+    "new_target_btn": (
+        "Make another segmentation of these stacks, such as nuclei beside "
+        "cells, with its own model, settings and results."),
+    "rename_target_btn": (
+        "Rename the selected segmentation; its results stay where they are."),
+    "delete_target_btn": (
+        "Move the selected segmentation's results on every stack to the "
+        "trash. " + TARGET_DELETE_LAST),
     "model_change_btn": (
         "Pick the model to run — your Step 2 and Step 3 models, Cellpose’s "
         "built-in ones, or a file."),
@@ -678,9 +980,7 @@ STEP4_HELP_LINES = {
     "mt_row_click": (
         "Load this stack to measure and tidy it; if the loaded stack has "
         "unsaved edits you are asked first."),
-    "save_tiers_btn": (
-        "Write this stack’s cells and measurements to disk; after this, Undo "
-        "cannot go back further."),
+    "save_tiers_btn": SAVE_LINE_HEAD + " " + SAVE_GREY_WHY,
     "finalize_btn": FINISH_DESC,
     "export_btn": EXPORT_BTN_LINE,
     "export_row_tick": (

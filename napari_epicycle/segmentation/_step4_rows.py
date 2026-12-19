@@ -244,6 +244,13 @@ def build_row(entry: Dict[str, Any], record: Dict[str, Any], *,
             stage=T.ROW_STAGE_WORDS.get(failed_stage, failed_stage))
         warns_wide.append(w)
         warns_narrow.append(w)
+    # the last Reconstruct's specks step removed most of what the model
+    # found (or every object): kept with the result it describes
+    loss = record.get("speck_loss")
+    if has_3d and isinstance(loss, dict) and loss.get("pct") is not None:
+        w = T.ROW_WARN_SPECKS.format(pct=loss["pct"])
+        warns_wide.append(w)
+        warns_narrow.append(w)
 
     # chips: what made the result, amber when not the active model
     chips: List[tuple] = []
@@ -315,7 +322,11 @@ def build_row(entry: Dict[str, Any], record: Dict[str, Any], *,
         "tickable": can_run,
         "ticked": bool(ticked) and can_run,
         "has_3d": has_3d,
-        "has_result": has_3d and bool(record.get("labels_path")),
+        # a result in regions/ has labels when its run names a write (its
+        # labels.tif copy may be missing or out of date)
+        "has_result": has_3d and bool(
+            record.get("labels_path") or (record.get("region")
+                                          and record.get("labels_write_id"))),
         "cache_complete": bool(cache_complete),
         "cache_stale": stale,
         "changed_since_predict": _changed_since_predict(record, path),
@@ -414,6 +425,13 @@ LEGACY_SLACK_S = 5.0          # Q1: a file written by Finalize itself
 def _finalize_matches(record: Dict[str, Any]):
     """``(labels_same, csv_same)`` against what Finalize saw, or ``None``
     when Finalize recorded nothing (a stack finalized before the revamp)."""
+    ids = record.get("finalized_ids")
+    if isinstance(ids, dict) and isinstance(record.get("region"), dict):
+        # a result in regions/: the labels and the table by their write
+        # ids, the marks by their file (saved after Finalize = refinalize)
+        return (ids.get("labels") == record.get("labels_write_id"),
+                ids.get("table") == record.get("table_write_id")
+                and ids.get("marks") == record.get("marks_sig"))
     fp = record.get("finalized_fingerprint")
     if not isinstance(fp, dict):
         return None
@@ -521,16 +539,18 @@ def export_rows(records: Dict[str, Dict[str, Any]], *,
     return rows
 
 
-def merge_stack_csvs(csvs: Dict[str, str]):
+def merge_stack_csvs(csvs: Dict[str, Any]):
     """B1-8: the features CSVs of the stacks named, each frame tagged with
-    its RECORD name in ``stack_name`` (never a CSV stem)."""
+    its RECORD name in ``stack_name`` (never a CSV stem).  A value may be a
+    table already read (a result in ``regions/``)."""
     import pandas as pd
     from napari_epicycle.fusion_reconstruction.qc_features import (
         merge_patch_csvs,
     )
     frames = []
     for name, path in csvs.items():
-        df = merge_patch_csvs([path])
+        df = (path.copy() if isinstance(path, pd.DataFrame)
+              else merge_patch_csvs([path]))
         df = df.drop(columns=["patch_name"], errors="ignore")
         df["stack_name"] = name
         frames.append(df)

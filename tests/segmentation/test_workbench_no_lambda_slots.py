@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2] / "napari_epicycle" / "segmentation"
-FILES = ("analysis_widget.py", "_workbench_text.py")
+FILES = ("analysis_widget.py", "_workbench_text.py", "_workbench_cells.py",
+         "_workbench_rank.py")
 
 
 def _is_partial(node) -> bool:

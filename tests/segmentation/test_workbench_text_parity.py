@@ -29,7 +29,6 @@ SPEC_ADDITIONS = ("PCA_EXCLUDED", "CATEGORY_HEADER_SHUT",
                   "BUSY_WARMUP", "BUSY_FEW", "MAP_NEEDS_FEATURES",
                   # singulars the mockup table leaves out
                   "MARKED_ONE", "UNMARKED_ONE", "UNDONE_ONE",
-                  "LASSO_DONE_ONE",
                   # B2 (LOW-10): the Workbench outside Step 4, the dock
                   # title, the detail numbers line, and the Features-tab
                   # words that were literals (MED-1)
@@ -42,8 +41,13 @@ SPEC_ADDITIONS = ("PCA_EXCLUDED", "CATEGORY_HEADER_SHUT",
                   # v2.12 audit LOW-2: a Workbench rebuilt after napari's X
                   "WB_REBUILT_FROM_SAVED")
 #: Mockup sentences Step 4 rewords on purpose (recorded departures):
-#: Step 4's one word "unmarked".
-STEP4_REWORDED = {"UNMARKED": "Returned {m} cells to unmarked."}
+#: Step 4's one word "unmarked"; the lasso and gate lines name the
+#: segmentation's kind ("30 nuclei", "1 cell"), not always "cells".
+STEP4_REWORDED = {
+    "UNMARKED": "Returned {m} cells to unmarked.",
+    "LASSO_DONE": "Lasso: {count}.",
+    "GATE_LINE": "Gate: {m} {kind} with {feat} between {a} and {b}.",
+}
 
 
 def mockup_sentences() -> dict:

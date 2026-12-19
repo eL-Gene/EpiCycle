@@ -54,7 +54,7 @@ def test_the_category_descriptions_and_order():
         "(0 = none, too small, or not measured).")
     for c in ("match_count", "match_id"):
         assert "the other run" in _FEATURE_DESCRIPTIONS[c], c
-    i = _CATEGORY_ORDER.index("Topology")
+    i = _CATEGORY_ORDER.index("Neighbor layers")
     assert _CATEGORY_ORDER[i + 1] == "Overlap with other run"
 
 
@@ -90,7 +90,8 @@ def test_the_manifest_includes_the_match_category_on_request():
     m = get_feature_manifest(include_match=True)
     assert m["Overlap with other run"] == MATCH
     keys = list(m)
-    assert keys.index("Overlap with other run") == keys.index("Topology") + 1
+    assert keys.index("Overlap with other run") == (
+        keys.index("Neighbor layers") + 1)
 
 
 def test_the_dialogs_built_from_the_default_manifest_list_no_match_column(

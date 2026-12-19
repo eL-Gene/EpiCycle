@@ -30,6 +30,7 @@ from qtpy.QtCore import (
     QRectF,
     QSize,
     Qt,
+    QTimer,
     Signal,
 )
 from qtpy.QtGui import (
@@ -37,6 +38,7 @@ from qtpy.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
+    QImage,
     QLinearGradient,
     QPainter,
     QPainterPath,
@@ -49,6 +51,7 @@ from qtpy.QtWidgets import (
     QLabel,
     QLayout,
     QPushButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
     QWidgetItem,
@@ -295,7 +298,10 @@ class TierScheme:
 
 
 #: Step 4's scheme: good, bad (garbage counts as bad), unmarked; no ghosts
-#: entry, ghosts OFF and drawn as they always were.
+#: entry, ghosts OFF and drawn as they always were.  The violin draws one
+#: shape per group of active cells, named as the legend names them (good ·
+#: bad · unmarked, or G1 … under Cluster); under a feature colour it is
+#: split by mark and the gradient stays under the plot.
 STEP4_SCHEME = TierScheme(
     name="step4",
     buckets=WB_TIER_BUCKETS,
@@ -305,6 +311,7 @@ STEP4_SCHEME = TierScheme(
     ghosts_default_on=False,
     ghosts_behind=False,
     aliases={"garbage": "bad"},
+    violin_active_groups=True,
 )
 
 #: Step 3's colour for a label with no tier (the plot's default grey).
@@ -699,6 +706,26 @@ class _StatusNotifier(QObject):
     changed = Signal(str, str)   # (text, kind)
 
 
+class _DotNotifier(QObject):
+    """Step 4's plot only: carries ``QCPlotWidget.dot_double_clicked``
+    (an instance signal, the ``_StatusNotifier`` way: the class signal
+    list stays as it is)."""
+
+    double_clicked = Signal(int)   # the label id of the dot
+
+
+#: How far (in screen pixels) a click, a double-click or the mouse may be
+#: from a dot and still be on it.
+WB_DOT_PICK_PX = 8.0
+#: How long the mouse rests before the dot under it is described (ms).
+WB_HOVER_MS = 300
+#: One line of a saved plot's footer, in on-screen pixels (doubled with
+#: the plot); a footer of two lines takes two.
+WB_SAVE_FOOTER_PX = 22
+#: A saved plot is written at this many times its size on screen.
+WB_SAVE_SCALE = 2.0
+
+
 def _sorted_unique_cluster_ids(values) -> list:
     """Return sorted unique cluster IDs as ints, skipping NaN / pd.NA / None.
 
@@ -886,6 +913,21 @@ class QCPlotWidget(QWidget):
         self._tsne_cache: Optional[np.ndarray] = None
         self._selected_categories: set = set()   # set of (col_name, cat_value) tuples
         self._selected_category_df_indices: list = []   # DataFrame row indices for categories
+        #: How the lasso being drawn combines with the selection: "replace",
+        #: "add" (Ctrl) or "remove" (Alt, or Ctrl+Shift); read at its press.
+        self._lasso_mode = "replace"
+        #: After a lasso that added or removed cells (Step 4's plot only):
+        #: ``("added" | "removed", count, ids_after)``; None otherwise.
+        self.last_lasso_delta = None
+        #: Step 4's plot only: the axes' rescale (``set_axis_rescale``),
+        #: the (x, y) the Scatter draws and hit-tests (one cache per
+        #: redraw), and the hover's last position and text.
+        self._axis_rescale_fn = None
+        self._axis_rescale_apply = None
+        self._wb_axis_cache = None
+        self._wb_axis_scales = {"bottom": ("raw", 0.0), "left": ("raw", 0.0)}
+        self._wb_hover_pos = None
+        self._wb_hover_text = None
 
         # Layout
         root = QVBoxLayout(self)
@@ -1293,8 +1335,446 @@ class QCPlotWidget(QWidget):
         # editable, and an editable combo's setCurrentText only sets the text.
         self._color_combo.currentTextChanged.connect(self._wb_sync_axes)
         self._feature_x_combo.currentIndexChanged.connect(self._wb_sync_axes)
+        if self._wb_extras():
+            self._wb_build_extras()
         self._wb_sync_type_buttons()
         self._wb_sync_axes()
+
+    # --- Step 4's additions (a host whose texts carry WB_EXTRAS) --------
+
+    def _wb_extras(self) -> bool:
+        """Whether this plot shows Step 4's additions: the hover read-out,
+        the lasso's add / remove keys, the far-click rule, the Rescaled
+        toggle and the double-click signal.  Only a host whose texts say
+        ``WB_EXTRAS`` gets them; every other plot (Step 3's included)
+        behaves as before."""
+        return (self._layout_mode == "workbench"
+                and bool(self._wb_texts.get("WB_EXTRAS")))
+
+    def _wb_build_extras(self):
+        """The Rescaled toggle, the raw-unit axes, the hover timer and the
+        double-click signal."""
+        t = self._wb_texts
+        btn = QPushButton(t.get("RESCALED_BTN", "Rescaled"), self)
+        btn.setCheckable(True)
+        btn.setMaximumWidth(16777215)
+        btn.setStyleSheet(_wb_toggle_style(self._palette))
+        btn.setToolTip(t.get("RESCALED_TIP", ""))
+        btn.toggled.connect(self._wb_on_rescaled_toggled)
+        self._wb_rescaled_btn = btn
+        # On the axes row right after Y, where it fits beside X and Y: on
+        # the toolbar it would wrap the row and grow the pinned part.
+        flow = self.axes_flow
+        at = [flow.itemAt(i).widget() for i in range(flow.count())]
+        flow.insertWidget(at.index(self._wb_y_field) + 1, btn)
+        self.plot_type_combo.currentIndexChanged.connect(
+            self._wb_sync_rescaled)
+
+        from ._unit_axis import UnitAxisItem
+
+        if UnitAxisItem is not None:
+            item = self._plot_widget.getPlotItem()
+            axes = {}
+            for name in ("bottom", "left"):
+                old = item.getAxis(name)
+                new = UnitAxisItem(name)
+                new.setTextPen(old.textPen())
+                new.setPen(old.pen())
+                new.setStyle(tickLength=-5, tickTextOffset=4,
+                             autoExpandTextSpace=True,
+                             autoReduceTextSpace=True)
+                if name == "bottom":
+                    new.setHeight(24)
+                else:
+                    new.setWidth(42)
+                axes[name] = new
+            item.setAxisItems(axes)
+            self._plot_widget.showGrid(x=True, y=True,
+                                       alpha=_GRID_ALPHA / 255)
+
+        self._wb_hover_timer = QTimer(self)
+        self._wb_hover_timer.setSingleShot(True)
+        self._wb_hover_timer.setInterval(WB_HOVER_MS)
+        self._wb_hover_timer.timeout.connect(self._wb_hover_fire)
+        self._plot_widget.scene().sigMouseMoved.connect(
+            self._wb_on_mouse_moved)
+
+        self._wb_dot_notifier = _DotNotifier(self)
+        #: Step 4's plot only: ``dot_double_clicked(label_id)`` -- a
+        #: double-click within a few pixels of a dot.
+        self.dot_double_clicked = self._wb_dot_notifier.double_clicked
+        self._wb_sync_rescaled()
+
+    def _wb_sync_rescaled(self, *_):
+        """Rescaled works on the Scatter only (the maps' axes are already
+        rescaled; a violin's groups are no axis): shown with the Y field,
+        greyed and hidden on every other plot."""
+        btn = getattr(self, "_wb_rescaled_btn", None)
+        if btn is not None:
+            scatter = self.plot_type_combo.currentText() == "Scatter"
+            btn.setEnabled(scatter)
+            btn.setVisible(scatter)
+            self.axes_flow.invalidate()
+
+    def _wb_on_rescaled_toggled(self, *_):
+        """Redraw the plot alone and fit it to the new axes: the colours
+        in the viewer do not depend on the axes."""
+        self._redraw(_lightweight=True)
+        self._plot_widget.getViewBox().autoRange()
+
+    def _wb_rescaled_on(self) -> bool:
+        """Rescaled is ticked, the host gave its rescale and the plot is a
+        Scatter.  (Not the button's enabled state: a dock that greys the
+        plot during a job must not make the dots jump.)"""
+        btn = getattr(self, "_wb_rescaled_btn", None)
+        return (btn is not None and btn.isChecked()
+                and self._axis_rescale_fn is not None
+                and self.plot_type_combo.currentText() == "Scatter")
+
+    def set_axis_rescale(self, fn: Optional[Callable], apply=None):
+        """Step 4's plot: how each Scatter axis is rescaled while Rescaled
+        is on.  ``fn(feature, values) -> (method, shift)`` is asked with the
+        feature's whole column (every row, so a rank or a log shift never
+        depends on what is shown); ``apply(values, method,
+        feature_name=...)`` rescales a column whose method does not invert
+        (rank, z-score, clip).  Log and square root are drawn by their
+        exact forward map, with the axis ticks in the raw unit."""
+        self._require_workbench("set_axis_rescale")
+        self._axis_rescale_fn = fn
+        self._axis_rescale_apply = apply
+        self.refresh_axis_rescale()
+
+    def refresh_axis_rescale(self):
+        """Redraw when a rescale the Scatter shows may have changed (the
+        plot alone, refitted: the viewer's colours do not follow the axes)."""
+        if self._wb_rescaled_on():
+            self._wb_on_rescaled_toggled()
+
+    def _wb_rescale_column(self, feat: str, values: np.ndarray):
+        """``(drawn_values, method, shift)`` of one axis's column."""
+        from . import _unit_axis as U
+
+        try:
+            method, shift = self._axis_rescale_fn(feat, values)
+            shift = float(shift or 0.0)
+        except Exception as exc:  # noqa: BLE001 -- an axis, never a crash
+            print(f"[WB-PLOT] rescale of {feat!r} failed: {exc}")
+            return values, "raw", 0.0
+        if method in U.INVERTIBLE:
+            return U.forward(values, method, shift), method, shift
+        if method in (None, "", "raw", "auto"):
+            return values, "raw", 0.0
+        apply = self._axis_rescale_apply
+        if not callable(apply):
+            return values, "raw", 0.0
+        try:
+            out = np.asarray(apply(values, method, feature_name=feat),
+                             dtype=np.float64)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[WB-PLOT] rescale of {feat!r} failed: {exc}")
+            return values, "raw", 0.0
+        if out.shape != values.shape:
+            return values, "raw", 0.0
+        return out, method, 0.0
+
+    def _axis_values(self):
+        """The Scatter's (x, y) over EVERY row of the table, as drawn:
+        the raw columns, or each feature in its rescale while Rescaled is
+        on.  The drawing, the lasso, the click and the hover all read this
+        one pair (cached until the next redraw), so they always agree.
+        ``(None, None)`` when the two columns are not there."""
+        feat_x = self._feature_x_combo.currentText()
+        feat_y = self._feature_y_combo.currentText()
+        df = self._df
+        if (df is None or not feat_x or not feat_y
+                or feat_x not in df.columns or feat_y not in df.columns):
+            return None, None
+        rescaled = self._wb_rescaled_on()
+        key = (feat_x, feat_y, id(df), len(df), rescaled)
+        cache = self._wb_axis_cache
+        if cache is not None and cache[0] == key:
+            return cache[1], cache[2]
+        x = df[feat_x].values.astype(np.float64)
+        y = df[feat_y].values.astype(np.float64)
+        scales = {"bottom": ("raw", 0.0), "left": ("raw", 0.0)}
+        if rescaled:
+            x, mx, sx = self._wb_rescale_column(feat_x, x)
+            y, my, sy = self._wb_rescale_column(feat_y, y)
+            scales = {"bottom": (mx, sx), "left": (my, sy)}
+        if self._wb_extras():
+            self._wb_axis_scales = scales
+            self._wb_axis_cache = (key, x, y)
+        return x, y
+
+    def _wb_axis_title(self, feat: str, axis: str) -> str:
+        """An axis title: the feature, and its rescale's word while
+        Rescaled is on."""
+        if not self._wb_extras():
+            return feat
+        method = self._wb_axis_scales.get(axis, ("raw", 0.0))[0]
+        word = (self._wb_texts.get("AXIS_SCALE_WORD") or {}).get(method)
+        return f"{feat} {word}" if word else feat
+
+    def _wb_set_axis_units(self, scales=None):
+        """Put each axis's rescale on its tick maker (None: plain)."""
+        item = self._plot_widget.getPlotItem()
+        for name in ("bottom", "left"):
+            ax = item.getAxis(name)
+            if not hasattr(ax, "set_rescale"):
+                continue
+            method, shift = (scales or {}).get(name, (None, 0.0))
+            ax.set_rescale(method, shift)
+
+    def _wb_nearest_dot(self, scene_pos) -> Optional[int]:
+        """The scatter position of the dot nearest ``scene_pos`` when it is
+        within ``WB_DOT_PICK_PX`` screen pixels, else None.  Distances are
+        in pixels (each axis's data-per-pixel), over finite dots only."""
+        if self._df is None or self.plot_type_combo.currentText() == "Violin":
+            return None
+        x, y = self._get_scatter_coords()
+        ids = self._scatter_label_ids
+        if x is None or len(x) == 0 or len(x) != len(ids):
+            return None
+        vb = self._plot_widget.plotItem.vb
+        try:
+            p = vb.mapSceneToView(scene_pos)
+            px_w, px_h = vb.viewPixelSize()
+        except Exception:  # noqa: BLE001 -- no geometry yet
+            return None
+        if not (np.isfinite(px_w) and np.isfinite(px_h)
+                and px_w > 0 and px_h > 0):
+            return None
+        with np.errstate(invalid="ignore", over="ignore"):
+            d2 = (((x - p.x()) / px_w) ** 2 + ((y - p.y()) / px_h) ** 2)
+        d2 = np.where(np.isfinite(d2), d2, np.inf)
+        i = int(np.argmin(d2))
+        if not d2[i] <= WB_DOT_PICK_PX ** 2:
+            return None
+        return i
+
+    def _wb_on_mouse_moved(self, scene_pos):
+        """Each move only restarts the timer; the nearest dot is looked
+        for once the mouse rests."""
+        self._wb_hover_pos = scene_pos
+        if self._wb_hover_text is not None:
+            self._wb_hover_text = None
+            QToolTip.hideText()
+        self._wb_hover_timer.start()
+
+    def _wb_hover_stop(self):
+        """No tip from now on: the timer stops and a shown tip goes."""
+        timer = getattr(self, "_wb_hover_timer", None)
+        if timer is not None:
+            timer.stop()
+        if self._wb_hover_text is not None:
+            self._wb_hover_text = None
+            QToolTip.hideText()
+
+    def hideEvent(self, event):  # noqa: N802
+        if self._wb_extras():
+            self._wb_hover_stop()
+        super().hideEvent(event)
+
+    def _wb_hover_fire(self):
+        """The mouse rested: describe the dot under it, if any."""
+        view = self._plot_widget
+        if not (view.isVisible() and view.underMouse()):
+            # the plot hid, or the mouse left it, while the timer ran
+            self._wb_hover_stop()
+            return
+        pos = self._wb_hover_pos
+        idx = None
+        if (pos is not None and not self._lasso_points
+                and self._plot_widget.sceneBoundingRect().contains(pos)):
+            idx = self._wb_nearest_dot(pos)
+        if idx is None:
+            self._wb_hover_text = None
+            QToolTip.hideText()
+            return
+        text = self._wb_dot_tip(idx)
+        self._wb_hover_text = text
+        if not text:
+            return
+        view = self._plot_widget
+        at = view.viewport().mapToGlobal(view.mapFromScene(pos))
+        QToolTip.showText(at, text, view)
+
+    def _wb_dot_tip(self, idx: int) -> str:
+        """The hover's lines for the dot at scatter position ``idx``: the
+        label, its mark and its group; the axes; the colouring feature."""
+        df = self._df
+        t = self._wb_texts
+        try:
+            key = self._scatter_to_df_index[idx]
+            row = df.loc[key] if key in df.index else df.iloc[int(key)]
+        except Exception:  # noqa: BLE001
+            return ""
+
+        def num(v) -> str:
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                return str(v)
+            return _fmt_num(v) if np.isfinite(v) else "–"
+
+        bucket = self._scheme.bucket_of(row.get("qc_tier", ""))
+        mark = (self._wb_word("UNMARKED_WORD", self._scheme.unassigned_word)
+                if bucket == self._scheme.unassigned else bucket)
+        group = ""
+        if "cluster_id" in df.columns:
+            try:
+                cid = float(row["cluster_id"])
+            except (TypeError, ValueError):
+                cid = float("nan")
+            if np.isfinite(cid):
+                group = self._wb_category_word("cluster_id", int(cid))
+        lid = int(self._scatter_label_ids[idx])
+        if group:
+            lines = [t.get("TIP_DOT_HEAD", "label {id} · {mark} · {group}"
+                           ).format(id=lid, mark=mark, group=group)]
+        else:
+            lines = [t.get("TIP_DOT_HEAD_NO_GROUP", "label {id} · {mark}"
+                           ).format(id=lid, mark=mark)]
+        axes = t.get("TIP_DOT_AXES", "{x_name} {x} · {y_name} {y}")
+        if self.plot_type_combo.currentText() == "Scatter":
+            fx = self._feature_x_combo.currentText()
+            fy = self._feature_y_combo.currentText()
+            lines.append(axes.format(x_name=fx, x=num(row.get(fx)),
+                                     y_name=fy, y=num(row.get(fy))))
+        else:
+            x, y = self._get_scatter_coords()
+            item = self._plot_widget.getPlotItem()
+            if x is not None and idx < len(x):
+                lines.append(axes.format(
+                    x_name=item.getAxis("bottom").labelText or "x",
+                    x=num(x[idx]),
+                    y_name=item.getAxis("left").labelText or "y",
+                    y=num(y[idx])))
+        if self._wb_is_feature_colour():
+            name = self._color_combo.currentText()
+            if name in df.columns:
+                lines.append(t.get("TIP_DOT_COLOUR", "{colour_name} {c}"
+                                   ).format(colour_name=name,
+                                            c=num(row.get(name))))
+        return "\n".join(lines)
+
+    def has_drawn_plot(self) -> bool:
+        """Workbench: whether the plot shows dots or violins now (not an
+        empty map's sentence, not an empty table)."""
+        if self._df is None or self._df.empty:
+            return False
+        if self.plot_type_combo.currentText() == "Violin":
+            return bool(self.violin_groups_drawn())
+        return bool(self._scatter_label_ids)
+
+    def plotted_axes(self) -> tuple:
+        """Workbench: ``(x, y, rescaled)`` -- what the plot's axes show
+        now: a Scatter's two features, a violin's feature (``y`` ""), a
+        map's two axis titles; ``rescaled`` while Rescaled redraws the
+        Scatter."""
+        self._require_workbench("plotted_axes")
+        pt = self.plot_type_combo.currentText()
+        if pt == "Scatter":
+            return (self._feature_x_combo.currentText(),
+                    self._feature_y_combo.currentText(),
+                    self._wb_rescaled_on())
+        if pt == "Violin":
+            return self._feature_x_combo.currentText(), "", False
+        item = self._plot_widget.getPlotItem()
+        return (item.getAxis("bottom").labelText or "",
+                item.getAxis("left").labelText or "", False)
+
+    @staticmethod
+    def footer_lines(footer: str, width: int, font_px: int) -> list:
+        """``footer``'s lines as drawn ``width`` pixels wide in a
+        ``font_px`` font: a line too long breaks at its " · " (as late as
+        it can), so a footer keeps its two lines unless one cannot fit."""
+        font = QFont()
+        font.setPixelSize(max(1, int(font_px)))
+        fm = QFontMetrics(font)
+        out = []
+        for line in str(footer).split("\n"):
+            if fm.horizontalAdvance(line) <= width:
+                out.append(line)
+                continue
+            parts = line.split(" · ")
+            cur = parts[0]
+            for part in parts[1:]:
+                joined = cur + " · " + part
+                if fm.horizontalAdvance(joined) <= width:
+                    cur = joined
+                else:
+                    out.append(cur)
+                    cur = part
+            out.append(cur)
+        return out
+
+    def export_picture(self, path: str, footer: str,
+                       scale: float = WB_SAVE_SCALE) -> str:
+        """Write the plot to ``path`` (``.svg``: a drawing; anything else:
+        a PNG) at ``scale`` times its size on screen, with ``footer`` under
+        it (one line per line of ``footer``; a line wider than the picture
+        breaks at a " · ").  Returns the path written."""
+        self._require_workbench("export_picture")
+        import html as _html
+        import re as _re
+
+        from pyqtgraph.exporters import ImageExporter, SVGExporter
+
+        item = self._plot_widget.getPlotItem()
+        rect = item.sceneBoundingRect()
+        w = max(1, int(round(rect.width() * scale)))
+        line_h = int(round(WB_SAVE_FOOTER_PX * scale))
+        pad = int(round(8 * scale))
+        font_px = max(1, int(round(11 * scale)))
+        lines = self.footer_lines(footer, w - 2 * pad, font_px)
+        foot = line_h * len(lines)
+        if str(path).lower().endswith(".svg"):
+            exp = SVGExporter(item)
+            exp.parameters()["width"] = w
+            svg = exp.export(toBytes=True).decode("utf-8")
+            m = _re.search(r'viewBox\s*="0 0 (\d+) (\d+)"', svg)
+            if m is None:
+                raise RuntimeError("the drawing has no viewBox")
+            sw, sh = int(m.group(1)), int(m.group(2))
+            total = sh + foot
+            svg = (svg[:m.start()]
+                   + f'width="{sw}" height="{total}" '
+                     f'viewBox="0 0 {sw} {total}"'
+                   + svg[m.end():])
+            text = "".join(
+                f'<text x="{pad}" y="{sh + line_h * (i + 0.5):.1f}" '
+                f'dominant-baseline="middle" fill="#cccccc" '
+                f'font-family="sans-serif" font-size="{font_px}">'
+                f'{_html.escape(line)}</text>\n'
+                for i, line in enumerate(lines))
+            cut = svg.rfind("</svg>")
+            svg = svg[:cut] + text + svg[cut:]
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(svg)
+            return str(path)
+        exp = ImageExporter(item)
+        exp.parameters()["width"] = w
+        img = exp.export(toBytes=True)
+        out = QImage(img.width(), img.height() + foot,
+                     QImage.Format.Format_ARGB32)
+        out.fill(QColor(_WB_BG))
+        painter = QPainter(out)
+        try:
+            painter.drawImage(0, 0, img)
+            font = QFont(painter.font())
+            font.setPixelSize(font_px)
+            painter.setFont(font)
+            painter.setPen(QColor("#cccccc"))
+            for i, line in enumerate(lines):
+                painter.drawText(QRect(pad, img.height() + i * line_h,
+                                       max(1, out.width() - 2 * pad), line_h),
+                                 int(Qt.AlignVCenter | Qt.AlignLeft), line)
+        finally:
+            painter.end()
+        if not out.save(str(path), "PNG"):
+            raise OSError(f"could not write {path}")
+        return str(path)
 
     def _wb_on_type_button(self, button):
         """A segmented button drives the (hidden) plot-type combo."""
@@ -2131,6 +2611,10 @@ class QCPlotWidget(QWidget):
 
         etype = event.type()
 
+        if etype == QEvent.Leave and self._wb_extras():
+            # the mouse left the plot: no tip for where it rested before
+            self._wb_hover_stop()
+
         # Right-click anywhere clears selection (works even without lasso mode)
         if etype == QEvent.MouseButtonPress and event.button() == Qt.RightButton:
             if self._selected_indices:
@@ -2149,6 +2633,19 @@ class QCPlotWidget(QWidget):
             # Start a new lasso
             self._lasso_points.clear()
             self._selection_lasso.reset()
+            self._lasso_mode = "replace"
+            if self._wb_extras():
+                # The keys held at the press decide for the whole drag:
+                # Ctrl adds; Alt (or Ctrl+Shift, as a window manager may
+                # keep Alt+drag) removes; none replaces.
+                mods = event.modifiers()
+                ctrl = bool(mods & Qt.ControlModifier)
+                alt = bool(mods & Qt.AltModifier)
+                shift = bool(mods & Qt.ShiftModifier)
+                if alt or (ctrl and shift):
+                    self._lasso_mode = "remove"
+                elif ctrl:
+                    self._lasso_mode = "add"
             pt = (view_pos.x(), view_pos.y())
             self._lasso_points.append(pt)
             self._selection_lasso.add_point(*pt)
@@ -2185,6 +2682,9 @@ class QCPlotWidget(QWidget):
 
         x_data, y_data = self._get_scatter_coords()
 
+        mode = self._lasso_mode if self._wb_extras() else "replace"
+        self._lasso_mode = "replace"
+        self.last_lasso_delta = None
         if x_data is None or len(self._lasso_points) < 3:
             self._selection_lasso.reset()
             self._lasso_points.clear()
@@ -2199,9 +2699,31 @@ class QCPlotWidget(QWidget):
         inside = mpl_path.contains_points(points)
 
         n_scatter = len(self._scatter_label_ids)
-        self._selected_indices = set(
+        inside_pos = set(
             int(i) for i in np.where(inside)[0] if int(i) < n_scatter
         )
+        self.last_lasso_delta = None
+        if mode in ("add", "remove"):
+            # In label ids, over what is highlighted now (a lasso, a legend
+            # pick, a click or a kept selection), mapped back to the dots
+            # the way highlight_labels matches them.
+            before = set(self.selected_label_ids())
+            lassoed = {int(self._scatter_label_ids[i]) for i in inside_pos}
+            after = (before | lassoed if mode == "add"
+                     else before - lassoed)
+            self._selected_indices = {
+                i for i, lid in enumerate(self._scatter_label_ids)
+                if int(lid) in after}
+            shown = tuple(sorted({int(self._scatter_label_ids[i])
+                                  for i in self._selected_indices}))
+            if mode == "add":
+                self.last_lasso_delta = ("added", len(lassoed - before),
+                                         shown)
+            else:
+                self.last_lasso_delta = ("removed", len(lassoed & before),
+                                         shown)
+        else:
+            self._selected_indices = inside_pos
         self._clicked_df_index = None  # lasso overrides single-click
         self._selection_lasso.reset()
         self._lasso_points.clear()
@@ -2487,11 +3009,8 @@ class QCPlotWidget(QWidget):
 
         plot_type = self.plot_type_combo.currentText()
         if plot_type == "Scatter":
-            feat_x = self._feature_x_combo.currentText()
-            feat_y = self._feature_y_combo.currentText()
-            if feat_x in self._df.columns and feat_y in self._df.columns:
-                x = self._df[feat_x].values.astype(np.float64)
-                y = self._df[feat_y].values.astype(np.float64)
+            x, y = self._axis_values()
+            if x is not None:
                 if ghost_mask is not None:
                     active = ~ghost_mask
                     x, y = x[active], y[active]
@@ -2547,10 +3066,14 @@ class QCPlotWidget(QWidget):
             known = [c for c in NUMERIC_FEATURES if c in self._df.columns]
             known_set = set(known)
             # Exclude non-feature columns
+            from packages.epicycle_io.regions import BOOKKEEPING_COLUMNS
             _EXCLUDE = {"label", "patch_name", "stack_name", "label_status",
                         "feature_state", "qc_tier",
                         # a label number of the other run, not a feature
-                        "match_id"}
+                        "match_id",
+                        # the region table's centroids, voxel / µm³
+                        # volumes and boxes
+                        *BOOKKEEPING_COLUMNS}
             extra = [
                 c for c in self._df.select_dtypes(include="number").columns
                 if c not in known_set
@@ -2701,6 +3224,11 @@ class QCPlotWidget(QWidget):
         self._plot_widget.addItem(self._selection_lasso, ignoreBounds=True)
         self._scatter_label_ids.clear()
         self._scatter_to_df_index.clear()
+        if self._wb_extras():
+            self._wb_axis_cache = None
+            self._wb_axis_scales = {"bottom": ("raw", 0.0),
+                                    "left": ("raw", 0.0)}
+            self._wb_set_axis_units(None)
 
         # Reset axis ticks — Violin sets custom category ticks that persist
         for axis_name in ("bottom", "left"):
@@ -3303,8 +3831,7 @@ class QCPlotWidget(QWidget):
         if feat_x not in self._df.columns or feat_y not in self._df.columns:
             return
 
-        x_all = self._df[feat_x].values.astype(np.float64)
-        y_all = self._df[feat_y].values.astype(np.float64)
+        x_all, y_all = self._axis_values()
 
         # Separate ghost (deleted/superseded) from active points.
         ghost_mask = self._get_ghost_mask()
@@ -3339,11 +3866,15 @@ class QCPlotWidget(QWidget):
 
         if self._density_btn.isChecked():
             self._draw_density_contours(x, y)
+        if self._wb_extras():
+            self._wb_set_axis_units(self._wb_axis_scales)
         self._plot_widget.setLabel(
-            "bottom", feat_x, **{"color": "#999", "font-size": "10px"},
+            "bottom", self._wb_axis_title(feat_x, "bottom"),
+            **{"color": "#999", "font-size": "10px"},
         )
         self._plot_widget.setLabel(
-            "left", feat_y, **{"color": "#999", "font-size": "10px"},
+            "left", self._wb_axis_title(feat_y, "left"),
+            **{"color": "#999", "font-size": "10px"},
         )
 
     def _get_pca_projection(self) -> np.ndarray:
@@ -4158,6 +4689,15 @@ class QCPlotWidget(QWidget):
         """Handle click on scatter/PCA (nearest point) or histogram bar."""
         if self._df is None:
             return
+        # a click is no lasso: the host never reads an older lasso's note
+        self.last_lasso_delta = None
+        if self._wb_extras() and event.double():
+            # A double-click on a dot (Lasso on or off) names its label.
+            idx = self._wb_nearest_dot(event.scenePos())
+            if idx is not None:
+                self.dot_double_clicked.emit(
+                    int(self._scatter_label_ids[idx]))
+            return
         # In lasso select mode, the event filter handles everything
         if self._select_btn.isChecked() and not (
                 self._wb_violin_on()
@@ -4187,11 +4727,19 @@ class QCPlotWidget(QWidget):
         if x_data is None:
             return
 
-        # Normalize distances by axis range
-        x_range = x_data.max() - x_data.min() if x_data.max() > x_data.min() else 1.0
-        y_range = y_data.max() - y_data.min() if y_data.max() > y_data.min() else 1.0
-        dist = ((x_data - mx) / x_range) ** 2 + ((y_data - my) / y_range) ** 2
-        nearest_idx = int(np.argmin(dist))
+        if self._wb_extras():
+            # Step 4: only a dot within a few screen pixels is picked; a
+            # click on empty ground changes nothing.
+            nearest = self._wb_nearest_dot(pos)
+            if nearest is None:
+                return
+            nearest_idx = int(nearest)
+        else:
+            # Normalize distances by axis range
+            x_range = x_data.max() - x_data.min() if x_data.max() > x_data.min() else 1.0
+            y_range = y_data.max() - y_data.min() if y_data.max() > y_data.min() else 1.0
+            dist = ((x_data - mx) / x_range) ** 2 + ((y_data - my) / y_range) ** 2
+            nearest_idx = int(np.argmin(dist))
         label_id = self._scatter_label_ids[nearest_idx]
 
         # Store the clicked row index for get_selected_df_indices().

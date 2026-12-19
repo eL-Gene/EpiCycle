@@ -21,7 +21,15 @@ from typing import Dict, Optional
 import numpy as np
 import pandas as pd
 from qtpy.QtCore import QEvent, Qt, QTimer, Signal
-from qtpy.QtGui import QBrush, QColor, QFont, QKeySequence, QPainter, QPixmap
+from qtpy.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QFontMetrics,
+    QKeySequence,
+    QPainter,
+    QPixmap,
+)
 from qtpy.QtWidgets import (
     QAbstractItemView,
     QAbstractScrollArea,
@@ -71,7 +79,7 @@ _FEATURE_CATEGORIES = {
     "bbox_volume": "Morphology",
     "compactness": "Morphology",
     "fill_ratio": "Morphology",
-    # Shape / orientation
+    # Shape (proportions, the fitted ellipsoid and its inertia values)
     "sphericity": "Shape",
     "aspect_ratio": "Shape",
     "z_span": "Shape",
@@ -79,12 +87,17 @@ _FEATURE_CATEGORIES = {
     "xy_elongation": "Shape",
     "ellipsoid_solidity": "Shape",
     "discrete_compactness": "Shape",
-    "major_axis_z_angle": "Shape",
     "inertia_elongation": "Shape",
     "inertia_flatness": "Shape",
     "axis_major_length": "Shape",
     "axis_minor_length": "Shape",
-    # Orientation (principal axis directions + eigenvalues)
+    "inertia_eigval_major": "Shape",
+    "inertia_eigval_mid": "Shape",
+    "inertia_eigval_minor": "Shape",
+    "solidity": "Shape",
+    "true_sphericity": "Shape",
+    # Orientation (principal axis directions and the long axis's tilt)
+    "major_axis_z_angle": "Orientation",
     "major_axis_z": "Orientation",
     "major_axis_y": "Orientation",
     "major_axis_x": "Orientation",
@@ -94,14 +107,9 @@ _FEATURE_CATEGORIES = {
     "minor_axis_z": "Orientation",
     "minor_axis_y": "Orientation",
     "minor_axis_x": "Orientation",
-    "inertia_eigval_major": "Orientation",
-    "inertia_eigval_mid": "Orientation",
-    "inertia_eigval_minor": "Orientation",
     # Surface
     "surface_area": "Surface",
-    "true_sphericity": "Surface",
     "roughness": "Surface",
-    "solidity": "Surface",
     # NOTE: Intensity and Membrane categories removed from Step 4.
     # These features are now computed per-channel via compute_channel_intensity
     # (11 features each). Dynamic channel categorization in _rebuild_table()
@@ -133,11 +141,11 @@ _FEATURE_CATEGORIES = {
     "mean_neighbor_size_ratio": "Neighbors",
     "neighbor_size_cv": "Neighbors",
     "contact_weighted_neighbor_size_ratio": "Neighbors",
-    # Z-stratified topology
-    "basal_neighbor_count": "Topology",
-    "apical_neighbor_count": "Topology",
-    "neighbor_z_turnover": "Topology",
-    "neighbor_persistence_ratio": "Topology",
+    # Neighbor layers (the neighbours from the object's bottom to its top)
+    "basal_neighbor_count": "Neighbor layers",
+    "apical_neighbor_count": "Neighbor layers",
+    "neighbor_z_turnover": "Neighbor layers",
+    "neighbor_persistence_ratio": "Neighbor layers",
     # Skeleton
     "skeleton_branches": "Skeleton",
     "skeleton_nodes": "Skeleton",
@@ -174,7 +182,7 @@ _MATCH_CATEGORY = "Overlap with other run"
 
 _CATEGORY_ORDER = [
     "Morphology", "Shape", "Orientation", "Surface",
-    "Probability", "Neighbors", "Topology", _MATCH_CATEGORY, "Skeleton",
+    "Probability", "Neighbors", "Neighbor layers", _MATCH_CATEGORY, "Skeleton",
     "Cross-Section", "Composites", "Position",
 ]
 
@@ -262,7 +270,7 @@ _FEATURE_DESCRIPTIONS = {
     "mean_neighbor_size_ratio": "Cell volume / mean neighbor volume. >2 = merge, <0.5 = fragment.",
     "neighbor_size_cv": "CV of neighbor volumes. High = boundary between different-sized populations.",
     "contact_weighted_neighbor_size_ratio": "Size ratio weighted by contact area. Emphasizes true neighbors.",
-    # Topology
+    # Neighbor layers
     "basal_neighbor_count": "Distinct neighbors in bottom third of Z-range.",
     "apical_neighbor_count": "Distinct neighbors in top third of Z-range.",
     "neighbor_z_turnover": "1 − |basal∩apical|/|basal∪apical|. 0 = same neighbors, 1 = completely different.",
@@ -369,6 +377,23 @@ _GOOD_GREEN = "#50C878"
 #: The mockup's grey for unassigned (its plot colour is B3b's).
 _UNASSIGNED_GREY = "#8b909a"
 
+#: The dock's small secondary button (All, None, Unmark, Undo, the Cells
+#: tab's ◀ ▶).
+_SMALL_BTN_STYLE = """
+            QPushButton {
+                background: rgba(255, 255, 255, 0.05);
+                border: 1px solid rgba(255, 255, 255, 0.10);
+                border-radius: 4px; color: #cccccc;
+                padding: 4px 10px; font-size: 10px;
+            }
+            QPushButton:hover { background: rgba(255, 255, 255, 0.10); }
+            QPushButton:checked {
+                background: rgba(106, 191, 105, 0.25);
+                border-color: rgba(106, 191, 105, 0.50); color: #ffffff;
+            }
+            QPushButton:disabled { color: #666666; }
+        """
+
 # Sparkline dimensions (a 46 x 16 sparkline)
 _SPARK_W = 46
 _SPARK_H = 16
@@ -426,8 +451,17 @@ def render_sparkline(
     bg_color: str = _BG_CONTENT,
     width: int = _SPARK_W,
     height: int = _SPARK_H,
+    selection=None,
+    edges=None,
+    mark_color: str = "#ffffff",
 ) -> QPixmap:
     """Render a mini histogram as a QPixmap.
+
+    With ``selection`` (``(median, q1, q3[, n])`` of the selected cells, in
+    the same values as the histogram) and the histogram's bin ``edges``, a
+    1 px tick is drawn at the median and a 2 px bar along the middle half
+    under it (the bar only when more than one cell is selected), placed on
+    the bars' own pixels.
 
     Parameters
     ----------
@@ -469,8 +503,425 @@ def render_sparkline(
         y = height - bar_h - 1
         painter.drawRect(x, y, max(1, bar_w - padding), bar_h)
 
+    if selection is not None and edges is not None and len(edges) >= 2:
+        _draw_selection_mark(painter, selection, edges,
+                             drawn=n_bins * bar_w, height=height,
+                             color=mark_color)
     painter.end()
     return pixmap
+
+
+def sparkline_x(value: float, edges, drawn: int) -> int:
+    """The pixel column of *value* on a sparkline whose bars span the
+    first *drawn* pixels from ``edges[0]`` to ``edges[-1]``."""
+    lo, hi = float(edges[0]), float(edges[-1])
+    if not np.isfinite(value) or hi <= lo:
+        return 0
+    x = int(np.floor((float(value) - lo) / (hi - lo) * drawn))
+    return max(0, min(drawn - 1, x))
+
+
+def _draw_selection_mark(painter, selection, edges, *, drawn, height, color):
+    med, q1, q3 = (float(v) for v in tuple(selection)[:3])
+    n = int(selection[3]) if len(tuple(selection)) > 3 else 2
+    if not np.isfinite(med):
+        return
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QBrush(QColor(color)))
+    painter.drawRect(sparkline_x(med, edges, drawn), 0, 1, height - 3)
+    if n > 1 and np.isfinite(q1) and np.isfinite(q3):
+        x1 = sparkline_x(q1, edges, drawn)
+        x2 = sparkline_x(q3, edges, drawn)
+        painter.drawRect(x1, height - 2, max(1, x2 - x1 + 1), 2)
+
+
+# ---------------------------------------------------------------------------
+# The Features tab's own small widgets: the find box, a group's tick box
+# ---------------------------------------------------------------------------
+
+from qtpy.QtCore import QRect  # noqa: E402
+from qtpy.QtWidgets import (  # noqa: E402
+    QLineEdit,
+    QStyle,
+    QStyleOptionViewItem,
+    QToolTip,
+)
+
+
+class _FindEdit(QLineEdit):
+    """The find box.  Esc clears it while it holds text, and takes the key
+    before the dock's own Esc (which clears the cell selection) can."""
+
+    def event(self, e):  # noqa: D401
+        if (e.type() == QEvent.ShortcutOverride
+                and e.key() == Qt.Key_Escape and self.text()):
+            e.accept()
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e):  # noqa: N802
+        if e.key() == Qt.Key_Escape and self.text():
+            self.clear()
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
+
+class _FeatureTable(QTableWidget):
+    """The feature table; the dock may take a key before Qt does.  It
+    knows the row under the mouse (``hover_row``, -1 for none): a feature
+    row shows its pin star while the mouse is anywhere on it.
+
+    A left click on a star is the table's own: the press, the release and
+    a double-click there never reach Qt's item view, so the click neither
+    selects the row nor reaches ``cellClicked`` (the detail panel and the
+    gate stay as they are).  The release over the same star says
+    ``star_clicked``."""
+
+    #: A click on the pin star of the named feature.
+    star_clicked = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._key_handler = None
+        self._star_press = None
+        self.hover_row = -1
+        self.setMouseTracking(True)
+        self.viewport().setMouseTracking(True)
+        # a wheel scroll moves the rows under a still mouse
+        self.verticalScrollBar().valueChanged.connect(
+            self._hover_from_cursor)
+
+    def _set_hover_row(self, row: int) -> None:
+        if row != self.hover_row:
+            self.hover_row = row
+            self.viewport().update()
+
+    def _hover_from_cursor(self, *_):
+        from qtpy.QtGui import QCursor
+
+        pos = self.viewport().mapFromGlobal(QCursor.pos())
+        inside = self.viewport().rect().contains(pos)
+        self._set_hover_row(self.rowAt(pos.y()) if inside else -1)
+
+    @staticmethod
+    def _pos(e):
+        return e.position().toPoint() if hasattr(e, "position") else e.pos()
+
+    def star_at(self, pos):
+        """The feature whose pin star is at *pos* (viewport coordinates),
+        or None."""
+        index = self.indexAt(pos)
+        if not index.isValid() or not index.data(PIN_ROLE):
+            return None
+        delegate = self.itemDelegateForColumn(index.column())
+        if not hasattr(delegate, "pin_rect"):
+            return None
+        opt = QStyleOptionViewItem()
+        opt.initFrom(self)
+        opt.widget = self
+        opt.rect = self.visualRect(index)
+        rect = delegate.pin_rect(opt, index)
+        if rect is None or not rect.contains(pos):
+            return None
+        return str(index.data(PIN_ROLE))
+
+    def mousePressEvent(self, e):  # noqa: N802
+        if e.button() == Qt.LeftButton:
+            feat = self.star_at(self._pos(e))
+            if feat is not None:
+                self._star_press = feat
+                e.accept()
+                return
+        self._star_press = None
+        super().mousePressEvent(e)
+
+    def mouseDoubleClickEvent(self, e):  # noqa: N802
+        # the second press of a double-click on a star is a second click
+        self.mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):  # noqa: N802
+        feat, self._star_press = self._star_press, None
+        if feat is not None:
+            if (e.button() == Qt.LeftButton
+                    and self.star_at(self._pos(e)) == feat):
+                self.star_clicked.emit(feat)
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+    def mouseMoveEvent(self, e):  # noqa: N802
+        pos = self._pos(e)
+        self._set_hover_row(self.rowAt(pos.y()))
+        if self._star_press is not None:
+            return          # a drag from a star selects nothing
+        super().mouseMoveEvent(e)
+
+    def viewportEvent(self, e):  # noqa: N802
+        if e.type() == QEvent.Leave:
+            self._set_hover_row(-1)
+        return super().viewportEvent(e)
+
+    def set_key_handler(self, handler) -> None:
+        self._key_handler = handler
+
+    def keyPressEvent(self, e):  # noqa: N802
+        handler = self._key_handler
+        if handler is not None and handler(e):
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
+
+from qtpy.QtWidgets import QStyledItemDelegate  # noqa: E402
+
+#: The name cell's role holding its odd-value tag (" · 2 odd").
+ODD_TAG_ROLE = int(Qt.UserRole) + 7
+#: The name cell's role holding the feature a pin star pins (feature rows
+#: only; a group header has none).
+PIN_ROLE = int(Qt.UserRole) + 8
+#: The name cell's role: True when the feature is pinned.
+PINNED_ROLE = int(Qt.UserRole) + 9
+#: The pin star's room at the right of the name cell, in pixels.
+PIN_W = 16
+
+
+class _NameDelegate(QStyledItemDelegate):
+    """Paints a feature name as Qt does, then its odd-value tag (when it
+    has one) after the name, in amber.  A name too long for the cell
+    loses its middle (an ellipsis), never the tag.  A feature row keeps
+    room at its right for the pin star: ★ when the feature is pinned, ☆
+    while the mouse is on the row; the table takes a click on the star
+    (``_FeatureTable.star_clicked``)."""
+
+    def glyph(self, index) -> str:
+        """The star the name cell shows now ("" for none)."""
+        if not index.isValid() or not index.data(PIN_ROLE):
+            return ""
+        if index.data(PINNED_ROLE):
+            return T.PIN_ON
+        table = self.parent()
+        if getattr(table, "hover_row", -1) == index.row():
+            return T.PIN_OFF
+        return ""
+
+    @staticmethod
+    def _text_rect(option):
+        widget = option.widget
+        style = widget.style() if widget is not None else None
+        if style is not None:
+            return style.subElementRect(QStyle.SE_ItemViewItemText, option,
+                                        widget)
+        return option.rect.adjusted(4, 0, -4, 0)
+
+    def pin_rect(self, option, index):
+        """Where the star sits in the cell (view coordinates), or None for
+        a row without one."""
+        if not index.isValid() or not index.data(PIN_ROLE):
+            return None
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        rect = self._text_rect(opt)
+        return QRect(rect.right() - PIN_W + 1, option.rect.top(), PIN_W,
+                     option.rect.height())
+
+    @staticmethod
+    def layout(option, text: str, tag: str, reserve: int = 0):
+        """``(shown_name, tag_x, rect)``: the name as it fits beside the
+        whole tag (and ``reserve`` pixels kept free at the right), and
+        where the tag starts (None without a style)."""
+        widget = option.widget
+        style = widget.style() if widget is not None else None
+        fm = option.fontMetrics
+        if style is not None:
+            rect = style.subElementRect(QStyle.SE_ItemViewItemText, option,
+                                        widget)
+            margin = style.pixelMetric(QStyle.PM_FocusFrameHMargin, None,
+                                       widget) + 1
+        else:
+            rect, margin = option.rect.adjusted(4, 0, -4, 0), 0
+        room = (rect.width() - 2 * margin - fm.horizontalAdvance(tag)
+                - int(reserve))
+        shown = text
+        if fm.horizontalAdvance(text) > room:
+            shown = fm.elidedText(text, Qt.ElideMiddle, max(0, room))
+        x = rect.left() + margin + fm.horizontalAdvance(shown)
+        return shown, x, rect
+
+    def paint(self, painter, option, index):  # noqa: D401
+        tag = str(index.data(ODD_TAG_ROLE) or "")
+        pin_row = bool(index.data(PIN_ROLE))
+        if not tag and not pin_row:
+            super().paint(painter, option, index)
+            return
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        # a feature row always keeps the star's room: the name never
+        # moves when the star comes and goes
+        reserve = PIN_W if pin_row else 0
+        shown, x, rect = self.layout(opt, str(opt.text or ""), tag, reserve)
+        opt.text = shown
+        widget = opt.widget
+        style = widget.style() if widget is not None else None
+        if style is not None:
+            style.drawControl(QStyle.CE_ItemViewItem, opt, painter, widget)
+        else:
+            super().paint(painter, option, index)
+        star = self.glyph(index)
+        painter.save()
+        try:
+            painter.setFont(option.font)
+            if tag:
+                painter.setPen(QColor(_AMBER))
+                painter.drawText(rect.adjusted(x - rect.left(), 0, 0, 0),
+                                 int(Qt.AlignLeft | Qt.AlignVCenter), tag)
+            if star:
+                painter.setPen(QColor(_ACCENT if star == T.PIN_ON
+                                      else _TEXT_DIM))
+                painter.drawText(self.pin_rect(option, index),
+                                 int(Qt.AlignCenter), star)
+        finally:
+            painter.restore()
+
+    @staticmethod
+    def _event_pos(event):
+        return (event.position().toPoint() if hasattr(event, "position")
+                else event.pos())
+
+    def editorEvent(self, event, model, option, index):  # noqa: N802
+        """A mouse event on the star never edits through it (the table
+        takes the star's clicks before the view sees them)."""
+        kind = event.type()
+        if kind in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+                    QEvent.MouseButtonDblClick):
+            rect = self.pin_rect(option, index)
+            if (rect is not None and event.button() == Qt.LeftButton
+                    and rect.contains(self._event_pos(event))):
+                return True
+        return super().editorEvent(event, model, option, index)
+
+    def helpEvent(self, event, view, option, index):  # noqa: N802
+        """The star's own tooltip over the star; the cell's elsewhere."""
+        if event is not None and event.type() == QEvent.ToolTip:
+            rect = self.pin_rect(option, index)
+            if rect is not None and rect.contains(event.pos()):
+                QToolTip.showText(event.globalPos(), T.PIN_TIP, view, rect)
+                return True
+        return super().helpEvent(event, view, option, index)
+
+
+#: A rich tooltip's longest line, in characters.
+TIP_LINE_CHARS = 60
+
+
+def wrapped_tip(head_lines, body: str, width: int = TIP_LINE_CHARS) -> str:
+    """A rich-text tooltip: ``head_lines`` (each wrapped), an empty line,
+    then ``body`` wrapped; no line longer than ``width`` characters."""
+    import html as _html
+    import textwrap
+
+    def wrap(text):
+        return [_html.escape(ln) for ln in textwrap.wrap(
+            str(text), width, break_long_words=True,
+            break_on_hyphens=False)] or [""]
+
+    head = [ln for t in head_lines for ln in wrap(t)]
+    return ("<qt><p style='white-space:pre'>" + "<br>".join(head)
+            + "<br><br>" + "<br>".join(wrap(body)) + "</p></qt>")
+
+
+#: The group header's tick box widget: the 16 px box and its margins.
+HEADER_BOX_MIN_W = 22
+
+
+class _HeaderBox(QWidget):
+    """The tick box in a group header's first cell: ticked, partly ticked
+    or unticked from the group's rows, painted the way the table paints a
+    feature row's box.  A click on it ticks or unticks the group; it never
+    folds (the fold is a click on the header's words)."""
+
+    clicked = Signal(str)
+
+    def __init__(self, category: str, table, parent=None):
+        super().__init__(parent)
+        self._category = category
+        self._table = table
+        self._state = Qt.Unchecked
+        self._pressed = False
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        # the table places a cell widget inside the item's padding, which
+        # leaves less than the 16 px box and its margins: the box would be
+        # cut on its right (the geometry the table sets is held to this)
+        self.setMinimumWidth(HEADER_BOX_MIN_W)
+
+    @property
+    def category(self) -> str:
+        return self._category
+
+    def check_state(self):
+        return self._state
+
+    def set_check_state(self, state) -> None:
+        if state != self._state:
+            self._state = state
+            self.update()
+
+    def _cell_rect(self):
+        """The whole cell, in this widget's own coordinates (the table
+        places a cell widget inside the item's padding)."""
+        table = self._table
+        index = table.indexAt(self.geometry().center())
+        if not index.isValid():
+            return self.rect()
+        return table.visualRect(index).translated(-self.x(), -self.y())
+
+    def _option(self) -> QStyleOptionViewItem:
+        opt = QStyleOptionViewItem()
+        opt.initFrom(self._table)
+        opt.rect = self._cell_rect()
+        opt.features |= QStyleOptionViewItem.HasCheckIndicator
+        opt.checkState = self._state
+        return opt
+
+    def indicator_rect(self):
+        opt = self._option()
+        return self._table.style().subElementRect(
+            QStyle.SE_ItemViewItemCheckIndicator, opt, self._table)
+
+    def paintEvent(self, event):  # noqa: N802
+        opt = self._option()
+        opt.rect = self.indicator_rect()
+        opt.state |= {Qt.Checked: QStyle.State_On,
+                      Qt.PartiallyChecked: QStyle.State_NoChange}.get(
+                          self._state, QStyle.State_Off)
+        painter = QPainter(self)
+        try:
+            self._table.style().drawPrimitive(
+                QStyle.PE_IndicatorItemViewItemCheck, opt, painter,
+                self._table)
+        finally:
+            painter.end()
+
+    def mousePressEvent(self, e):  # noqa: N802
+        if e.button() == Qt.LeftButton:
+            self._pressed = True
+            e.accept()
+        else:
+            e.ignore()
+
+    def mouseDoubleClickEvent(self, e):  # noqa: N802
+        e.accept()
+
+    def mouseReleaseEvent(self, e):  # noqa: N802
+        if self._pressed and e.button() == Qt.LeftButton:
+            self._pressed = False
+            pos = (e.position().toPoint() if hasattr(e, "position")
+                   else e.pos())
+            if self.rect().contains(pos):
+                self.clicked.emit(self._category)
+            e.accept()
+        else:
+            e.ignore()
 
 
 def skew_look(value: float) -> tuple:
@@ -509,6 +960,21 @@ WORKBENCH_PLOT_TEXTS = {
     "UNMARKED_WORD": T.UNMARKED_WORD,
     "GROUP_WORD": T.GROUP_WORD,
     "NOISE_WORD": T.NOISE_WORD,
+    # "QC status" only on a table that has the column (none of Step 4's
+    # does: it painted every cell grey).
+    "QC_STATUS_NEEDS_COLUMN": True,
+    "VIOLIN_NO_VALUES": T.VIOLIN_NO_VALUES,
+    # Step 4's plot additions (the hover, the lasso keys, the far click,
+    # Rescaled, the double-click): a key only this table carries, so the
+    # plot Step 3 builds from the same widget gains none of them.
+    "WB_EXTRAS": True,
+    "TIP_DOT_HEAD": T.TIP_DOT_HEAD,
+    "TIP_DOT_HEAD_NO_GROUP": T.TIP_DOT_HEAD_NO_GROUP,
+    "TIP_DOT_AXES": T.TIP_DOT_AXES,
+    "TIP_DOT_COLOUR": T.TIP_DOT_COLOUR,
+    "RESCALED_BTN": T.RESCALED_BTN,
+    "RESCALED_TIP": T.RESCALED_TIP,
+    "AXIS_SCALE_WORD": T.AXIS_SCALE_WORD,
 }
 
 #: The Rescale combo's words (the mockup's XF_LABEL); the item DATA stays
@@ -616,7 +1082,8 @@ class _KeyButton(QPushButton):
         return self.sizeHint()
 
 
-def _key_button(text: str, key: str, parent, fg: str) -> QPushButton:
+def _key_button(text: str, key: str, parent, fg: str,
+                px: int = 11) -> QPushButton:
     """A button whose key letter is drawn dimmed after its word (mockup
     "Mark good  G").  The word and the letter are child labels that let the
     mouse through, so the button clicks as any button does."""
@@ -625,7 +1092,7 @@ def _key_button(text: str, key: str, parent, fg: str) -> QPushButton:
     lay.setContentsMargins(12, 0, 12, 0)
     lay.setSpacing(6)
     word = QLabel(text, btn)
-    word.setStyleSheet(f"font-weight: bold; font-size: 11px;"
+    word.setStyleSheet(f"font-weight: bold; font-size: {px}px;"
                        f" background: transparent; color: {fg};")
     letter = QLabel(key, btn)
     letter.setStyleSheet("font-size: 11px; background: transparent;"
@@ -637,6 +1104,7 @@ def _key_button(text: str, key: str, parent, fg: str) -> QPushButton:
     btn._epicycle_word = word
     btn._epicycle_key = letter
     btn._epicycle_fg = fg
+    btn._epicycle_px = px
     return btn
 
 
@@ -647,8 +1115,9 @@ def _key_button_enable(btn, enabled: bool):
     fg = getattr(btn, "_epicycle_fg", "#dddddd") if enabled else "#6f6f6f"
     key = ("rgba(255, 255, 255, 0.55)" if enabled
            else "rgba(255, 255, 255, 0.25)")
+    px = getattr(btn, "_epicycle_px", 11)
     btn._epicycle_word.setStyleSheet(
-        f"font-weight: bold; font-size: 11px; background: transparent;"
+        f"font-weight: bold; font-size: {px}px; background: transparent;"
         f" color: {fg};")
     btn._epicycle_key.setStyleSheet(
         f"font-size: 11px; background: transparent; color: {key};"
@@ -796,6 +1265,22 @@ class _LoadingsHeader(QHeaderView):
         painter.restore()
 
 
+#: The loadings table shows at most this many rows; the rest scroll.
+LOADINGS_VISIBLE_ROWS = 10
+
+
+class _LoadingsTable(QTableWidget):
+    """The loadings table: scrolls its own rows, and at its top or end a
+    wheel turn passes to the page around it."""
+
+    def wheelEvent(self, event):  # noqa: N802
+        from napari_epicycle.segmentation._workbench_cells import (
+            pass_wheel_at_ends,
+        )
+        if not pass_wheel_at_ends(self, event):
+            super().wheelEvent(event)
+
+
 def _heading(title: str, desc: str, parent) -> QLabel:
     """A form section heading: bold title, dim description on the line."""
     lab = QLabel(parent)
@@ -834,6 +1319,19 @@ class AnalysisControlsWidget(QWidget):
     #: in B3b.
     stop_map_requested = Signal()
     sync_viewer_toggled = Signal(bool)  # sync viewer colors checkbox
+    #: The ticked set changed (any way: a box, a group, Defaults, a restore).
+    feature_ticks_changed = Signal()
+    #: The Cells tab picked label ids (Typical, Similar, one step of
+    #: ◀ ▶: the bool); the controller selects them.
+    cells_pick_requested = Signal(object, bool)
+    #: ◎ Go to on the card.
+    go_to_requested = Signal()
+    #: A "select label N" link (the Map tab's odd-value line).
+    select_label_requested = Signal(int)
+    #: The Cells tab came to the front (a waiting comparison starts).
+    cells_tab_shown = Signal()
+    #: A pin or an unpin by the user: the pinned feature names, in order.
+    pins_changed = Signal(list)
 
     # Column indices
     COL_CHECK = 0
@@ -853,10 +1351,20 @@ class AnalysisControlsWidget(QWidget):
         "_pca_stale_label", "_maps_old_label", "_map_error_label",
         "_seed_off_label", "_gate_status", "sel_chips_label",
         "_pca_excluded_label", "_map_why_label", "_groups_why_label",
+        "find_count_label", "find_none_label", "selection_key_label",
+        "_detail_raw_label", "_odd_map_label",
     )
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        #: Per feature: (count, ids) of values far outside the rest; the
+        #: Features tab fills it, the Map tab reads it.
+        self.odd_values: dict = {}
+        # the kind word when a segmentation names none (lowercase)
+        self._kind_word = "objects"
+        self._stack_word = ""
+        self._units = ("", "")
+        self._spacing_known = None
         self.setWindowTitle(T.WB_WINDOW_TITLE)
         self._feature_names: list = []
         self._selected_features: set = set()
@@ -867,12 +1375,18 @@ class AnalysisControlsWidget(QWidget):
         self._raw_data: Dict[str, np.ndarray] = {}  # feature -> raw values
         self._transforms: Dict[str, str] = {}  # feature -> current method
         self._source_df = None  # for correlation computation
+        self._all_labels = None
         self._wide = False
         self._pca_result = None
         self._embeddings_stale = False
         self._status_base_text = ""
         self._spark_hist: Dict[str, dict] = {}  # feature -> rescaled histogram
         self._collapsed: set = set()  # folded categories (W1-3)
+        # the pinned features (the workspace's, in pin order): listed again
+        # in the table's first group
+        self._pin_names: list = []
+        # star clicks waiting for the next event-loop turn, in order
+        self._pending_pins: list = []
         self._pca_excluded_n = 0  # regress-out features left out of the PCA
         # Divider state: reset once, then keep the plot's height.
         self._divider_was_reset = False
@@ -899,6 +1413,8 @@ class AnalysisControlsWidget(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
+        self._root_lay = root
+        self._title_bar_gap = 0
         self.setStyleSheet(f"""
             QWidget {{ background: {_BG}; color: {_TEXT}; }}
             QLabel {{ color: {_TEXT}; font-size: 11px; background: transparent; }}
@@ -926,6 +1442,21 @@ class AnalysisControlsWidget(QWidget):
         self.see_label.setStyleSheet("color: #cccccc; font-size: 12px;")
         self.see_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         see_lay.addWidget(self.see_label, 1)
+        # Save plot…: the shared secondary button (its grey when disabled),
+        # at the row's 12 px and no taller than the row's ``?``, so the row
+        # keeps its height; grey until a plot is drawn.
+        from napari_epicycle.ui_shell.theme import SECONDARY_BTN_STYLE
+
+        self.save_plot_btn = QPushButton(T.SAVE_PLOT_BTN, see_row)
+        self.save_plot_btn.setToolTip(T.SAVE_PLOT_TIP)
+        self.save_plot_btn.setFixedHeight(22)     # the ``?``'s height
+        self.save_plot_btn.setCursor(Qt.PointingHandCursor)
+        self.save_plot_btn.setStyleSheet(
+            SECONDARY_BTN_STYLE
+            + "QPushButton { font-size: 12px; padding: 0px 10px; }")
+        self.save_plot_btn.setEnabled(False)
+        self.save_plot_btn.clicked.connect(self._on_save_plot)
+        see_lay.addWidget(self.save_plot_btn, 0, Qt.AlignVCenter)
         self.sync_viewer_colors_cb = QCheckBox(T.COLOURS_IN_VIEWER, see_row)
         self.sync_viewer_colors_cb.setChecked(True)
         self.sync_viewer_colors_cb.setStyleSheet(
@@ -980,6 +1511,17 @@ class AnalysisControlsWidget(QWidget):
                                            texts=WORKBENCH_PLOT_TEXTS)
         pin_lay.addWidget(self.qc_plot_widget, 1)
         self.qc_plot_widget.stats_changed.connect(self.refresh_see_line)
+        self.qc_plot_widget.stats_changed.connect(
+            self._refresh_save_plot_btn)
+        # (a held selection keeps the count, so a switch to an empty map
+        # may not recount: the switch itself refreshes the button too)
+        self.qc_plot_widget.plot_type_combo.currentIndexChanged.connect(
+            self._refresh_save_plot_btn)
+        from napari_epicycle.segmentation.feature_stats import (
+            apply_transform,
+        )
+        self.qc_plot_widget.set_axis_rescale(self._plot_axis_rescale,
+                                             apply_transform)
         self.qc_plot_widget._color_combo.currentTextChanged.connect(
             self._on_plot_colour_changed)
         self.qc_plot_widget.plot_type_combo.currentIndexChanged.connect(
@@ -1006,6 +1548,16 @@ class AnalysisControlsWidget(QWidget):
         self._groups_scroll = self._tab_scroll()
         self._groups_scroll.setWidget(self._build_groups_tab())
         self._tabs.addTab(self._groups_scroll, T.TAB_GROUPS)
+        # The Cells tab, named by the segmentation's kind word.
+        from napari_epicycle.segmentation._workbench_cells import (
+            CellsTabPage, kind_title,
+        )
+        self._cells_scroll = self._tab_scroll()
+        self.cells_page = CellsTabPage()
+        self.cells_page.pick_requested.connect(self.cells_pick_requested)
+        self._cells_scroll.setWidget(self.cells_page)
+        self._tabs.addTab(self._cells_scroll, kind_title(self._kind_word))
+        self._tabs.currentChanged.connect(self._on_tab_changed)
 
         self._splitter.addWidget(pinned)
         self._splitter.addWidget(self._tabs)
@@ -1034,6 +1586,10 @@ class AnalysisControlsWidget(QWidget):
         self._width_timer.setSingleShot(True)
         self._width_timer.setInterval(0)
         self._width_timer.timeout.connect(self._apply_pending_width)
+        self._title_bar_timer = QTimer(self)
+        self._title_bar_timer.setSingleShot(True)
+        self._title_bar_timer.setInterval(0)
+        self._title_bar_timer.timeout.connect(self._clear_dock_title_bar)
         # W2 (owner live test 2026-10-05): the top pane's minimum is the
         # pinned chrome AT ITS WIDTH plus the plot's floor, recomputed one
         # loop turn after a width change (and on every chrome change, in
@@ -1045,12 +1601,194 @@ class AnalysisControlsWidget(QWidget):
         self._min_timer.setSingleShot(True)
         self._min_timer.setInterval(0)
         self._min_timer.timeout.connect(self._update_pinned_minimum)
-        self._pinned_w = -1
+        self._pin_names_w = -1
         self._pinned.installEventFilter(self)
         self._install_keys()
         self.qc_plot_widget._select_btn.toggled.connect(
             self._on_lasso_toggled)
         self._refresh_action_enables()
+
+    # ── the plot's Rescaled axes and Save plot… ──
+
+    def _plot_axis_rescale(self, feat: str, values) -> tuple:
+        """The plot's Rescaled axes: ``(method, shift)`` of a feature's
+        rescale on the Features tab ("auto" resolved on the column the
+        plot hands in, the whole column); a column the tab does not list
+        keeps its raw values."""
+        from napari_epicycle.fusion_reconstruction._unit_axis import (
+            rescale_shift,
+        )
+        from napari_epicycle.segmentation.feature_stats import (
+            resolve_auto_method,
+        )
+
+        method = self._transforms.get(feat, "raw")
+        if method == "auto":
+            # the rows the Features tab decides on (its own column when it
+            # has one), so the axis says what the tab's "auto" says
+            own = None
+            try:
+                if feat in self._raw_data:
+                    own = self._raw_data[feat]
+            except Exception:  # noqa: BLE001
+                own = None
+            method = resolve_auto_method(values if own is None else own,
+                                         feat)
+        return method, rescale_shift(values, method)
+
+    def _refresh_save_plot_btn(self, *_):
+        self.save_plot_btn.setEnabled(self.qc_plot_widget.has_drawn_plot())
+
+    def _footer_axes(self) -> str:
+        """What the plot's axes show, for the footer: a Scatter's two
+        features (and "rescaled axes" while Rescaled is on), a map's two
+        axis titles, a violin's feature."""
+        pw = self.qc_plot_widget
+        x, y, rescaled = pw.plotted_axes()
+        pt = pw.plot_type_combo.currentText()
+        if pt == "Scatter":
+            words = T.SAVE_AXES_XY.format(x=x, y=y)
+            if rescaled:
+                words += " · " + T.SAVE_AXES_RESCALED
+            return words
+        if pt == "Violin" or not y:
+            return T.SAVE_AXES_ONE.format(x=x)
+        return T.SAVE_AXES_MAP.format(x=x, y=y)
+
+    def _footer_marks(self) -> str:
+        """SAVE_MARKS over the plotted labels (ghosts left out)."""
+        df = self.qc_plot_widget._df
+        tiers: list = []
+        if df is not None and len(df):
+            keep = np.ones(len(df), bool)
+            if "label_status" in df.columns:
+                status = df["label_status"].astype(str).to_numpy()
+                keep = ~np.isin(status, ("deleted", "superseded"))
+            tiers = (df["qc_tier"].fillna("").to_numpy()[keep].tolist()
+                     if "qc_tier" in df.columns else [""] * int(keep.sum()))
+        c = tier_counts(tiers)
+        return T.SAVE_MARKS.format(g=f"{c['good']:,}", b=f"{c['bad']:,}",
+                                   u=f"{c['unmarked']:,}")
+
+    def save_plot_footer(self, when=None) -> str:
+        """The two lines under a saved plot: the stack, the plot, what its
+        axes show, the counts and the version; then the date and time
+        (local, ISO), the colouring and the marks.  ``when`` is a
+        ``datetime`` (default: now).  The picture breaks a line too long
+        for its width at a " · "."""
+        from datetime import datetime
+
+        try:
+            from napari_epicycle import __version__ as version
+        except Exception:  # noqa: BLE001
+            version = ""
+        pw = self.qc_plot_widget
+        counts = pw.see_counts()
+        kind = (self._kind_word or "cells").lower()
+        if counts["labels"] == 1:
+            kind = T.KIND_ONE.get(kind, kind[:-1] if kind.endswith("s")
+                                  and len(kind) > 1 else kind)
+        words = dict(stack=self._stack_word,
+                     plot=pw.plot_type_combo.currentText(),
+                     axes=self._footer_axes(),
+                     colour=counts["colour_by"], n=f"{counts['labels']:,}",
+                     kind=kind, m=f"{counts['selected']:,}",
+                     version=version)
+        sentence = T.SAVE_FOOTER if self._stack_word else T.SAVE_FOOTER_NO_STACK
+        when = when or datetime.now()
+        second = T.SAVE_FOOTER_DATE.format(
+            date=when.strftime("%Y-%m-%d %H:%M"), colour=counts["colour_by"],
+            marks=self._footer_marks())
+        return sentence.format(**words) + "\n" + second
+
+    def save_plot_name(self) -> str:
+        """The file name Save plot… offers: ``{stack}_{plot}_{x}_{y}.png``
+        (a violin has one feature), every character a file name may not
+        hold replaced by "_"."""
+        import re
+        from pathlib import Path
+
+        pw = self.qc_plot_widget
+        x, y, _rescaled = pw.plotted_axes()
+        stack = Path(self._stack_word).stem if self._stack_word else ""
+        parts = [stack or "workbench", pw.plot_type_combo.currentText(), x]
+        if pw.plot_type_combo.currentText() != "Violin":
+            parts.append(y)
+        safe = [re.sub(r"[^\w.-]+", "_", str(p)).strip("_.") for p in parts]
+        return "_".join(p for p in safe if p) + ".png"
+
+    def _on_save_plot(self, *_):
+        """Save plot…: ask where, then write the picture."""
+        from qtpy.QtWidgets import QFileDialog
+
+        if not self.qc_plot_widget.has_drawn_plot():
+            return
+        name = self.save_plot_name()
+        path, chosen = QFileDialog.getSaveFileName(
+            self, T.SAVE_PLOT_TITLE, name, T.SAVE_PLOT_FILTER)
+        if not path:
+            return
+        self.save_plot_to(self.save_plot_path(path, chosen))
+
+    @staticmethod
+    def save_plot_path(path: str, chosen_filter: str) -> str:
+        """The file Save plot… writes: the chosen file type wins.  A name
+        with no picture suffix gains the type's; a name with another
+        picture suffix ("plot.png" under SVG, "plot.tif") takes the type's
+        instead; any other dot is part of the name ("stack_1.5um").  Only
+        PNG and SVG are written."""
+        from pathlib import Path
+
+        pictures = (".png", ".svg", ".jpg", ".jpeg", ".tif", ".tiff",
+                    ".bmp", ".gif", ".pdf")
+        want = ".svg" if "svg" in str(chosen_filter or "").lower() else ".png"
+        p = Path(str(path))
+        if p.suffix.lower() == want:
+            return str(p)
+        if p.suffix.lower() in pictures:
+            return str(p.with_suffix(want))
+        return str(p) + want
+
+    def save_plot_to(self, path) -> bool:
+        """Write the plot to ``path`` (PNG, or SVG for ``.svg``) at twice
+        its size with :meth:`save_plot_footer` under it; a wait cursor
+        meanwhile.  The card says "Saved {name}." or, in plain words, why
+        it could not (a job's lock line keeps its place)."""
+        from pathlib import Path
+
+        from qtpy.QtWidgets import QApplication
+
+        path = Path(path)
+        folder = path.parent
+        if not folder.is_dir():
+            self._say_save_failed(
+                T.SAVE_REASON_NO_FOLDER.format(folder=folder.name or folder),
+                path, "no folder")
+            return False
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            self.qc_plot_widget.export_picture(str(path),
+                                               self.save_plot_footer())
+        except PermissionError as exc:
+            self._say_save_failed(
+                T.SAVE_REASON_DENIED.format(folder=folder.name or folder),
+                path, exc)
+            return False
+        except Exception as exc:  # noqa: BLE001 -- said, never a crash
+            self._say_save_failed(
+                T.SAVE_REASON_OTHER.format(folder=folder.name or folder),
+                path, exc)
+            return False
+        finally:
+            QApplication.restoreOverrideCursor()
+        print(f"[WB-SAVE] the plot is saved: {path}")
+        self.show_card_message(T.SAVE_PLOT_DONE.format(name=path.name), "ok")
+        return True
+
+    def _say_save_failed(self, reason: str, path, detail) -> None:
+        print(f"[WB-SAVE] {path}: {detail}")
+        self.show_card_message(T.SAVE_PLOT_FAILED.format(reason=reason),
+                               "warn")
 
     def _make_styles(self) -> dict:
         combo = f"""
@@ -1077,20 +1815,7 @@ class AnalysisControlsWidget(QWidget):
                 color: #666666; background: rgba(255, 255, 255, 0.02);
             }
         """
-        small_btn = """
-            QPushButton {
-                background: rgba(255, 255, 255, 0.05);
-                border: 1px solid rgba(255, 255, 255, 0.10);
-                border-radius: 4px; color: #cccccc;
-                padding: 4px 10px; font-size: 10px;
-            }
-            QPushButton:hover { background: rgba(255, 255, 255, 0.10); }
-            QPushButton:checked {
-                background: rgba(106, 191, 105, 0.25);
-                border-color: rgba(106, 191, 105, 0.50); color: #ffffff;
-            }
-            QPushButton:disabled { color: #666666; }
-        """
+        small_btn = _SMALL_BTN_STYLE
         primary = """
             QPushButton {
                 background: rgba(106, 191, 105, 0.25);
@@ -1210,6 +1935,16 @@ class AnalysisControlsWidget(QWidget):
         self.sel_mix_bar.hide()
         l1.addWidget(self.sel_mix_bar, 1)
         self.clear_selection_btn = self.qc_plot_widget.take_clear_button()
+        # ◎ Go to: the viewer to the selection's middle, between the mix bar
+        # and Clear, in Clear's look (the count elides first: it is the
+        # line's Ignored-width part)
+        self.go_to_btn = _key_button(T.GOTO_BTN, "", card, "#bbbbbb")
+        self.go_to_btn._epicycle_key.hide()
+        self.go_to_btn.layout().setContentsMargins(8, 0, 8, 0)
+        self.go_to_btn.setStyleSheet(self.clear_selection_btn.styleSheet())
+        self.go_to_btn.setToolTip(T.GOTO_TIP.format(kind=self._kind_word))
+        self.go_to_btn.clicked.connect(self.go_to_requested)
+        l1.addWidget(self.go_to_btn)
         l1.addWidget(self.clear_selection_btn)
         lay.addLayout(l1)
 
@@ -1245,8 +1980,18 @@ class AnalysisControlsWidget(QWidget):
         self.sel_msg_label = QLabel("", card)
         self.sel_msg_label.setWordWrap(True)
         self.sel_msg_label.setStyleSheet("color: #aaaaaa; font-size: 11px;")
+        # the card's width is the dock's: the line never widens it (the
+        # stand-out line is fitted to one line, the rest wrap)
+        self.sel_msg_label.setSizePolicy(QSizePolicy.Ignored,
+                                         QSizePolicy.Preferred)
+        self.sel_msg_label.linkActivated.connect(self._on_card_link)
         self.sel_msg_label.hide()
         lay.addWidget(self.sel_msg_label)
+        # the stand-out line's builder (refitted when the card's width
+        # changes) and the rich text it last wrote
+        self._stands_out_refit = None
+        self._stands_out_rich = ""
+        card.installEventFilter(self)
 
         self.tier_summary_label = _AutoHideLabel("", card)
         self.tier_summary_label.setWordWrap(True)
@@ -1306,10 +2051,99 @@ class AnalysisControlsWidget(QWidget):
         elif locked:
             text, kind = T.WB_LOCKED.format(job=locked), "warn"
         colour = {"ok": _ACCENT, "warn": _AMBER}.get(kind, "#aaaaaa")
+        self._stands_out_refit = None
+        self._stands_out_rich = ""
+        self.sel_msg_label.setToolTip("")
+        self.sel_msg_label.setWordWrap(True)
         self.sel_msg_label.setStyleSheet(f"color: {colour}; font-size: 11px;")
         self.sel_msg_label.setText(text)
         self.sel_msg_label.setVisible(bool(text))
         self._schedule_keep_plot()
+
+    def show_card_stands_out(self, sentence: str, refit=None) -> bool:
+        """The card's lasso line names what sets the cells apart, its
+        closing "More…" a link to the Cells tab, on ONE line: it never
+        wraps.  ``refit(fits=...)`` builds the sentence for a width (it
+        names only the features that fit, the last one cut with "…"); it
+        is asked again when the card's width changes.  Never over the
+        lock's or the inactive step's line (False then, nothing changes)."""
+        if self._locked_job or self._step_inactive:
+            return False
+        full = sentence
+        if refit is not None:
+            sentence = refit(fits=self.stands_out_fits)
+            # every name it picked, whole: the line's tooltip
+            full = refit(fits=lambda _s: True)
+        if not sentence:
+            return False
+        self._stands_out_refit = refit
+        self._write_stands_out(sentence)
+        self._set_stands_out_tip(full)
+        self._schedule_keep_plot()
+        return True
+
+    def _write_stands_out(self, sentence: str) -> None:
+        import html as _html
+        more = T.STANDS_MORE
+        body = sentence[:-len(more)] if sentence.endswith(more) else sentence
+        rich = (_html.escape(body) + f'<a href="cells://more" style="color:'
+                f'{_ACCENT}; text-decoration:underline;">'
+                f'{_html.escape(more)}</a>')
+        self.sel_msg_label.setWordWrap(False)
+        self.sel_msg_label.setStyleSheet(
+            f"color: {_ACCENT}; font-size: 11px;")
+        self.sel_msg_label.setText(rich)
+        self.sel_msg_label.setVisible(True)
+        self._stands_out_rich = rich
+
+    def _set_stands_out_tip(self, full: str) -> None:
+        """The stand-out line's tooltip: its whole sentence, every feature
+        it picked named in full (the line itself may cut the last)."""
+        more = T.STANDS_MORE
+        body = full[:-len(more)].rstrip() if full.endswith(more) else full
+        self.sel_msg_label.setToolTip(
+            wrapped_tip([], body).replace("<br><br>", "", 1) if body else "")
+
+    def _card_text_width(self, card_width: Optional[int] = None) -> int:
+        """The width the card's lines have at ``card_width`` (default: the
+        card's own): the card less its frame and its layout's margins."""
+        card = self._sel_card
+        w = card.width() if card_width is None else int(card_width)
+        frame = card.width() - card.contentsRect().width()
+        m = card.layout().contentsMargins()
+        return max(1, w - frame - m.left() - m.right())
+
+    def stands_out_fits(self, sentence: str, card_width=None) -> bool:
+        """True when ``sentence`` fits the card's message line in one line
+        (in the line's own font)."""
+        lab = self.sel_msg_label
+        lab.ensurePolished()
+        font = QFont(lab.font())
+        font.setPixelSize(11)
+        fm = QFontMetrics(font)
+        # 2 px for the link's underline and rounding
+        return (fm.horizontalAdvance(str(sentence)) + 2
+                <= self._card_text_width(card_width))
+
+    def _refit_stands_out(self, card_width: int) -> None:
+        """The card's width changed: the stand-out line is fitted again,
+        while it is still the line the card shows."""
+        refit = self._stands_out_refit
+        if refit is None:
+            return
+        if self.sel_msg_label.text() != self._stands_out_rich:
+            self._stands_out_refit = None
+            return
+        from functools import partial
+
+        sentence = refit(fits=partial(self.stands_out_fits,
+                                      card_width=card_width))
+        if sentence:
+            self._write_stands_out(sentence)
+
+    def _on_card_link(self, link: str):
+        if link == "cells://more":
+            self.show_cells_tab()
 
     # ── what the mark buttons, the keys and the maps may do (B3b) ──
 
@@ -1430,9 +2264,12 @@ class AnalysisControlsWidget(QWidget):
         PCA_STALE, the Groups legend.  The seed box keeps its value."""
         self._pca_result = None
         self._embeddings_stale = False
+        self._refresh_odd_map_line()
         self.loadings_table.clear()
         self.loadings_table.setRowCount(0)
         self.loadings_table.setColumnCount(0)
+        self._loadings_more_label.setText("")
+        self._loadings_more_label.hide()
         self._pca_results_panel.setVisible(False)
         self._pca_done_label.setText("")
         self._pca_excluded_label.setText("")
@@ -1460,12 +2297,28 @@ class AnalysisControlsWidget(QWidget):
             self.clear_selection_btn.setEnabled(False)
         _key_button_enable(self.mark_good_btn, can_mark)
         _key_button_enable(self.mark_bad_btn, can_mark)
+        # Go to moves the viewer only: a running job does not grey it.
+        # With nothing selected it is not on the line at all (the card's
+        # one-line "No cells selected" keeps its room).
+        _key_button_enable(self.go_to_btn, self._has_selection
+                           and not self._step_inactive
+                           and self._has_centroids())
+        self.go_to_btn.setVisible(self._has_selection)
         self.unmark_btn.setEnabled(can_mark)
         self.undo_mark_btn.setEnabled(self._can_undo and not locked)
         can_map = not locked and not self._map_running
         for btn in (self.compute_pca_btn, self.compute_umap_btn,
                     self.compute_tsne_btn, self.compute_clusters_btn):
             btn.setEnabled(can_map)
+
+    def _has_centroids(self) -> bool:
+        """The plot's table has the (z, y, x) centroid columns Go to reads."""
+        from napari_epicycle.segmentation._workbench_rank import (
+            centroid_columns,
+        )
+        df = getattr(self.qc_plot_widget, "_df", None)
+        cols = getattr(df, "columns", None)
+        return cols is not None and centroid_columns(cols) is not None
 
     def _install_keys(self):
         """G / B / Ctrl+Z / Esc on this dock only.  A
@@ -1620,7 +2473,73 @@ class AnalysisControlsWidget(QWidget):
         desc.setStyleSheet(f"color: {_TEXT_DIM}; font-size: 10px;")
         lay.addWidget(desc)
 
-        self.feature_table = QTableWidget(panel)
+        # The find box: hides the rows whose name and description lack
+        # the text; ticks, rescales, order and folds stay as they are.
+        self._find_text = ""
+        self._find_raw = ""
+        self._find_hidden: set = set()
+        find_row = QHBoxLayout()
+        find_row.setSpacing(6)
+        self.find_edit = _FindEdit(panel)
+        self.find_edit.setPlaceholderText(T.FIND_PLACEHOLDER)
+        self.find_edit.setClearButtonEnabled(True)
+        self.find_edit.setToolTip(T.FIND_TIP)
+        from napari_epicycle.ui_shell.theme import INPUT_STYLE
+        # the dock's inputs (focus and disabled looks included), at the
+        # height of the dock's own boxes
+        self.find_edit.setStyleSheet(
+            INPUT_STYLE + "\nQLineEdit { padding: 2px 6px; min-height: 18px; }")
+        self.find_edit.textChanged.connect(self._on_find_text_changed)
+        find_row.addWidget(self.find_edit, 1)
+        self.find_count_label = QLabel("", panel)
+        self.find_count_label.setStyleSheet(
+            f"color: {_TEXT_DIM}; font-size: 10px;")
+        self.find_count_label.hide()
+        find_row.addWidget(self.find_count_label)
+        # Fold all · Open all
+        self.fold_links_label = QLabel(T.FOLD_LINKS_HTML.format(
+            fold=T.FOLD_ALL_WORD, open=T.OPEN_ALL_WORD, link=_ACCENT_LIGHT,
+            dim=_TEXT_DIM), panel)
+        self.fold_links_label.setTextFormat(Qt.RichText)
+        self.fold_links_label.setTextInteractionFlags(
+            Qt.LinksAccessibleByMouse)
+        self.fold_links_label.setStyleSheet("font-size: 10px;")
+        self.fold_links_label.setToolTip(T.FOLD_LINKS_TIP)
+        self.fold_links_label.linkActivated.connect(self._on_fold_link)
+        find_row.addWidget(self.fold_links_label)
+        lay.addLayout(find_row)
+
+        self.find_none_label = QLabel("", panel)
+        self.find_none_label.setWordWrap(True)
+        self.find_none_label.setStyleSheet(
+            f"color: {_TEXT_DIM}; font-size: 11px; padding: 8px 2px;")
+        self.find_none_label.hide()
+
+        # The selection in the shapes: the key line, the dock's one mirror
+        # of the selected labels (written only by set_selected_labels).
+        self._sel_ids: frozenset = frozenset()
+        self._sel_mask = None
+        self._sel_stats: dict = {}
+        self._sel_k = 0
+        self._rescaled: dict = {}
+        self._sel_overlay = None
+        self._detail_edges = None
+        self.selection_key_label = QLabel("", panel)
+        self.selection_key_label.setWordWrap(True)
+        self.selection_key_label.setStyleSheet(
+            f"color: {_TEXT_DIM}; font-size: 10px;")
+        self.selection_key_label.hide()
+        lay.addWidget(self.selection_key_label)
+        # nothing found: said just above the (empty) table, under the key
+        lay.addWidget(self.find_none_label)
+
+        self.feature_table = _FeatureTable(panel)
+        self.feature_table.set_key_handler(self._on_table_key)
+        self._name_delegate = _NameDelegate(self.feature_table)
+        self.feature_table.setItemDelegateForColumn(self.COL_NAME,
+                                                    self._name_delegate)
+        self.feature_table.star_clicked.connect(self._on_pin_clicked)
+        self.feature_table.setToolTip(T.KEYS_TIP)
         self.feature_table.setColumnCount(6)
         self.feature_table.setHorizontalHeaderLabels(list(T.FEATURE_COLUMNS))
         self.feature_table.horizontalHeaderItem(self.COL_NAME).setTextAlignment(
@@ -1674,6 +2593,11 @@ class AnalysisControlsWidget(QWidget):
         self.feature_table.cellClicked.connect(self._on_row_clicked)
         self.feature_table.itemChanged.connect(self._on_checkbox_changed)
         lay.addWidget(self.feature_table, 1)
+        # while nothing matches, the table gives way to the sentence and
+        # this keeps its height, so the buttons under it stay put
+        self._find_none_spacer = QWidget(panel)
+        self._find_none_spacer.hide()
+        lay.addWidget(self._find_none_spacer, 1)
 
         # The foot wraps (mockup ``.ffoot``) so the panel fits the 420 px
         # left column too.
@@ -1735,6 +2659,13 @@ class AnalysisControlsWidget(QWidget):
         self._sync_colors_cb.setStyleSheet(self._styles["small_btn"])
         self._sync_colors_cb.toggled.connect(self._on_sync_colors_toggled)
         header_row.addWidget(self._sync_colors_cb)
+        # The plot's recolour behind "Colour plot by this" waits 150 ms
+        # after the last step, so a held arrow key queues no recolours.
+        self._pending_colour_feat = None
+        self._colour_timer = QTimer(self)
+        self._colour_timer.setSingleShot(True)
+        self._colour_timer.setInterval(150)
+        self._colour_timer.timeout.connect(self._emit_pending_colour)
         self._gate_btn = QPushButton("Gate", panel)
         self._gate_btn.setCheckable(True)
         self._gate_btn.setStyleSheet(self._styles["small_btn"])
@@ -1759,8 +2690,15 @@ class AnalysisControlsWidget(QWidget):
         self._detail_desc.setStyleSheet("color: #bbbbbb; font-size: 11px;")
         lay.addWidget(self._detail_desc)
 
-        # Histogram (pyqtgraph)
-        self._detail_plot = pg.PlotWidget(background="#1a1b22")
+        # Histogram (pyqtgraph); its bottom axis reads in the feature's own
+        # values when the rescale is log or square root.
+        from napari_epicycle.fusion_reconstruction._unit_axis import (
+            UnitAxisItem,
+        )
+        axis_items = ({"bottom": UnitAxisItem("bottom")}
+                      if UnitAxisItem is not None else None)
+        self._detail_plot = pg.PlotWidget(background="#1a1b22",
+                                          axisItems=axis_items)
         self._detail_plot.setFixedHeight(110)
         self._detail_plot.getPlotItem().hideAxis("left")
         self._detail_plot.getPlotItem().getAxis("bottom").setPen(
@@ -1799,6 +2737,15 @@ class AnalysisControlsWidget(QWidget):
             "font-family: 'Consolas', monospace;"
         )
         lay.addWidget(self._detail_stats_label)
+
+        # The same numbers before a log or square-root rescale
+        self._detail_raw_label = QLabel("", panel)
+        self._detail_raw_label.setWordWrap(True)
+        self._detail_raw_label.setStyleSheet(
+            "color: #bbbbbb; font-size: 11px; "
+            "font-family: 'Consolas', monospace;")
+        self._detail_raw_label.hide()
+        lay.addWidget(self._detail_raw_label)
 
         # Bell line + the Shapiro-Wilk caveat (BELL_YES / BELL_NO / SHAPIRO)
         self._detail_norm_label = QLabel("", panel)
@@ -1892,6 +2839,70 @@ class AnalysisControlsWidget(QWidget):
         lay.addWidget(self._regress_out_widget)
         self._regress_out_widget.setVisible(False)
 
+        # Each Compute sits under its own form, right half; BUSY_ONE in the
+        # PCA row's left half while a map runs.
+        self.compute_pca_btn = QPushButton(T.COMPUTE_PCA_BTN, page)
+        self.compute_pca_btn.clicked.connect(self._on_compute_pca)
+        self.compute_umap_btn = QPushButton("Compute UMAP", page)
+        self.compute_umap_btn.clicked.connect(self._on_compute_umap)
+        self.compute_tsne_btn = QPushButton("Compute t-SNE", page)
+        self.compute_tsne_btn.clicked.connect(self._on_compute_tsne)
+        for b in (self.compute_pca_btn, self.compute_umap_btn,
+                  self.compute_tsne_btn):
+            b.setStyleSheet(self._styles["primary"])
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            b.setMinimumWidth(0)
+        self._map_why_label = QLabel("", page)
+        self._map_why_label.setWordWrap(True)
+        self._map_why_label.setStyleSheet(
+            f"color: {_AMBER}; font-size: 10px;")
+        self._map_why_label.hide()
+        self._pca_btn_row = self._compute_row(page, self.compute_pca_btn,
+                                              self._map_why_label)
+        lay.addWidget(self._pca_btn_row)
+        # Result lines, right under the Compute PCA they mostly speak of
+        # (the old status line under the tabs lives here now)
+        self._map_error_label = QLabel("", page)
+        self._map_error_label.setWordWrap(True)
+        self._map_error_label.setStyleSheet(
+            f"color: {_AMBER}; font-size: 10px;")
+        self._map_error_label.hide()
+        lay.addWidget(self._map_error_label)
+        self._pca_stale_label = QLabel(T.PCA_STALE, page)
+        self._pca_stale_label.setWordWrap(True)
+        self._pca_stale_label.setStyleSheet(
+            f"color: {_AMBER}; font-size: 11px;")
+        self._pca_stale_label.hide()
+        lay.addWidget(self._pca_stale_label)
+        self._maps_old_label = QLabel(T.MAPS_OLD, page)
+        self._maps_old_label.setWordWrap(True)
+        self._maps_old_label.setStyleSheet(
+            f"color: {_AMBER}; font-size: 11px;")
+        self._maps_old_label.hide()
+        lay.addWidget(self._maps_old_label)
+        # on screen only while it says something (no empty band between
+        # Compute PCA and the lines under it)
+        self.status_label = _AutoHideLabel("", page)
+        self.status_label.setWordWrap(True)
+        self.status_label.setStyleSheet(f"color: {_ACCENT}; font-size: 11px;")
+        self.status_label.hide()
+        lay.addWidget(self.status_label)
+
+        # A ticked feature with a value far outside the rest (amber)
+        self._odd_map_label = QLabel("", page)
+        self._odd_map_label.setTextFormat(Qt.RichText)
+        self._odd_map_label.setWordWrap(True)
+        self._odd_map_label.setStyleSheet(
+            f"color: {_AMBER}; font-size: 11px;")
+        self._odd_map_label.setSizePolicy(QSizePolicy.Ignored,
+                                          QSizePolicy.Preferred)
+        self._odd_map_label.linkActivated.connect(self._on_odd_link)
+        self._odd_map_label.hide()
+        lay.addWidget(self._odd_map_label)
+        self.feature_ticks_changed.connect(self._refresh_odd_map_line)
+
+        lay.addWidget(self._map_rule(page))
+
         # UMAP
         lay.addWidget(_heading(T.MAP_UMAP_TITLE, T.MAP_UMAP_DESC, page))
         grid = self._form(page)
@@ -1917,6 +2928,10 @@ class AnalysisControlsWidget(QWidget):
         grid.addWidget(self._lab_umap_metric, 3, 0)
         grid.addWidget(self._umap_metric_combo, 3, 1)
         lay.addLayout(grid)
+        self._umap_btn_row = self._compute_row(page, self.compute_umap_btn)
+        lay.addWidget(self._umap_btn_row)
+
+        lay.addWidget(self._map_rule(page))
 
         # t-SNE
         lay.addWidget(_heading(T.MAP_TSNE_TITLE, T.MAP_TSNE_DESC, page))
@@ -1931,55 +2946,9 @@ class AnalysisControlsWidget(QWidget):
         grid.addWidget(self._lab_tsne_in, 1, 0)
         grid.addWidget(self._tsne_input_combo, 1, 1)
         lay.addLayout(grid)
+        self._tsne_btn_row = self._compute_row(page, self.compute_tsne_btn)
+        lay.addWidget(self._tsne_btn_row)
 
-        # Compute buttons
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        self.compute_pca_btn = QPushButton(T.COMPUTE_PCA_BTN, page)
-        self.compute_pca_btn.clicked.connect(self._on_compute_pca)
-        self.compute_umap_btn = QPushButton("Compute UMAP", page)
-        self.compute_umap_btn.clicked.connect(self._on_compute_umap)
-        self.compute_tsne_btn = QPushButton("Compute t-SNE", page)
-        self.compute_tsne_btn.clicked.connect(self._on_compute_tsne)
-        for b in (self.compute_pca_btn, self.compute_umap_btn,
-                  self.compute_tsne_btn):
-            b.setStyleSheet(self._styles["primary"])
-            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            b.setMinimumWidth(0)
-            row.addWidget(b)
-        lay.addLayout(row)
-
-        # BUSY_ONE beside the greyed buttons while a map runs (B3b).
-        self._map_why_label = QLabel("", page)
-        self._map_why_label.setWordWrap(True)
-        self._map_why_label.setStyleSheet(
-            f"color: {_AMBER}; font-size: 10px;")
-        self._map_why_label.hide()
-        lay.addWidget(self._map_why_label)
-
-        # Result lines (the old status line under the tabs lives here now)
-        self._map_error_label = QLabel("", page)
-        self._map_error_label.setWordWrap(True)
-        self._map_error_label.setStyleSheet(
-            f"color: {_AMBER}; font-size: 10px;")
-        self._map_error_label.hide()
-        lay.addWidget(self._map_error_label)
-        self._pca_stale_label = QLabel(T.PCA_STALE, page)
-        self._pca_stale_label.setWordWrap(True)
-        self._pca_stale_label.setStyleSheet(
-            f"color: {_AMBER}; font-size: 11px;")
-        self._pca_stale_label.hide()
-        lay.addWidget(self._pca_stale_label)
-        self._maps_old_label = QLabel(T.MAPS_OLD, page)
-        self._maps_old_label.setWordWrap(True)
-        self._maps_old_label.setStyleSheet(
-            f"color: {_AMBER}; font-size: 11px;")
-        self._maps_old_label.hide()
-        lay.addWidget(self._maps_old_label)
-        self.status_label = QLabel("", page)
-        self.status_label.setWordWrap(True)
-        self.status_label.setStyleSheet(f"color: {_ACCENT}; font-size: 11px;")
-        lay.addWidget(self.status_label)
         lay.addStretch(1)
 
         # PC pickers for the PCA plot: they ride the plot's axes row.
@@ -2006,6 +2975,133 @@ class AnalysisControlsWidget(QWidget):
         f.addWidget(self._pc_y_label)
         f.addWidget(self._pc_y_combo)
         return page
+
+    @staticmethod
+    def _compute_row(page, button, left=None) -> QWidget:
+        """A Compute button under its form: the right half of the row; the
+        left half holds ``left`` (or nothing) and keeps its share even
+        when ``left`` is hidden."""
+        row = QWidget(page)
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        side = QWidget(row)
+        side.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        side_lay = QVBoxLayout(side)
+        side_lay.setContentsMargins(0, 0, 0, 0)
+        side_lay.setSpacing(0)
+        if left is not None:
+            left.setParent(side)
+            left.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            side_lay.addWidget(left, 0, Qt.AlignVCenter)
+        lay.addWidget(side, 1)
+        lay.addWidget(button, 1)
+        return row
+
+    @staticmethod
+    def _map_rule(page) -> QFrame:
+        """The 1 px line between two sections of the Map tab."""
+        rule = QFrame(page)
+        rule.setFrameShape(QFrame.HLine)
+        rule.setFixedHeight(1)
+        rule.setStyleSheet("QFrame { border: none;"
+                           " background: rgba(255, 255, 255, 0.08); }")
+        return rule
+
+    # ── the Map tab's odd-value line ──
+
+    @property
+    def odd_values(self) -> dict:
+        """Per feature: (count, ids) of values far outside the rest; the
+        Features tab fills it, the Map tab's amber line reads it."""
+        return self._odd_values
+
+    @odd_values.setter
+    def odd_values(self, value) -> None:
+        self._odd_values = value if value is not None else {}
+        if getattr(self, "_odd_map_label", None) is not None:
+            self._refresh_odd_map_line()
+
+    def _refresh_odd_map_line(self) -> None:
+        """ODD_MAP under the PCA form when a TICKED feature holds an odd
+        value (the one with the most, then by name); hidden otherwise."""
+        label = getattr(self, "_odd_map_label", None)
+        if label is None:
+            return
+        ticked = set(self.get_selected_features())
+        best = None
+        for feat, entry in (self._odd_values or {}).items():
+            if feat not in ticked:
+                continue
+            try:
+                n, ids = int(entry[0]), list(entry[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if n <= 0 or not ids:
+                continue
+            key = (-n, str(feat))
+            if best is None or key < best[0]:
+                best = (key, feat, n, int(ids[0]))
+        if best is None:
+            label.setText("")
+            label.hide()
+            return
+        import html as _html
+        _key, feat, n, lid = best
+        link = (f'<a href="select://{lid}" style="color:{_AMBER};">'
+                f'{_html.escape(T.ODD_MAP_LINK.format(id=lid))}</a>')
+        tpl = T.ODD_MAP_ONE if n == 1 else T.ODD_MAP
+        stretch = ""
+        ids = list((self._odd_values or {}).get(feat, (0, []))[1])
+        if self._map_stretches_to(ids):
+            stretch = T.ODD_MAP_STRETCH_ONE if n == 1 else T.ODD_MAP_STRETCH
+        text = _html.escape(tpl.format(feat=feat, n=f"{n:,}", link="\x00",
+                                       stretch=stretch))
+        label.setText(text.replace("\x00", link))
+        label.show()
+
+    #: A PC score this many robust standard deviations from the median is
+    #: one the map stretches to show.
+    ODD_MAP_STRETCH_Z = 5.0
+
+    def _map_stretches_to(self, ids) -> bool:
+        """True when the PCA shown holds a score of one of the labels *ids*
+        on PC 1 or PC 2 more than ODD_MAP_STRETCH_Z robust standard
+        deviations (1.4826 median absolute deviations) from the median:
+        the map does stretch to fit that label.  False with no PCA, or
+        scores not row-aligned with the table."""
+        res = self._pca_result
+        labels = getattr(self, "_all_labels", None)
+        if not res or labels is None or not ids:
+            return False
+        proj = np.asarray(res.get("projected"), dtype=float)
+        if proj.ndim != 2 or proj.shape[0] != len(labels):
+            return False
+        rows = np.flatnonzero(np.isin(labels, np.asarray(ids)))
+        if not rows.size:
+            return False
+        for k in range(min(2, proj.shape[1])):
+            col = proj[:, k]
+            fin = col[np.isfinite(col)]
+            if fin.size < 3:
+                continue
+            med = float(np.median(fin))
+            mad = float(np.median(np.abs(fin - med))) * 1.4826
+            if mad <= 0:
+                continue
+            z = np.abs(col[rows] - med) / mad
+            if np.any(np.isfinite(z) & (z > self.ODD_MAP_STRETCH_Z)):
+                return True
+        return False
+
+    def _on_odd_link(self, link: str):
+        if not link.startswith("select://"):
+            return
+        try:
+            lid = int(link[len("select://"):])
+        except ValueError:
+            return
+        self.select_label_requested.emit(lid)
 
     def _build_pca_results_panel(self, parent) -> QWidget:
         """The PCA results card: one named table of every ticked
@@ -2038,7 +3134,7 @@ class AnalysisControlsWidget(QWidget):
         self._pca_excluded_label.hide()
         lay.addWidget(self._pca_excluded_label)
 
-        self.loadings_table = QTableWidget(panel)
+        self.loadings_table = _LoadingsTable(panel)
         self._loadings_header = _LoadingsHeader(self.loadings_table)
         self.loadings_table.setHorizontalHeader(self._loadings_header)
         self.loadings_table.verticalHeader().setVisible(False)
@@ -2047,7 +3143,10 @@ class AnalysisControlsWidget(QWidget):
         self.loadings_table.setSelectionMode(QAbstractItemView.NoSelection)
         self.loadings_table.setFocusPolicy(Qt.NoFocus)
         self.loadings_table.setShowGrid(False)
-        self.loadings_table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # at most LOADINGS_VISIBLE_ROWS on screen; the rest scroll inside
+        self.loadings_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.loadings_table.setCursor(Qt.PointingHandCursor)
+        self.loadings_table.cellClicked.connect(self._on_loadings_row_clicked)
         self.loadings_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.loadings_table.setSizeAdjustPolicy(
             QAbstractScrollArea.AdjustToContents)
@@ -2056,7 +3155,15 @@ class AnalysisControlsWidget(QWidget):
                            font-size: 10px; color: #eeeeee; }
             QTableWidget::item { padding: 0px 3px; }
         """)
+        # its height follows whether a sideways scroll bar is needed
+        self.loadings_table.horizontalScrollBar().rangeChanged.connect(
+            self._fit_loadings_height)
         lay.addWidget(self.loadings_table)
+        self._loadings_more_label = QLabel("", panel)
+        self._loadings_more_label.setStyleSheet(
+            f"color: {_TEXT_DIM}; font-size: 10px;")
+        self._loadings_more_label.hide()
+        lay.addWidget(self._loadings_more_label)
 
         self._pca_caption_label = QLabel(T.PCA_TABLE_CAPTION, panel)
         self._pca_caption_label.setWordWrap(True)
@@ -2365,10 +3472,14 @@ class AnalysisControlsWidget(QWidget):
               f"{give:+d} px -> sizes={self._splitter.sizes()}")
 
     def eventFilter(self, obj, event):  # noqa: N802
+        if (obj is getattr(self, "_sel_card", None)
+                and event.type() == QEvent.Resize
+                and event.size().width() != event.oldSize().width()):
+            self._refit_stands_out(event.size().width())
         if (obj is getattr(self, "_pinned", None)
                 and event.type() == QEvent.Resize
-                and event.size().width() != self._pinned_w):
-            self._pinned_w = event.size().width()
+                and event.size().width() != self._pin_names_w):
+            self._pin_names_w = event.size().width()
             timer = getattr(self, "_min_timer", None)
             if timer is not None and not timer.isActive():
                 timer.start()
@@ -2464,6 +3575,43 @@ class AnalysisControlsWidget(QWidget):
     def showEvent(self, event):  # noqa: N802
         super().showEvent(event)
         self._first_divider_reset()
+        self._title_bar_timer.start()
+
+    def moveEvent(self, event):  # noqa: N802
+        super().moveEvent(event)
+        timer = getattr(self, "_title_bar_timer", None)
+        if timer is not None:
+            timer.start()
+
+    def title_bar_overlap(self) -> int:
+        """How many px of the top of this widget its dock's title bar
+        covers.  napari's dock title bar asks for 20 px but has a minimum of
+        its font's height + 10 (26 px at a 16 px font): the dock places this
+        widget 20 px down and the taller bar is drawn over its top rows --
+        the see-line's Save plot… and ``?`` lost their top 4 px to it.
+        0 outside a dock, and for a vertical (side) title bar."""
+        from qtpy.QtWidgets import QDockWidget
+
+        dock = self.parentWidget()
+        if not isinstance(dock, QDockWidget):
+            return 0
+        bar = dock.titleBarWidget()
+        if bar is None or bar.isHidden():
+            return 0
+        g = bar.geometry()
+        if g.height() > g.width():
+            return 0
+        return max(0, g.bottom() + 1 - self.geometry().top())
+
+    def _clear_dock_title_bar(self):
+        """Start the Workbench below its dock's title bar (one loop turn
+        after a show or a move, once the dock has placed both)."""
+        gap = self.title_bar_overlap()
+        if gap != self._title_bar_gap:
+            self._title_bar_gap = gap
+            self._root_lay.setContentsMargins(0, gap, 0, 0)
+            print(f"[WB-LAYOUT] the dock's title bar covers {gap} px: "
+                  f"the Workbench starts below it")
 
     def _first_divider_reset(self):
         """The first time the dock is tall enough: the plot at its default
@@ -2480,6 +3628,9 @@ class AnalysisControlsWidget(QWidget):
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
         self._first_divider_reset()
+        timer = getattr(self, "_title_bar_timer", None)
+        if timer is not None:
+            timer.start()
         # The re-parent runs one loop turn later, never inside Qt's resize
         # dispatch; a burst of resizes applies only the last width.
         self._pending_width = event.size().width()
@@ -2522,8 +3673,70 @@ class AnalysisControlsWidget(QWidget):
     def is_wide(self) -> bool:
         return self._wide
 
+    # ── keys on the feature table ──
+
+    def _on_table_key(self, e) -> bool:
+        """Up / Down, Space and Enter on the feature table; True when the
+        key was taken."""
+        mods = e.modifiers()
+        if mods & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
+            return False
+        key = e.key()
+        if key in (Qt.Key_Up, Qt.Key_Down):
+            self._step_feature(-1 if key == Qt.Key_Up else 1)
+            return True
+        t = self.feature_table
+        if key == Qt.Key_Space:
+            if t.currentRow() < 0 or t.isRowHidden(t.currentRow()):
+                return True         # a row the find or a fold hides
+            if t.currentColumn() == self.COL_CHECK:
+                return False        # Qt's own toggle of the box
+            cb = t.item(t.currentRow(), self.COL_CHECK)
+            if cb is None or not (cb.flags() & Qt.ItemIsUserCheckable):
+                # a group header or a pin this stack did not measure: no
+                # tick to flip (Qt's own type-ahead would jump to the
+                # next name starting with a space: every name does)
+                return True
+            cb.setCheckState(Qt.Unchecked if cb.checkState() == Qt.Checked
+                             else Qt.Checked)
+            return True
+        if key in (Qt.Key_Return, Qt.Key_Enter):
+            btn = self._sync_colors_cb
+            if (btn.isEnabled() and not btn.isChecked()
+                    and not self._detail_panel.isHidden()
+                    and getattr(self, "_current_detail_feature", None)):
+                btn.click()
+            return True
+        return False
+
+    def _step_feature(self, step: int):
+        """Make the next shown feature row up or down current and show it."""
+        t = self.feature_table
+        n = t.rowCount()
+        start = t.currentRow()
+        if start < 0:
+            start = -1 if step > 0 else n
+        col = t.currentColumn()
+        if col < 0:
+            col = self.COL_NAME
+        r = start + step
+        while 0 <= r < n:
+            cb = t.item(r, self.COL_CHECK)
+            if (cb is not None and cb.flags() & Qt.ItemIsUserCheckable
+                    and not t.isRowHidden(r)):
+                t.setCurrentCell(r, col)
+                t.scrollToItem(cb)
+                feat = cb.data(Qt.UserRole)
+                if feat and feat in self._raw_data:
+                    self._show_feature_detail(feat)
+                return
+            r += step
+
     def _on_row_clicked(self, row: int, col: int):
-        """Show the detail panel for the clicked feature."""
+        """Show the detail panel for the clicked feature (never for a
+        click that pinned: the table is about to be rebuilt)."""
+        if self._pending_pins:
+            return
         cb_item = self.feature_table.item(row, self.COL_CHECK)
         if not cb_item:
             return
@@ -2550,6 +3763,7 @@ class AnalysisControlsWidget(QWidget):
             self.labels_gated.emit([])
         self._gate_status.setText("")
         self._current_detail_feature = feat
+        self._highlight_rows_of(feat)
 
         # Title + description
         desc = _get_feature_description(feat)
@@ -2564,10 +3778,13 @@ class AnalysisControlsWidget(QWidget):
 
         # Histogram
         self._detail_plot.clear()
+        self._sel_overlay = None          # clear() took it
+        self._detail_edges = None
         clean = transformed[np.isfinite(transformed)]
         if len(clean) > 1:
             n_bins = min(50, max(15, len(clean) // 5))
             counts, edges = np.histogram(clean, bins=n_bins)
+            self._detail_edges = edges
             is_selected = feat in self._selected_features
             color = _ACCENT if is_selected else "#888888"
             for i in range(len(counts)):
@@ -2591,10 +3808,12 @@ class AnalysisControlsWidget(QWidget):
             self._gate_region.setVisible(self._gate_btn.isChecked())
         else:
             self._gate_region.setVisible(False)
+        self._draw_selection_overlay()
 
-        # Sync colors if checkbox is on
+        # Sync colors if checkbox is on (after the 150 ms wait)
         if self._sync_colors_cb.isChecked():
-            self.color_by_feature.emit(feat)
+            self._pending_colour_feat = feat
+            self._colour_timer.start()
 
         # Reset gate status
         self._gate_status.setText("")
@@ -2604,6 +3823,7 @@ class AnalysisControlsWidget(QWidget):
         xfrm_label = f" ({method})" if method != "raw" else ""
         self._detail_stats_label.setText(T.WB_DETAIL_STATS.format(
             xfrm=xfrm_label, **stats))
+        self._show_raw_units(feat)
 
         # Bell (owner: |skew| < 0.5 and |excess kurtosis| < 1),
         # then the Shapiro-Wilk p-value with the sentence saying why the
@@ -2647,6 +3867,8 @@ class AnalysisControlsWidget(QWidget):
 
     def _close_detail_panel(self):
         """Close the detail panel and clean up gate selection."""
+        self._colour_timer.stop()
+        self._pending_colour_feat = None
         self._detail_panel.setVisible(False)
         if self._gate_btn.isChecked():
             self._gate_btn.setChecked(False)  # triggers _on_gate_toggled → clears
@@ -2678,14 +3900,121 @@ class AnalysisControlsWidget(QWidget):
         labels_in = self._source_df.loc[in_range, "label"].tolist()
         label_ids = [int(lid) for lid in labels_in]
 
-        # GATE_LINE goes to the selection card's message line.
-        self.show_card_message(T.GATE_LINE.format(
-            m=f"{len(label_ids):,}", feat=feat, a=f"{lo:.2f}", b=f"{hi:.2f}"),
-            "ok")
+        # GATE_LINE goes to the selection card's message line; a log or
+        # square-root feature says its bounds in its own values.
+        self.show_card_message(self._gate_sentence(
+            feat, len(label_ids), lo, hi), "ok")
         self.labels_gated.emit(label_ids)
+
+    def _emit_pending_colour(self):
+        feat = self._pending_colour_feat
+        self._pending_colour_feat = None
+        if (feat and self._sync_colors_cb.isChecked()
+                and feat == getattr(self, "_current_detail_feature", None)):
+            self.color_by_feature.emit(feat)
+
+    # ── the feature's own units (log and square root invert exactly) ──
+
+    def _resolved_rescale(self, feat: str) -> str:
+        """The feature's rescale with auto resolved the way it applies."""
+        from napari_epicycle.segmentation.feature_stats import (
+            resolve_auto_method,
+        )
+
+        method = self._transforms.get(feat, "auto")
+        if method == "auto":
+            raw = self._raw_data.get(feat)
+            return resolve_auto_method(raw, feat) if raw is not None \
+                else "raw"
+        return method
+
+    def _rescale_and_shift(self, feat: str):
+        """``(method, shift)`` when the feature's rescale inverts (log or
+        square root), else ``(None, 0.0)``."""
+        from napari_epicycle.fusion_reconstruction._unit_axis import (
+            INVERTIBLE, rescale_shift,
+        )
+
+        method = self._resolved_rescale(feat)
+        if method not in INVERTIBLE or feat not in self._raw_data:
+            return None, 0.0
+        return method, rescale_shift(self._raw_data[feat], method)
+
+    def _unit_word(self, feat: str) -> str:
+        """The feature's unit word: the catalogue's unit of the column as
+        this table was measured ("" when the stack's voxel size is unknown
+        or the unit has no word)."""
+        from packages.epicycle_io.regions import catalogue_unit
+
+        known = self._spacing_known
+        if known is None:
+            return ""
+        try:
+            unit = catalogue_unit(str(feat), bool(known))
+        except Exception:  # noqa: BLE001 - a word only
+            return ""
+        return T.UNIT_WORDS.get(unit or "", "")
+
+    def _kind(self, n: int = 2) -> str:
+        """The segmentation's kind word, for *n* labels."""
+        word = self._kind_word or "objects"
+        if n != 1:
+            return word
+        one = T.KIND_ONE.get(word.casefold())
+        if one:
+            return one
+        return word[:-1] if len(word) > 1 and word.endswith("s") else word
+
+    def _gate_sentence(self, feat: str, m: int, lo: float, hi: float) -> str:
+        from napari_epicycle.fusion_reconstruction._unit_axis import (
+            format_raw, inverse,
+        )
+
+        method, shift = self._rescale_and_shift(feat)
+        if method is None:
+            return T.GATE_LINE.format(m=f"{m:,}", kind=self._kind(m),
+                                      feat=feat, a=f"{lo:.2f}",
+                                      b=f"{hi:.2f}")
+        # both rescales start at 0: a bound below the data reads as 0
+        a = float(inverse(max(lo, 0.0), method, shift))
+        b = float(inverse(max(hi, 0.0), method, shift))
+        word = self._unit_word(feat)
+        return T.GATE_LINE_UNITS.format(
+            m=f"{m:,}", kind=self._kind(m), feat=feat, a=format_raw(a), b=format_raw(b),
+            unit=f" {word}" if word else "",
+            method=RESCALE_WORDS.get(method, method),
+            la=f"{lo:.2f}", lb=f"{hi:.2f}")
+
+    def _show_raw_units(self, feat: str) -> None:
+        """The detail axis in the feature's own values, and the line of
+        its numbers before the rescale, for a log or square-root feature."""
+        from napari_epicycle.fusion_reconstruction._unit_axis import (
+            format_raw,
+        )
+
+        method, shift = self._rescale_and_shift(feat)
+        axis = self._detail_plot.getPlotItem().getAxis("bottom")
+        if hasattr(axis, "set_rescale"):
+            axis.set_rescale(method, shift)
+        raw = np.asarray(self._raw_data.get(feat, ()), dtype=np.float64)
+        raw = raw[np.isfinite(raw)]
+        if method is None or not raw.size:
+            self._detail_raw_label.setText("")
+            self._detail_raw_label.hide()
+            return
+        q1, med, q3 = np.percentile(raw, [25, 50, 75])
+        word = self._unit_word(feat)
+        line = T.DETAIL_RAW_LINE if word else T.DETAIL_RAW_LINE_NO_UNIT
+        self._detail_raw_label.setText(line.format(
+            unit=word, median=format_raw(med),
+            q1=format_raw(q1), q3=format_raw(q3), lo=format_raw(raw.min()),
+            hi=format_raw(raw.max())))
+        self._detail_raw_label.show()
 
     def _on_sync_colors_toggled(self, checked: bool):
         """Toggle feature color sync to viewer."""
+        self._colour_timer.stop()
+        self._pending_colour_feat = None
         feat = getattr(self, "_current_detail_feature", None)
         if checked and feat:
             self.color_by_feature.emit(feat)
@@ -2722,6 +4051,7 @@ class AnalysisControlsWidget(QWidget):
         """
         from napari_epicycle.fusion_reconstruction.qc_features import PCA_FEATURES
         from napari_epicycle.segmentation.feature_stats import profile_dataframe
+        from packages.epicycle_io.regions import BOOKKEEPING_COLUMNS
 
         _exclude_meta = {
             "label", "is_border_cell", "qc_tier",
@@ -2729,6 +4059,8 @@ class AnalysisControlsWidget(QWidget):
             "stack_name", "euler_category", "cluster_id",
             # a label number of the other run, never a feature
             "match_id",
+            # the region table's centroids, voxel / µm³ volumes and boxes
+            *BOOKKEEPING_COLUMNS,
         }
         numeric_cols = [
             c for c in df.select_dtypes(include="number").columns
@@ -2748,6 +4080,10 @@ class AnalysisControlsWidget(QWidget):
         if exclude_border and "is_border_cell" in df.columns:
             work = df[~df["is_border_cell"].astype(bool)]
         self._source_df = work  # for correlation computation
+        # the whole table's labels, in its row order: a PCA's scores are
+        # row-aligned with it
+        self._all_labels = (df["label"].to_numpy() if "label" in df.columns
+                            else None)
         self._raw_data = {
             col: work[col].to_numpy() for col in numeric_cols
             if col in work.columns
@@ -2755,6 +4091,7 @@ class AnalysisControlsWidget(QWidget):
 
         # Initialize all transforms to "auto"
         self._transforms = {col: "auto" for col in numeric_cols}
+        self._rescaled = {}
 
         self._profiles = profile_dataframe(
             df, numeric_cols, exclude_border=exclude_border,
@@ -2771,7 +4108,21 @@ class AnalysisControlsWidget(QWidget):
             col: self._rescaled_histogram(col)
             for col in numeric_cols if col in self._raw_data
         }
+        self._find_odd_values(work, numeric_cols)
+        # the selection, re-applied to the new table (its rows draw it)
+        self._compute_selection_stats()
         self._rebuild_table()
+        self._show_selection_key()
+        # an open detail shows the new table's values, or closes
+        shown = getattr(self, "_current_detail_feature", None)
+        if not self._detail_panel.isHidden():
+            if shown in self._raw_data:
+                self._show_feature_detail(shown)
+            else:
+                self._close_detail_panel()
+        if shown not in self._raw_data:
+            self._detail_edges = None
+        self._draw_selection_overlay()
 
     def _rescaled_histogram(self, feat: str) -> dict:
         """The Shape column's histogram: the values after the feature's
@@ -2781,10 +4132,211 @@ class AnalysisControlsWidget(QWidget):
             compute_histogram,
         )
 
-        raw = self._raw_data[feat]
+        return compute_histogram(self._rescaled_values(feat))
+
+    def _find_odd_values(self, work, numeric_cols) -> None:
+        """``odd_values``: per feature, how many of its (border-free,
+        active) values sit far outside the rest, and the labels of up to
+        three."""
+        import time
+
+        t0 = time.perf_counter()
+        odd: dict = {}
+        for col in numeric_cols:
+            got = self._odd_for(col)
+            if got:
+                odd[col] = got
+        self.odd_values = odd
+        print(f"[WB-PERF] odd values: {len(numeric_cols)} features x "
+              f"{len(work)} cells in "
+              f"{(time.perf_counter() - t0) * 1000:.0f} ms, "
+              f"{len(odd)} tagged")
+
+    def _active_rows(self):
+        """The rows of the border-free table whose label is active (all of
+        them when the table says nothing of status)."""
+        df = self._source_df
+        if df is None or "label_status" not in df.columns:
+            return None
+        return (df["label_status"].astype(str) == "active").to_numpy()
+
+    def _odd_for(self, feat: str):
+        """``(count, up to three label ids)`` of *feat*'s odd values on its
+        current rescale, or None."""
+        from napari_epicycle.segmentation.feature_stats import (
+            find_odd_values,
+        )
+
+        raw = self._raw_data.get(feat)
+        df = self._source_df
+        if raw is None:
+            return None
+        rescaled = self._rescaled_values(feat)
+        active = self._active_rows()
+        where = np.arange(len(raw))
+        if active is not None and len(active) == len(raw):
+            raw, rescaled, where = raw[active], rescaled[active], \
+                where[active]
+        n, pos = find_odd_values(
+            raw, feat, self._transforms.get(feat, "auto"), rescaled=rescaled)
+        if not n:
+            return None
+        labels = (df["label"].to_numpy()
+                  if df is not None and "label" in df.columns else None)
+        ids = ([int(labels[where[i]]) for i in pos]
+               if labels is not None else [])
+        return (int(n), ids[:3])
+
+    def _refresh_odd(self, feats) -> None:
+        """The odd tags of *feats* after their rescale changed: one pass
+        over those features, and their name cells rewritten."""
+        import time
+
+        t0 = time.perf_counter()
+        odd = dict(self.odd_values)
+        for feat in feats:
+            got = self._odd_for(feat)
+            if got:
+                odd[feat] = got
+            else:
+                odd.pop(feat, None)
+        self.odd_values = odd           # a new dict: readers see a change
+        self._refresh_odd_rows(feats)
+        print(f"[WB-PERF] odd values again: {len(list(feats))} features in "
+              f"{(time.perf_counter() - t0) * 1000:.0f} ms")
+
+    def _refresh_odd_rows(self, feats) -> None:
+        """The odd tag and tooltip of every row of *feats*."""
+        for feat in feats:
+            for row in self._rows_of(feat):
+                self._set_name_tag(row, feat)
+
+    def _row_of(self, feat: str):
+        rows = self._rows_of(feat)
+        return rows[0] if rows else None
+
+    def _rows_of(self, feat: str) -> list:
+        """Every row of *feat* with a tick box: its own group's row and,
+        when it is pinned, its row in the pinned group."""
+        t = self.feature_table
+        out = []
+        for row in range(t.rowCount()):
+            cb = t.item(row, self.COL_CHECK)
+            if (cb is not None and cb.flags() & Qt.ItemIsUserCheckable
+                    and cb.data(Qt.UserRole) == feat):
+                out.append(row)
+        return out
+
+    def _set_name_tag(self, row: int, feat: str) -> None:
+        """The name cell's tooltip and its odd tag (or none)."""
+        item = self.feature_table.item(row, self.COL_NAME)
+        if item is None:
+            return
+        desc = _get_feature_description(feat)
+        tooltip = f"{feat}\n{desc}" if desc else feat
+        odd = self.odd_values.get(feat)
+        if odd:
+            # a value far outside the rest: the amber tag after the name
+            item.setData(ODD_TAG_ROLE, T.ODD_TAG_ONE if odd[0] == 1
+                         else T.ODD_TAG.format(n=f"{odd[0]:,}"))
+            odd_tip = self._odd_tip(feat)
+            if odd_tip:
+                # rich text, broken into short lines: Qt would draw a
+                # plain tip on one line as wide as the screen
+                numbers = self._odd_numbers(feat)
+                tooltip = wrapped_tip(
+                    [feat] + ([desc] if desc else [])
+                    + ([numbers] if numbers else []), odd_tip)
+        else:
+            item.setData(ODD_TAG_ROLE, None)
+        item.setToolTip(tooltip)
+
+    def _odd_tip(self, feat: str) -> str:
+        """The odd tag's tooltip: the farthest value, the middle half, the
+        two ways on (and the other labels, when there are more)."""
+        n, ids = self.odd_values.get(feat, (0, []))
+        df = self._source_df
+        raw = self._raw_data.get(feat)
+        if not n or not ids or raw is None or df is None:
+            return ""
+        fmt = T.format_number
+
+        where = np.flatnonzero(df["label"].to_numpy() == ids[0])
+        value = raw[where[0]] if where.size else float("nan")
+        finite = raw[np.isfinite(raw)]
+        q1, q3 = (np.percentile(finite, [25, 75]) if finite.size
+                  else (float("nan"), float("nan")))
+        tip = T.ODD_TIP.format(feat=feat, value=fmt(value), id=ids[0],
+                               q1=fmt(q1), q3=fmt(q3), kind=self._kind(),
+                               one=self._kind(1))
+        size = self._label_size_words(where[0] if where.size else None)
+        if size:
+            tip = " ".join((tip, T.ODD_TIP_SIZE.format(id=ids[0], **size)))
+        if n > 1:
+            tip = " ".join((tip, T.ODD_TIP_MORE.format(
+                n=f"{n:,}", feat=feat,
+                ids=", ".join(str(i) for i in ids))))
+        return tip
+
+    def _odd_numbers(self, feat: str) -> str:
+        """ODD_TIP_NUMBERS: the feature's median and middle half over the
+        border-free labels, how many have a value and how many none."""
+        raw = self._raw_data.get(feat)
+        if raw is None:
+            return ""
+        raw = np.asarray(raw, dtype=float)
+        finite = raw[np.isfinite(raw)]
+        if not finite.size:
+            return ""
+        fmt = T.format_number
+        med, q1, q3 = np.percentile(finite, [50, 25, 75])
+        return T.ODD_TIP_NUMBERS.format(
+            median=fmt(med), q1=fmt(q1), q3=fmt(q3),
+            measured=T.kind_count(int(finite.size), self._kind()),
+            missing=f"{int(raw.size - finite.size):,}")
+
+    def _label_size_words(self, pos) -> dict:
+        """``{"size", "thin"}`` for ODD_TIP_SIZE of the label at row *pos*
+        of the border-free table, or {} when the table has no size
+        (``area``).  "one voxel thin" when its fitted ellipsoid has no
+        thickness (``axis_minor_length`` 0: every voxel in one plane)."""
+        df = self._source_df
+        if pos is None or df is None or "area" not in df.columns:
+            return {}
+        try:
+            area = float(df["area"].iloc[int(pos)])
+        except (TypeError, ValueError, IndexError):
+            return {}
+        if not np.isfinite(area):
+            return {}
+        unit = self._units[0] if getattr(self, "_units", None) else ""
+        size = T.format_number(area) + (f" {unit}" if unit else "")
+        thin = ""
+        if "axis_minor_length" in df.columns:
+            try:
+                minor = float(df["axis_minor_length"].iloc[int(pos)])
+            except (TypeError, ValueError):
+                minor = float("nan")
+            if np.isfinite(minor) and minor <= 1e-9:
+                thin = T.ODD_TIP_THIN
+        return {"size": size, "thin": thin}
+
+    def _rescaled_values(self, feat: str) -> np.ndarray:
+        """The WHOLE border-free column after the feature's current
+        rescale (kept until the rescale or the table changes); anything
+        that marks a position indexes it, never rescales a subset."""
+        from napari_epicycle.segmentation.feature_stats import (
+            apply_transform,
+        )
+
         method = self._transforms.get(feat, "auto")
-        return compute_histogram(apply_transform(raw, method,
-                                                 feature_name=feat))
+        held = self._rescaled.get(feat)
+        if held is not None and held[0] == method:
+            return held[1]
+        values = apply_transform(self._raw_data[feat], method,
+                                 feature_name=feat)
+        self._rescaled[feat] = (method, values)
+        return values
 
     @staticmethod
     def _skew_kurt(values) -> tuple:
@@ -2808,6 +4360,7 @@ class AnalysisControlsWidget(QWidget):
             f for f in PCA_FEATURES if f in feature_names
         )
         self._profiles = {}
+        self.odd_values = {}
         self._rebuild_table()
 
     def _rebuild_table(self):
@@ -2839,6 +4392,23 @@ class AnalysisControlsWidget(QWidget):
                     uncategorized.append(feat)
 
         row = 0
+        if self._pin_names:
+            # the pinned group: each pinned feature once more (a pin this
+            # stack did not measure is listed greyed, with no tick box)
+            pinned = T.PINNED_GROUP
+            known = set(self._feature_names)
+            self._category_rows[pinned] = []
+            present = [f for f in self._pin_names if f in known]
+            row = self._insert_header_row(row, pinned, len(present))
+            row += 1
+            for feat in self._pin_names:
+                if feat in known:
+                    self._insert_feature_row(row, feat, has_profiles)
+                else:
+                    self._insert_absent_pin_row(row, feat)
+                self._category_rows[pinned].append(row)
+                row += 1
+
         for cat in _CATEGORY_ORDER:
             if cat not in groups:
                 continue
@@ -2905,7 +4475,17 @@ class AnalysisControlsWidget(QWidget):
         header_item.setToolTip(T.CATEGORY_HEADER_TIP)
         self.feature_table.item(row, self.COL_NAME).setToolTip(
             T.CATEGORY_HEADER_TIP)
-        self.feature_table.setSpan(row, 0, 1, self.feature_table.columnCount())
+        # The words span the name column onward; the first cell holds the
+        # group's tick box (its item keeps the same words, unpainted, for
+        # every reader of the header's text).
+        header_item.setForeground(QBrush(QColor(0, 0, 0, 0)))
+        self.feature_table.setSpan(row, self.COL_NAME, 1,
+                                   self.feature_table.columnCount()
+                                   - self.COL_NAME)
+        box = _HeaderBox(category, self.feature_table)
+        box.setToolTip(T.GROUP_BOX_TIP)
+        box.clicked.connect(self._on_header_box_clicked)
+        self.feature_table.setCellWidget(row, self.COL_CHECK, box)
         self._category_header_rows[category] = (row, count)
         self.feature_table.setRowHeight(row, 24)
         return row
@@ -2931,10 +4511,151 @@ class AnalysisControlsWidget(QWidget):
                     on += 1
             fmt = (T.CATEGORY_HEADER_SHUT if category in self._collapsed
                    else T.CATEGORY_HEADER)
-            item.setText(fmt.format(cat=category, on=on, n=count))
-            for r in self._category_rows.get(category, []):
-                self.feature_table.setRowHidden(
-                    r, category in self._collapsed)
+            text = fmt.format(cat=category, on=on, n=count)
+            item.setText(text)
+            words = self.feature_table.item(row, self.COL_NAME)
+            if words is not None:
+                words.setText(text)
+        self._apply_row_visibility()
+
+    def _refresh_header_boxes(self):
+        """Each group box's state from the rows a click on it acts on:
+        the whole group, or while a find is on the rows the find shows."""
+        t = self.feature_table
+        finding = bool(getattr(self, "_find_text", ""))
+        for category, (row, _count) in self._category_header_rows.items():
+            box = t.cellWidget(row, self.COL_CHECK)
+            if not isinstance(box, _HeaderBox):
+                continue
+            rows = [r for r in self._category_rows.get(category, [])
+                    if not (finding and r in self._find_hidden)
+                    and t.item(r, self.COL_CHECK) is not None
+                    and t.item(r, self.COL_CHECK).flags()
+                    & Qt.ItemIsUserCheckable]
+            on = 0
+            for r in rows:
+                cb = t.item(r, self.COL_CHECK)
+                if cb is not None and cb.data(Qt.UserRole) in \
+                        self._selected_features:
+                    on += 1
+            box.set_check_state(
+                Qt.Unchecked if on == 0 else
+                Qt.Checked if on >= len(rows) else Qt.PartiallyChecked)
+
+    # ── the find box ──
+
+    def _on_find_text_changed(self, text: str):
+        self._find_raw = str(text or "").strip()
+        self._find_text = self._find_raw.casefold()
+        self._apply_row_visibility()
+
+    @staticmethod
+    def _feature_matches(feat: str, needle: str) -> bool:
+        if needle in str(feat).casefold():
+            return True
+        return needle in _get_feature_description(str(feat)).casefold()
+
+    def _apply_row_visibility(self):
+        """Hide a feature row when its group is folded or the find box's
+        text is in neither its name nor its description; hide a group's
+        header when a find leaves none of its rows; say how many features
+        match (a folded group's matches count), or, when none does, say so
+        in place of the table (its height kept, the buttons stay put)."""
+        t = self.feature_table
+        needle = getattr(self, "_find_text", "")
+        hidden: set = set()
+        # a pinned feature has two rows: the count says each feature once
+        matched_feats: set = set()
+        all_feats: set = set()
+        any_row_matched = False
+        for category, rows in self._category_rows.items():
+            folded = category in self._collapsed
+            any_match = False
+            for r in rows:
+                cb = t.item(r, self.COL_CHECK)
+                feat = cb.data(Qt.UserRole) if cb is not None else None
+                # every feature row counts, a pin this stack did not
+                # measure too: it is a row the find shows or hides
+                if feat is not None:
+                    all_feats.add(feat)
+                ok = (not needle or feat is None
+                      or self._feature_matches(feat, needle))
+                if ok:
+                    any_match = any_row_matched = True
+                    if feat is not None:
+                        matched_feats.add(feat)
+                else:
+                    hidden.add(r)
+                t.setRowHidden(r, folded or not ok)
+            head = self._category_header_rows.get(category)
+            if head is not None:
+                t.setRowHidden(head[0], bool(needle) and not any_match)
+        self._find_hidden = hidden
+        matched, total = len(matched_feats), len(all_feats)
+        none = (bool(needle) and not any_row_matched
+                and bool(self._category_rows))
+        if needle and total and not none:
+            self.find_count_label.setText(T.FIND_COUNT.format(
+                k=f"{matched:,}", n=f"{total:,}"))
+            self.find_count_label.show()
+        else:
+            self.find_count_label.setText("")
+            self.find_count_label.hide()
+        self.find_none_label.setText(
+            T.FIND_NONE.format(text=self._find_raw) if none else "")
+        spacer = self._find_none_spacer
+        if none and not t.isHidden():
+            # the sentence takes the table's place; the rest keeps its
+            # height (the sentence's own height comes out of it)
+            lab = self.find_none_label
+            gap = max(0, t.parentWidget().layout().spacing())
+            label_h = lab.heightForWidth(t.width())
+            if label_h < 0:
+                label_h = lab.sizeHint().height()
+            spacer.setMinimumHeight(max(0, t.height() - label_h - gap))
+            t.hide()
+            spacer.show()
+        elif not none and t.isHidden():
+            spacer.hide()
+            t.show()
+        self.find_none_label.setVisible(none)
+        self._refresh_header_boxes()
+
+    # ── Fold all · Open all; the folds kept with the maps ──
+
+    def _on_fold_link(self, link: str):
+        if str(link).startswith("fold"):
+            self.fold_all()
+        elif str(link).startswith("open"):
+            self.open_all()
+
+    def fold_all(self):
+        """Fold every group of the table."""
+        self._collapsed = set(self._category_rows)
+        self._refresh_category_headers()
+
+    def open_all(self):
+        """Open every group of the table."""
+        self._collapsed = set()
+        self._refresh_category_headers()
+
+    def collapsed_groups(self) -> list:
+        """The folded groups, sorted (what a save writes)."""
+        return sorted(str(c) for c in self._collapsed
+                      if c in self._category_rows)
+
+    def restore_collapsed(self, names) -> None:
+        """Fold exactly the saved groups this table has; a name it does
+        not have is ignored."""
+        if names is None:
+            return
+        self._collapsed = {str(n) for n in names
+                           if str(n) in self._category_rows}
+        self._refresh_category_headers()
+
+    def _on_header_box_clicked(self, category: str):
+        if category in self._category_rows:
+            self._toggle_category_ticks(category)
 
     def _insert_feature_row(self, row: int, feat: str, has_profiles: bool):
         """Insert a single feature row with checkbox, name, and stats."""
@@ -2952,10 +4673,10 @@ class AnalysisControlsWidget(QWidget):
         name_item = QTableWidgetItem(f"  {feat}")
         name_item.setFlags(Qt.ItemIsSelectable | Qt.ItemIsEnabled)
         name_item.setForeground(QBrush(QColor(_TEXT)))
-        desc = _get_feature_description(feat)
-        tooltip = f"{feat}\n{desc}" if desc else feat
-        name_item.setToolTip(tooltip)
+        name_item.setData(PIN_ROLE, feat)
+        name_item.setData(PINNED_ROLE, feat in self._pin_names)
         self.feature_table.setItem(row, self.COL_NAME, name_item)
+        self._set_name_tag(row, feat)
 
         if has_profiles and feat in self._profiles:
             profile = self._profiles[feat]
@@ -2973,6 +4694,283 @@ class AnalysisControlsWidget(QWidget):
                 self.feature_table.setItem(row, col, empty)
             self.feature_table.setRowHeight(row, 24)
 
+    def _insert_absent_pin_row(self, row: int, feat: str) -> None:
+        """A pinned feature this stack's table does not hold: its name,
+        greyed, with no tick box and nothing measured; its star unpins it."""
+        t = self.feature_table
+        t.insertRow(row)
+        cb_item = QTableWidgetItem()
+        cb_item.setFlags(Qt.ItemIsEnabled)       # no tick box
+        cb_item.setData(Qt.UserRole, feat)       # the find box reads it
+        cb_item.setToolTip(T.PIN_ABSENT_TIP)
+        t.setItem(row, self.COL_CHECK, cb_item)
+        name_item = QTableWidgetItem(f"  {feat}")
+        name_item.setFlags(Qt.ItemIsEnabled)
+        name_item.setForeground(QBrush(QColor(_TEXT_DIM)))
+        name_item.setData(PIN_ROLE, feat)
+        name_item.setData(PINNED_ROLE, True)
+        name_item.setToolTip(T.PIN_ABSENT_TIP)
+        t.setItem(row, self.COL_NAME, name_item)
+        for col in (self.COL_SPARK, self.COL_SKEW, self.COL_NORM,
+                    self.COL_XFRM):
+            empty = QTableWidgetItem("")
+            empty.setFlags(Qt.ItemIsEnabled)
+            empty.setToolTip(T.PIN_ABSENT_TIP)
+            t.setItem(row, col, empty)
+        t.setRowHeight(row, 24)
+
+    # ── pins ──
+
+    def pinned_features(self) -> list:
+        """The pinned feature names, in the order they were pinned."""
+        return list(self._pin_names)
+
+    def set_pinned_features(self, names, *, rebuild: bool = True) -> None:
+        """Pin exactly *names* (repeats dropped), saying nothing: the
+        controller restores the workspace's pins here.  ``rebuild`` False
+        when the table is about to be built anyway."""
+        clean: list = []
+        for name in names or ():
+            name = str(name)
+            if name and name not in clean:
+                clean.append(name)
+        if clean == self._pin_names:
+            return
+        old, self._pin_names = self._pin_names, clean
+        if rebuild:
+            self._rebuild_keeping_view(old)
+
+    def _flip_pin(self, feat: str) -> None:
+        """Pin or unpin *feat* in the list only.  A first pin opens a
+        Pinned group left folded by an earlier one (it would otherwise
+        come back folded, the new row out of sight)."""
+        feat = str(feat)
+        if feat in self._pin_names:
+            self._pin_names = [f for f in self._pin_names if f != feat]
+        else:
+            if not self._pin_names:
+                self._collapsed.discard(T.PINNED_GROUP)
+            self._pin_names = self._pin_names + [feat]
+        print(f"[WB-PINS] {'pinned' if feat in self._pin_names else 'unpinned'}"
+              f" {feat!r}: {len(self._pin_names)} pinned")
+
+    def toggle_pin(self, feat: str) -> None:
+        """Pin *feat*, or unpin it when it is pinned; ``pins_changed``
+        says the new list.  Nothing else moves: the feature keeps its own
+        group's row, its tick and its rescale, and its own group's row
+        stays where it was on screen."""
+        old = list(self._pin_names)
+        self._flip_pin(feat)
+        self._rebuild_keeping_view(old, anchor=str(feat))
+        self.pins_changed.emit(list(self._pin_names))
+
+    def _on_pin_clicked(self, feat: str) -> None:
+        # the click is still inside the table's own mouse handling: the
+        # table is rebuilt one turn later, never under it.  Clicks that
+        # come before that turn (a busy GUI) wait in order.
+        self._pending_pins.append(str(feat))
+        if len(self._pending_pins) == 1:
+            QTimer.singleShot(0, self._apply_pending_pins)
+
+    def _apply_pending_pins(self) -> None:
+        feats, self._pending_pins = list(self._pending_pins), []
+        if not feats:
+            return
+        old = list(self._pin_names)
+        for feat in feats:
+            self._flip_pin(feat)
+        self._rebuild_keeping_view(old, anchor=feats[-1])
+        self.pins_changed.emit(list(self._pin_names))
+
+    def _home_row(self, feat) -> Optional[int]:
+        """*feat*'s row in its own group (its last row with a tick box:
+        the Pinned group comes first), or None."""
+        rows = self._rows_of(feat) if feat else []
+        return rows[-1] if rows else None
+
+    def _rebuild_keeping_view(self, old_pins,
+                              anchor: Optional[str] = None) -> None:
+        """Show a new set of pins (``old_pins`` were shown), keeping the
+        table's scroll, its folds, the find and the detail panel's feature
+        (highlighted, the current row).  Only the Pinned group's rows are
+        added or taken (a whole table build costs a combo box per row).
+        With ``anchor`` (the feature whose star was clicked) the scroll
+        follows the rows added or taken above that feature's own row, so
+        the row under the mouse stays put."""
+        import time
+
+        t = self.feature_table
+        bar = t.verticalScrollBar()
+        at = bar.value()
+        col = t.currentColumn()
+        old_home = self._home_row(anchor)
+        old_y = (t.rowViewportPosition(old_home) if old_home is not None
+                 else None)
+        t0 = time.perf_counter()
+        self._apply_pin_rows(list(old_pins or ()), list(self._pin_names))
+        shown = getattr(self, "_current_detail_feature", None)
+        if shown and not self._detail_panel.isHidden():
+            rows = self._rows_of(shown)
+            if rows:
+                # Qt scrolls to a new current cell: set it before the
+                # scroll is put back
+                t.setCurrentCell(rows[-1], col if col >= 0
+                                 else self.COL_NAME)
+        t.updateGeometries()             # the scroll range of the new rows
+        new_home = self._home_row(anchor)
+        if old_home is not None and new_home is not None:
+            at += new_home - old_home
+        bar.setValue(max(0, min(at, bar.maximum())))
+        if old_y is not None and new_home is not None:
+            self._settle_row_at(new_home, old_y)
+        if shown and not self._detail_panel.isHidden():
+            self._highlight_rows_of(shown)
+        print(f"[WB-PERF] pin rebuild: {t.rowCount()} rows in "
+              f"{(time.perf_counter() - t0) * 1000:.0f} ms")
+
+    def _apply_pin_rows(self, old: list, new: list) -> None:
+        """Turn the Pinned group's rows from ``old`` into ``new``: the
+        rows of unpinned features go, the rows of new pins come at the
+        group's end, its header comes with the first pin and goes with the
+        last (a new order rebuilds the group's rows alone).  Every other
+        group's rows are left as they are; the groups' row lists are read
+        again from the table, then the headers, the folds and the find are
+        applied again."""
+        t = self.feature_table
+        pinned = T.PINNED_GROUP
+        known = set(self._feature_names)
+        has_profiles = bool(self._profiles)
+        head = self._category_header_rows.get(pinned)
+        keep = [f for f in old if f in new]
+        in_place = head is not None and new[:len(keep)] == keep
+        was = t.blockSignals(True)
+        try:
+            if head is not None:
+                rows = list(self._category_rows.get(pinned, []))
+                gone = [r for r, f in zip(rows, old)
+                        if not in_place or f not in new]
+                for r in sorted(gone, reverse=True):
+                    t.removeRow(r)
+                if not new:
+                    t.removeRow(head[0])
+            if new and head is None:
+                self._insert_header_row(0, pinned, 0)
+            add = new[len(keep):] if in_place else new
+            row = 1 + (len(keep) if in_place else 0)
+            for feat in add:
+                if feat in known:
+                    self._insert_feature_row(row, feat, has_profiles)
+                else:
+                    self._insert_absent_pin_row(row, feat)
+                row += 1
+            # the star of each feature's own row
+            for feat in set(old) ^ set(new):
+                for r in self._rows_of(feat):
+                    item = t.item(r, self.COL_NAME)
+                    if item is not None:
+                        item.setData(PINNED_ROLE, feat in new)
+        finally:
+            t.blockSignals(was)
+        self._reindex_groups({pinned: len([f for f in new if f in known])})
+        self._refresh_category_headers()
+        t.viewport().update()
+
+    def _reindex_groups(self, counts: dict) -> None:
+        """Read each group's header row and feature rows from the table
+        (rows were added or taken above them).  A group keeps its count
+        ("{on} of {n} used") unless ``counts`` gives a new one."""
+        t = self.feature_table
+        old = dict(self._category_header_rows)
+        rows_by: dict = {}
+        heads: dict = {}
+        current = None
+        for r in range(t.rowCount()):
+            item = t.item(r, self.COL_NAME)
+            data = item.data(Qt.UserRole) if item is not None else None
+            if isinstance(data, str) and data.startswith("__category__"):
+                current = data[len("__category__"):]
+                n = counts.get(current, old.get(current, (0, 0))[1])
+                heads[current] = (r, n)
+                rows_by[current] = []
+            elif current is not None:
+                rows_by[current].append(r)
+        self._category_header_rows = heads
+        self._category_rows = rows_by
+
+    def _settle_row_at(self, row: int, y: int) -> None:
+        """Nudge the scroll until *row* sits as near to viewport height
+        *y* as the scroll steps allow (a scroll by rows skips the hidden
+        ones, so a row count alone can be off by a folded row)."""
+        t = self.feature_table
+        bar = t.verticalScrollBar()
+        for _ in range(64):
+            diff = t.rowViewportPosition(row) - y
+            if diff == 0:
+                return
+            step = 1 if diff > 0 else -1
+            value = bar.value() + step
+            if not bar.minimum() <= value <= bar.maximum():
+                return
+            bar.setValue(value)
+            if abs(t.rowViewportPosition(row) - y) >= abs(diff):
+                bar.setValue(value - step)       # past it: one back
+                return
+
+    def pin_rect_of(self, row: int):
+        """The star of *row*'s name cell, in the table's viewport (None
+        for a row without one)."""
+        t = self.feature_table
+        index = t.model().index(row, self.COL_NAME)
+        if not index.isValid():
+            return None
+        opt = QStyleOptionViewItem()
+        opt.initFrom(t)
+        opt.widget = t
+        opt.rect = t.visualRect(index)
+        return self._name_delegate.pin_rect(opt, index)
+
+    def _sync_rows_of(self, feat: str) -> None:
+        """Every row of *feat* shows its tick (a row whose tick changes
+        here draws its shape again; a row already right is left alone)."""
+        t = self.feature_table
+        on = feat in self._selected_features
+        state = Qt.Checked if on else Qt.Unchecked
+        was = t.blockSignals(True)
+        try:
+            for r in self._rows_of(feat):
+                cb = t.item(r, self.COL_CHECK)
+                if cb.checkState() == state:
+                    continue
+                cb.setCheckState(state)
+                if feat in self._profiles:
+                    self._set_sparkline_cell(r, self._profiles[feat], on)
+        finally:
+            t.blockSignals(was)
+
+    def _highlight_rows_of(self, feat: str) -> None:
+        """The detail panel's feature: every row of it is highlighted (the
+        clicked row is already; its twin joins it; after a rebuild, which
+        clears the selection, its one row too)."""
+        from qtpy.QtCore import QItemSelectionModel
+
+        t = self.feature_table
+        sm = t.selectionModel()
+        if sm is None:
+            return
+        rows = self._rows_of(feat)
+        if not rows:
+            return
+        was = sm.blockSignals(True)
+        try:
+            for r in rows:
+                if not sm.isRowSelected(r, t.rootIndex()):
+                    sm.select(t.model().index(r, 0),
+                              QItemSelectionModel.Select
+                              | QItemSelectionModel.Rows)
+        finally:
+            sm.blockSignals(was)
+        t.viewport().update()
+
     def _set_sparkline_cell(self, row: int, profile: dict, selected: bool):
         """Render and place a sparkline pixmap in the table: the rescaled
         values, green whether the feature is ticked or not (mockup)."""
@@ -2982,7 +4980,12 @@ class AnalysisControlsWidget(QWidget):
         color = _ACCENT
         pixmap = render_sparkline(
             hist["counts"], hist["max_count"], bar_color=color,
+            selection=self._sel_stats.get(feat), edges=hist.get("edges"),
         )
+        label = self.feature_table.cellWidget(row, self.COL_SPARK)
+        if isinstance(label, QLabel):
+            label.setPixmap(pixmap)       # the same cell: no new widget
+            return
         label = QLabel()
         label.setPixmap(pixmap)
         label.setAlignment(Qt.AlignCenter)
@@ -3088,13 +5091,52 @@ class AnalysisControlsWidget(QWidget):
             self._on_transform_changed(feat, int(row), method)
 
     def _on_transform_changed(self, feat: str, row: int, method: str):
-        """Handle transform dropdown change — recompute stats for this row."""
+        """Handle transform dropdown change — recompute stats for this row
+        (and the feature's other row, when it is pinned)."""
         self._transforms[feat] = method
+        self._sync_combos_of(feat)
         self._recompute_row(feat, row)
         self._mark_embeddings_stale()
+        self._after_rescale([feat])
+
+    def _after_rescale(self, feats, *, refresh_plot: bool = True) -> None:
+        """Everything that shows a rescale follows it: the odd tags of
+        *feats*, the detail panel when it shows one of them, and (unless
+        the caller redraws the plot itself) the plot's rescaled axes."""
+        feats = [f for f in feats if f in self._raw_data]
+        if feats:
+            self._refresh_odd(feats)
+        shown = getattr(self, "_current_detail_feature", None)
+        if shown in feats and not self._detail_panel.isHidden():
+            self._show_feature_detail(shown)
+        if refresh_plot:
+            self._refresh_plot_rescale()
+
+    def _refresh_plot_rescale(self):
+        """The plot's rescaled axes read each feature's rescale from this
+        table: redraw them after a rescale changed (a plot without such
+        axes has nothing to redraw)."""
+        fn = getattr(self.qc_plot_widget, "refresh_axis_rescale", None)
+        if fn is not None:
+            fn()
+
+    def _sync_combos_of(self, feat: str) -> None:
+        """Every Rescale box of *feat* shows its current rescale."""
+        method = self._transforms.get(feat, "auto")
+        for r in self._rows_of(feat):
+            combo = self.feature_table.cellWidget(r, self.COL_XFRM)
+            if isinstance(combo, QComboBox) and combo.currentData() != method:
+                was = combo.blockSignals(True)
+                try:
+                    idx = combo.findData(method)
+                    if idx >= 0:
+                        combo.setCurrentIndex(idx)
+                finally:
+                    combo.blockSignals(was)
 
     def _recompute_row(self, feat: str, row: int):
-        """Recompute sparkline/skew/norm for a feature after transform change."""
+        """Recompute sparkline/skew/norm for a feature after transform
+        change, on every row of the feature (*row* when it has none)."""
         from napari_epicycle.segmentation.feature_stats import (
             apply_transform,
             compute_feature_profile,
@@ -3106,39 +5148,38 @@ class AnalysisControlsWidget(QWidget):
 
         method = self._transforms.get(feat, "auto")
         transformed = apply_transform(raw, method, feature_name=feat)
+        self._rescaled[feat] = (method, transformed)
         profile = compute_feature_profile(transformed)
         self._profiles[feat] = profile
         self._bell[feat] = self._skew_kurt(transformed)
         self._spark_hist[feat] = profile["histogram"]
+        self._selection_stats_for(feat)
 
         is_selected = feat in self._selected_features
-        self._set_sparkline_cell(row, profile, is_selected)
-        self._set_skewness_cell(row, profile)
-        self._set_normality_cell(row, profile)
+        for r in self._rows_of(feat) or [row]:
+            self._set_sparkline_cell(r, profile, is_selected)
+            self._set_skewness_cell(r, profile)
+            self._set_normality_cell(r, profile)
 
     def _auto_transform_all(self):
         """Apply skewness-based auto-transform rules to all features."""
         from napari_epicycle.segmentation.feature_stats import resolve_auto_method
 
+        changed = []
         for row in range(self.feature_table.rowCount()):
             cb_item = self.feature_table.item(row, self.COL_CHECK)
             if not cb_item or not (cb_item.flags() & Qt.ItemIsUserCheckable):
                 continue
             feat = cb_item.data(Qt.UserRole)
-            if not feat or feat not in self._raw_data:
-                continue
+            if not feat or feat not in self._raw_data or feat in changed:
+                continue          # a pinned feature's second row: done
 
             resolved = resolve_auto_method(self._raw_data[feat], feat)
             self._transforms[feat] = resolved
+            changed.append(feat)
 
-            # Update combo box
-            combo = self.feature_table.cellWidget(row, self.COL_XFRM)
-            if isinstance(combo, QComboBox):
-                combo.blockSignals(True)
-                idx = combo.findData(resolved)
-                if idx >= 0:
-                    combo.setCurrentIndex(idx)
-                combo.blockSignals(False)
+            # Update combo box (every row of the feature)
+            self._sync_combos_of(feat)
 
             # Recompute stats
             self._recompute_row(feat, row)
@@ -3147,13 +5188,16 @@ class AnalysisControlsWidget(QWidget):
         # "Auto-transform: n → log" status line is gone with the status
         # line itself.
         self._mark_embeddings_stale()
+        self._after_rescale(changed)
 
     def _on_cell_clicked(self, row: int, col: int):
-        """A click on a category header folds or unfolds it (the caret, as
-        the mockup promises); Ctrl+click ticks or unticks every feature in
-        it (W1-3)."""
+        """A click on a category header folds or unfolds it (its caret
+        turns); Ctrl+click ticks or unticks every feature in it.  A click
+        that pinned does nothing here."""
         from qtpy.QtWidgets import QApplication
 
+        if self._pending_pins:
+            return
         name_item = self.feature_table.item(row, self.COL_NAME)
         if name_item is None:
             return
@@ -3182,6 +5226,9 @@ class AnalysisControlsWidget(QWidget):
     def _toggle_category_ticks(self, category: str):
         # Check current state: if all are selected, deselect all; else select all
         feat_rows = self._category_rows[category]
+        if getattr(self, "_find_text", ""):
+            # a find is on: the group's tick touches the rows it shows
+            feat_rows = [r for r in feat_rows if r not in self._find_hidden]
         feats_in_cat = []
         for r in feat_rows:
             cb = self.feature_table.item(r, self.COL_CHECK)
@@ -3190,6 +5237,8 @@ class AnalysisControlsWidget(QWidget):
                 if feat:
                     feats_in_cat.append((r, feat))
 
+        if not feats_in_cat:
+            return
         all_selected = all(f in self._selected_features for _, f in feats_in_cat)
         new_state = Qt.Unchecked if all_selected else Qt.Checked
 
@@ -3206,6 +5255,8 @@ class AnalysisControlsWidget(QWidget):
                     r, self._profiles[feat], new_state == Qt.Checked,
                 )
         self.feature_table.blockSignals(False)
+        for _r, feat in feats_in_cat:
+            self._sync_rows_of(feat)      # its row in the other group
         self._update_selection_label()
         self._mark_embeddings_stale()
 
@@ -3236,6 +5287,8 @@ class AnalysisControlsWidget(QWidget):
             # Update sparkline color
             row = item.row()
             self._set_sparkline_cell(row, self._profiles[feat], is_selected)
+        # a pinned feature's other row follows the one ticked
+        self._sync_rows_of(feat)
 
         self._update_selection_label()
         self._mark_embeddings_stale()
@@ -3250,6 +5303,182 @@ class AnalysisControlsWidget(QWidget):
             self._n_components_spin.setMaximum(n_sel)
             if self._n_components_spin.value() > n_sel:
                 self._n_components_spin.setValue(min(10, n_sel))
+        self.feature_ticks_changed.emit()
+
+    # ------------------------------------------------------------------
+    # Facts the controller hands the dock (words it cannot know itself)
+    # ------------------------------------------------------------------
+
+    def set_kind_word(self, word: str) -> None:
+        """The segmentation's kind, lowercase as the state stores it
+        ("cells", "nuclei", a free word; "objects" when it names none); the
+        dock's own sentences and tab names take it from here."""
+        self._kind_word = str(word or "").strip() or "objects"
+        self._refresh_kind_titles()
+
+    def _refresh_kind_titles(self) -> None:
+        """The Cells tab's title and its page's sentences follow the kind
+        word ("Cells", "Nuclei", the free word capitalised)."""
+        scroll = getattr(self, "_cells_scroll", None)
+        if scroll is None:
+            return
+        from napari_epicycle.segmentation._workbench_cells import kind_title
+        idx = self._tabs.indexOf(scroll)
+        if idx >= 0:
+            self._tabs.setTabText(idx, kind_title(self._kind_word))
+        self.cells_page.set_kind(self._kind_word)
+        self.go_to_btn.setToolTip(T.GOTO_TIP.format(kind=self._kind_word))
+
+    def cells_tab_in_front(self) -> bool:
+        """The Cells tab is the current tab (whatever the dock's own
+        visibility)."""
+        return self._tabs.currentWidget() is self._cells_scroll
+
+    def _on_tab_changed(self, _index: int):
+        if self.cells_tab_in_front():
+            self.cells_tab_shown.emit()
+
+    def show_cells_tab(self) -> None:
+        """Bring the Cells tab to the front (the card's More… link)."""
+        idx = self._tabs.indexOf(self._cells_scroll)
+        if idx >= 0:
+            self._tabs.setCurrentIndex(idx)
+
+    def set_stack_word(self, name: str) -> None:
+        """The open stack's display name, for anything the dock writes
+        to a file (a saved plot's footer)."""
+        self._stack_word = str(name or "")
+
+    def hideEvent(self, event):  # noqa: N802
+        """A hidden dock recolours nothing: the colour wait ends here."""
+        timer = getattr(self, "_colour_timer", None)
+        if timer is not None:
+            timer.stop()
+            self._pending_colour_feat = None
+        super().hideEvent(event)
+
+    def set_spacing_known(self, known) -> None:
+        """Whether this table was measured with a voxel size (True: µm,
+        False: voxels, None: not recorded, no unit word is said)."""
+        self._spacing_known = None if known is None else bool(known)
+
+    def set_units(self, volume_word: str, length_word: str) -> None:
+        """The unit words of this table's volumes and lengths ("voxels"
+        or "µm³"; "voxels" or "µm"); an empty word means unknown and is
+        dropped from every sentence."""
+        self._units = (str(volume_word or ""), str(length_word or ""))
+
+    # ------------------------------------------------------------------
+    # The selected cells in the shapes and in the detail histogram
+    # ------------------------------------------------------------------
+
+    def set_selected_labels(self, ids) -> None:
+        """The plot's selection (any way it was made).  The ONE writer of
+        the dock's mirror of it; ``set_feature_data`` re-applies it."""
+        try:
+            new = frozenset(int(i) for i in (ids or ()))
+        except (TypeError, ValueError):
+            new = frozenset()
+        had = bool(self._sel_stats)
+        self._sel_ids = new
+        self._compute_selection_stats()
+        self._show_selection_key()
+        if had or self._sel_stats:
+            self._redraw_sparklines()
+        self._draw_selection_overlay()
+
+    def _compute_selection_stats(self) -> None:
+        """Which rows of the border-free table (the shapes' rows) are
+        selected, and per feature the median and middle half of their
+        rescaled values (taken from the whole rescaled column)."""
+        self._sel_mask = None
+        self._sel_stats = {}
+        self._sel_k = 0
+        df = self._source_df
+        if not self._sel_ids or df is None or "label" not in df.columns:
+            return
+        mask = np.isin(df["label"].to_numpy(), np.fromiter(
+            self._sel_ids, dtype=np.int64, count=len(self._sel_ids)))
+        self._sel_k = int(mask.sum())
+        if not self._sel_k:
+            return
+        self._sel_mask = mask
+        for feat in self._raw_data:
+            self._selection_stats_for(feat)
+
+    def _selection_stats_for(self, feat: str) -> None:
+        mask = self._sel_mask
+        if mask is None or feat not in self._raw_data:
+            self._sel_stats.pop(feat, None)
+            return
+        vals = self._rescaled_values(feat)
+        if len(vals) != len(mask):
+            self._sel_stats.pop(feat, None)
+            return
+        sel = vals[mask]
+        sel = sel[np.isfinite(sel)]
+        if not sel.size:
+            self._sel_stats.pop(feat, None)
+            return
+        q1, med, q3 = np.percentile(sel, [25, 50, 75])
+        self._sel_stats[feat] = (float(med), float(q1), float(q3),
+                                 int(sel.size))
+
+    def _show_selection_key(self) -> None:
+        m = len(self._sel_ids)
+        if m == 1:
+            line = (T.SELECTION_KEY_ONE if self._sel_k
+                    else T.SELECTION_KEY_ONE_OUT)
+            self.selection_key_label.setText(line.format(one=self._kind(1)))
+        elif m:
+            self.selection_key_label.setText(T.SELECTION_KEY.format(
+                m=f"{m:,}", k=f"{self._sel_k:,}", kind=self._kind()))
+        else:
+            self.selection_key_label.setText("")
+        self.selection_key_label.setVisible(bool(m))
+
+    def _redraw_sparklines(self) -> None:
+        t = self.feature_table
+        for row in range(t.rowCount()):
+            cb = t.item(row, self.COL_CHECK)
+            if cb is None or not (cb.flags() & Qt.ItemIsUserCheckable):
+                continue
+            feat = cb.data(Qt.UserRole)
+            if feat in self._profiles:
+                self._set_sparkline_cell(row, self._profiles[feat],
+                                         feat in self._selected_features)
+
+    def _draw_selection_overlay(self) -> None:
+        """The selected cells' own histogram, a white outline on the
+        detail histogram's bins.  Adds or removes this one item only; the
+        bars and the gate are left as they are."""
+        import pyqtgraph as pg
+
+        plot = self._detail_plot
+        if self._sel_overlay is not None:
+            try:
+                plot.removeItem(self._sel_overlay)
+            except Exception:  # noqa: BLE001 - already gone with a clear
+                pass
+            self._sel_overlay = None
+        feat = getattr(self, "_current_detail_feature", None)
+        edges = self._detail_edges
+        if (self._sel_mask is None or edges is None or not feat
+                or feat not in self._raw_data):
+            return
+        vals = self._rescaled_values(feat)
+        if len(vals) != len(self._sel_mask):
+            return
+        sel = vals[self._sel_mask]
+        sel = sel[np.isfinite(sel)]
+        if not sel.size:
+            return
+        counts, _ = np.histogram(sel, bins=edges)
+        item = pg.PlotDataItem(np.asarray(edges, dtype=float),
+                               counts.astype(float), stepMode="center",
+                               pen=pg.mkPen("#ffffff", width=1))
+        plot.addItem(item)
+        self._sel_overlay = item
 
     # ------------------------------------------------------------------
     # Selection helpers
@@ -3322,15 +5551,22 @@ class AnalysisControlsWidget(QWidget):
         self.feature_table.blockSignals(False)
         self._update_selection_label()
 
-    def restore_transforms(self, transforms: dict):
+    def restore_transforms(self, transforms: dict, *,
+                           refresh_plot: bool = True):
         """Restore per-feature transform choices from a saved dict.
 
         Only applies transforms for features present in the current table.
-        Unknown features or invalid methods are silently ignored.
+        Unknown features or invalid methods are silently ignored.  Each
+        changed row is recomputed (its shape, skew, bell, the selection's
+        marks and its odd tag); *refresh_plot* False when the caller
+        redraws the plot itself.
         """
         valid_methods = {"auto", "raw", "log", "rank"}
+        changed = []
         for feat, method in transforms.items():
             if feat in self._transforms and method in valid_methods:
+                if self._transforms[feat] != method:
+                    changed.append(feat)
                 self._transforms[feat] = method
 
         # Update combo box widgets in the table
@@ -3346,6 +5582,11 @@ class AnalysisControlsWidget(QWidget):
                         if idx >= 0:
                             combo.setCurrentIndex(idx)
                         combo.blockSignals(False)
+        for feat in changed:
+            row = self._row_of(feat)
+            if row is not None:
+                self._recompute_row(feat, row)
+        self._after_rescale(changed, refresh_plot=refresh_plot)
 
     # ------------------------------------------------------------------
     # PCA method selection (Phase 5)
@@ -3378,6 +5619,7 @@ class AnalysisControlsWidget(QWidget):
         self._pca_stale_label.hide()
         self._map_error_label.hide()
         self._pca_results_panel.setVisible(True)
+        self._refresh_odd_map_line()    # whether the map stretches to it
 
         # The first "Start from" item names the PCA kind now stored; its
         # DATA is "PCA" or "Residual PCA", and since B3b the controller
@@ -3437,7 +5679,7 @@ class AnalysisControlsWidget(QWidget):
             table.setItem(r, 0, name)
             for i in range(n_pcs):
                 v = float(loadings[i, j])
-                cell = QTableWidgetItem(f"{v:+.2f}")
+                cell = QTableWidgetItem(T.format_number(v, signed=True))
                 cell.setTextAlignment(Qt.AlignCenter)
                 cell.setFont(mono)
                 cell.setBackground(QBrush(loading_tint(v)))
@@ -3447,13 +5689,43 @@ class AnalysisControlsWidget(QWidget):
         hdr.setSectionResizeMode(0, QHeaderView.Interactive)
         table.resizeColumnToContents(0)
         table.setColumnWidth(0, min(170, max(118, table.columnWidth(0))))
+        # a PC column fits its widest number (44 px at least)
+        widest = 0
+        if n_feat and n_pcs:
+            fm = QFontMetrics(mono)
+            widest = max(fm.horizontalAdvance(table.item(r, c).text())
+                         for r in range(n_feat) for c in range(1, 1 + n_pcs))
         for i in range(n_pcs):
             hdr.setSectionResizeMode(1 + i, QHeaderView.Fixed)
-            table.setColumnWidth(1 + i, 44)
-        rows_h = table.verticalHeader().defaultSectionSize() * n_feat
-        scroll_h = table.horizontalScrollBar().sizeHint().height()
-        table.setFixedHeight(hdr.height() + rows_h + scroll_h
-                             + 2 * table.frameWidth() + 2)
+            # the number, the item's padding (3 px a side) and Qt's own
+            # text margins
+            table.setColumnWidth(1 + i, max(44, widest + 16))
+        more = n_feat > LOADINGS_VISIBLE_ROWS
+        self._loadings_more_label.setText(
+            T.LOADINGS_MORE.format(n=f"{n_feat:,}") if more else "")
+        self._loadings_more_label.setVisible(more)
+        self._fit_loadings_height()
+
+    def _fit_loadings_height(self, *_):
+        """The loadings table shows LOADINGS_VISIBLE_ROWS whole rows at
+        most, and no part of the next: its height is the header, those
+        rows at their real height, the sideways scroll bar when it is
+        needed, and the frame."""
+        table = self.loadings_table
+        n = min(table.rowCount(), LOADINGS_VISIBLE_ROWS)
+        rows_h = sum(table.rowHeight(r) for r in range(n))
+        bar = table.horizontalScrollBar()
+        scroll_h = (bar.sizeHint().height() if bar.maximum() > 0 else 0)
+        table.setFixedHeight(table.horizontalHeader().height() + rows_h
+                             + scroll_h + 2 * table.frameWidth())
+
+    def _on_loadings_row_clicked(self, row: int, _col: int):
+        """A loadings row colours the plot by its feature (a plain pick of
+        Colour by, not the detail panel's toggle)."""
+        item = self.loadings_table.item(row, 0)
+        if item is None:
+            return
+        self.qc_plot_widget.set_colour_by(item.text())
 
     def loadings_rows(self) -> list:
         """The loadings table's feature names, top to bottom (for tests and

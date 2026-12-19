@@ -47,16 +47,35 @@ def test_a_fresh_workspace_writes_the_root_only(tmp_path):
 
 
 def test_an_artifacts_copy_moves_to_the_root_once(tmp_path):
-    _write(_old(tmp_path), _v2({"a.tif": {"status": "predicted"}}))
+    # Nothing to copy into regions/ (no result past unprocessed): the
+    # schema-2 file under artifacts/ is re-rooted at once, as schema 3.
+    _write(_old(tmp_path), _v2({"a.tif": {"status": "unprocessed"}}))
     m = SM.StackStateManager()
     m.load(str(tmp_path))
-    assert m.get_stack_status("a.tif") == "predicted"
+    assert not m.layout_pending
+    assert m.get_stack_status("a.tif") == "unprocessed"
     assert _root(tmp_path).exists()
     assert not _old(tmp_path).exists()
     moved = list(_old(tmp_path).parent.glob("step4_state.json.moved-*"))
     assert len(moved) == 1
     back = json.loads(_root(tmp_path).read_text(encoding="utf-8"))
-    assert back["stacks"]["a.tif"]["status"] == "predicted"
+    assert back["schema_version"] == 3
+    again = SM.StackStateManager()
+    again.load(str(tmp_path), write=False)
+    assert again.get_stack_status("a.tif") == "unprocessed"
+
+
+def test_an_artifacts_copy_with_results_waits_for_the_layout_copy(tmp_path):
+    # A result past unprocessed must be copied into regions/ first; until
+    # then the schema-2 file stays where it is and nothing is written.
+    _write(_old(tmp_path), _v2({"a.tif": {"status": "predicted"}}))
+    m = SM.StackStateManager()
+    m.load(str(tmp_path))
+    assert m.layout_pending
+    assert m.get_stack_status("a.tif") == "predicted"
+    assert _old(tmp_path).exists()
+    assert not _root(tmp_path).exists()
+    assert not list(_old(tmp_path).parent.glob("step4_state.json.moved-*"))
 
 
 def test_adopt_reads_the_artifacts_copy_and_moves_nothing(tmp_path):

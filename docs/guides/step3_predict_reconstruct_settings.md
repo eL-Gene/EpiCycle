@@ -195,7 +195,7 @@ The cut between object and background comes from the joined map itself: a multi-
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Remove specks smaller than** | "Pieces of the 3D mask with fewer voxels than this are removed." | 10,000 voxels; 100 under "EpiCycle defaults" with Cellpose's built-in nuclei model |
+| **Remove specks smaller than** | "Pieces of the 3D mask with fewer voxels than this are removed." Hover over the box for that size in µm³ at the patch's voxel size. | 10,000 voxels; 100 under "EpiCycle defaults" with Cellpose's built-in nuclei model |
 | **Fill holes** | "Fill holes inside the 3D mask." | On |
 | **Close gaps** | "Close small gaps in the mask; the number is the radius of the tool, in voxels." | 1 |
 | **Grow the mask** | "Grow the mask outwards by this many voxels." | 1 |
@@ -246,6 +246,8 @@ The lines these settings show, what each one means and what to do.
 | "A built-in model does not say which channel it reads. After creating the run, pick the channel to segment in Settings." in the New Run window, under its built-in models | A built-in model names no channel. | Pick the channel once the run exists. |
 | "No voxel size — cell width falls back to pixels." in amber, under **Typical cell width** | The patch has no voxel size, so the width is read in pixels. | Give the patch a voxel size with **Set spacing…** in Session, or set the width to Auto. |
 | "Wound_patch_5.tiff: one channel, runs as 0: gray." on the status line under the buttons | The patch has one channel only. | Nothing: the patch runs as gray on its own. |
+| "nuclei.tif: Remove specks smaller than 10,000 voxels removed 100 % of what the model found (1,180,000 voxels)." in amber, and in the log | The clean-up deleted every object, or most of what the model found. | Lower **Remove specks smaller than**, then reconstruct again. |
+| "Lower it in Advanced ▸ Clean the mask to keep smaller objects." after the line above | Small separate objects, such as nuclei, are under that size. | Lower the number in **Advanced**, then press **Reconstruct Selected**. |
 
 ## Problems
 
@@ -259,9 +261,9 @@ Read the status line under the buttons. If **Channel to segment** is empty, pick
 
 The model probably read the wrong channel. Change **Channel to segment** and predict again.
 
-### Most nuclei are gone after Reconstruct
+### Reconstruct found nothing, or far fewer objects than the model showed
 
-**Remove specks smaller than**, under **Advanced** in Clean the mask, is probably 10,000 voxels. Lower it and reconstruct again.
+The patch reads 0 labels, or the status line names **Remove specks smaller than**. That clean-up deletes every separate piece of the 3D mask under its size. At 10,000 voxels, small separate objects such as nuclei all go. Lower it in **Advanced**, under Clean the mask, and reconstruct again. Hover over the box to see the size in µm³ at your patch's voxel size.
 
 ### Predict stops with “CUDA out of memory”
 

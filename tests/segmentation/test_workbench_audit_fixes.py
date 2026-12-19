@@ -255,6 +255,12 @@ def test_a_map_from_no_features_is_refused_before_a_worker(cw):
 def test_lock_words_are_the_specs():
     assert set(T.LOCK_JOB_WORDS.values()) <= {
         "Predict", "Reconstruct", "Measure", "Smooth", "Save", "Load",
-        "Export"}
+        "Export", "Copy", "Delete"}
     assert T.LOCK_JOB_WORDS["_preview_in_flight"] == "Load"
     assert T.LOCK_JOB_WORDS["_mesh_running"] == "Export"
+
+
+def test_every_block_flag_has_a_lock_word():
+    """The Workbench names a running job by a word, never by its flag."""
+    from napari_epicycle.segmentation._step4_lock import STEP4_BLOCK_FLAGS
+    assert not [f for f in STEP4_BLOCK_FLAGS if f not in T.LOCK_JOB_WORDS]

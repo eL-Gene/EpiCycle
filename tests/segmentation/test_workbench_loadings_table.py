@@ -32,6 +32,11 @@ def wb(app):
     w.deleteLater()
 
 
+def T_format(v):
+    from napari_epicycle.segmentation._workbench_text import format_number
+    return format_number(v, signed=True)
+
+
 def _result(n_feat=30, n_pcs=12, seed=4, residual=False):
     rng = np.random.RandomState(seed)
     ev = np.sort(rng.rand(n_pcs))[::-1]
@@ -76,7 +81,9 @@ def test_cells_are_signed_numbers_tinted_by_sign(wb):
         for i in range(3):
             v = res["loadings"][i, j]
             cell = t.item(r, 1 + i)
-            assert cell.text() == f"{v:+.2f}"
+            # the dock's one number rule: three significant figures
+            assert cell.text() == T_format(v)
+            assert t.columnWidth(1 + i) >= 44
             assert cell.background().color() == loading_tint(v)
     assert loading_tint(0.5).green() > loading_tint(0.5).red()
     assert loading_tint(-0.5).red() > loading_tint(-0.5).green()
@@ -160,3 +167,85 @@ def test_regress_out_features_left_out_are_said(wb):
     # a plain PCA shows no such line
     wb.show_pca_result(_result(n_feat=2))
     assert wb._pca_excluded_label.isHidden()
+
+
+# ── the Map tab's tidier layout: at most ten rows, a click colours ──
+
+def test_ten_rows_show_and_the_rest_scroll_inside(wb, app):
+    from qtpy.QtCore import Qt
+
+    from napari_epicycle.segmentation.analysis_widget import (
+        LOADINGS_VISIBLE_ROWS,
+    )
+
+    assert LOADINGS_VISIBLE_ROWS == 10
+    wb.resize(578, 900)
+    wb.show()
+    wb._tabs.setCurrentIndex(1)
+    wb.show_pca_result(_result(n_feat=15))
+    for _ in range(3):
+        app.processEvents()
+    from napari_epicycle.segmentation import _workbench_text as T
+
+    t = wb.loadings_table
+    # exactly ten whole rows: no sliver of the eleventh
+    ten = sum(t.rowHeight(r) for r in range(10))
+    assert t.viewport().height() == ten, (t.viewport().height(), ten)
+    assert t.verticalScrollBarPolicy() == Qt.ScrollBarAsNeeded
+    assert t.verticalScrollBar().maximum() > 0
+    more = wb._loadings_more_label
+    assert not more.isHidden()
+    assert more.text() == T.LOADINGS_MORE.format(n="15")
+    # fewer rows than the cap: every row, no scroll, no caption
+    wb.show_pca_result(_result(n_feat=6))
+    for _ in range(3):
+        app.processEvents()
+    assert t.verticalScrollBar().maximum() == 0
+    assert more.isHidden()
+    wb.hide()
+
+
+def _wheel(widget, dy):
+    from qtpy.QtCore import QPoint, QPointF, Qt
+    from qtpy.QtGui import QWheelEvent
+
+    pos = QPointF(5, 5)
+    return QWheelEvent(pos, QPointF(widget.mapToGlobal(QPoint(5, 5))),
+                       QPoint(0, 0), QPoint(0, dy), Qt.NoButton,
+                       Qt.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+
+
+def test_the_wheel_passes_to_the_page_at_the_table_end(wb, app):
+    wb.resize(578, 900)
+    wb.show()
+    wb._tabs.setCurrentIndex(1)
+    wb.show_pca_result(_result(n_feat=15))
+    for _ in range(3):
+        app.processEvents()
+    t = wb.loadings_table
+    bar = t.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    ev = _wheel(t, -120)                  # further down: at the end
+    t.wheelEvent(ev)
+    assert not ev.isAccepted()
+    bar.setValue(bar.minimum())
+    ev = _wheel(t, 120)                   # further up: at the top
+    t.wheelEvent(ev)
+    assert not ev.isAccepted()
+    ev = _wheel(t, -120)                  # down from the top: the table's
+    t.wheelEvent(ev)
+    assert bar.value() > bar.minimum()
+    wb.hide()
+
+
+def test_a_click_on_a_row_colours_the_plot_by_it(wb, app, monkeypatch):
+    wb.show_pca_result(_result(n_feat=12))
+    asked = []
+    monkeypatch.setattr(wb.qc_plot_widget, "set_colour_by",
+                        lambda name, **kw: asked.append((name, kw)) or True)
+    toggled = []
+    wb.color_by_feature.connect(toggled.append)
+    name = wb.loadings_table.item(3, 0).text()
+    wb.loadings_table.cellClicked.emit(3, 2)
+    assert asked == [(name, {})]
+    assert toggled == []             # a plain pick, not the detail's toggle

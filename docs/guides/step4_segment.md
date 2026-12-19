@@ -27,7 +27,7 @@ Related: [Model](#model) · [What the Active line tells you](#what-the-active-li
 4. **Cancel** stops after the stack being worked on. Finished stacks are kept.
 5. Click a row and press **View** to see its result, even while other stacks run.
 
-Tip: Reconstructing a stack that has cells deletes them, with their measurements and marks. Step 4 asks first when the stack was measured.
+Tip: Reconstructing again replaces a stack's cells: the old ones and their measurements go to its trash folder, your marks set aside. Step 4 asks first when measured.
 
 Related: [The buttons](#the-buttons) · [Read the made-by chip](#the-made-by-chips) · [Measure & tidy](step4_measure_tidy.md)
 <!-- /quick -->
@@ -115,21 +115,21 @@ The section has two columns. The left column holds the model and the stacks. The
 
 The right column scrolls on its own, so opening Advanced never pushes the buttons out of sight. You can drag the divider between the two columns.
 
-## The run row
+## The Segmentation row
 
-The run row names the run your results belong to.
+The Segmentation row names the segmentation Segment works on.
 
-At the top, across both columns, is **Run:** with one entry, for example "● Default (6 stacks)". Beside it, **New Run** and **Manage** are grey.
+At the top, across both columns, is **Segmentation:** with one entry per segmentation, for example "● cells  (5 of 6 stacks)": the dot marks the active one, and the count is how many of the listed stacks it has reconstructed. A stack can hold several segmentations, such as cells and nuclei. Each keeps its own model, settings and results; the stacks, the ticks and the voxel sizes are shared.
 
-Step 4 has **one run** in this release, called Default. Named runs, each with its own model, come later, as Step 3 has them. A grey button shows no tooltip, so the reason is written under the two buttons: "Named runs come after the release."
+Pick another entry to make it the active one; the mouse wheel over the closed box scrolls the page and never picks. Measure & tidy shows the same segmentation, so picking another here also closes the stack open there (with the unsaved-edits question first, if any). New segmentations, renames and deletes are in Session's Segmentations block; the help line says so.
 
-The run picker's help line: "The run these results belong to. This release has one run, Default; named runs, each with its own model, come later."
+Its help line: "Segment and Measure & tidy show the same segmentation: picking another here also closes the stack open in Measure & tidy. Segmentations are made, renamed and deleted in Session."
 
 ## Model
 
 The model card names the model every stack runs with.
 
-Its line: "The model that finds the cells."
+Its line names what the active segmentation finds: "The model that finds the cells." For a nuclei segmentation: "The model that finds the nuclei."
 
 **Active:** names the model in use, and **Change…** picks another. Change…'s help line: "Pick the model to run — your Step 2 and Step 3 models, Cellpose’s built-in ones, or a file."
 
@@ -201,6 +201,7 @@ An amber line says why a stack cannot run, or what to know first.
 - "Another stack already has this name." Only one of the two files can be used. This one cannot be ticked.
 - "The stack file changed since it was predicted." Reconstruct refuses the stack until you predict it again.
 - "The last Reconstruct failed; the earlier result is kept." A run failed on a stack that already had a result. The old result is still there and still used. The reason is in Diagnostics.
+- "100 % of what the model found was removed as specks." **Remove specks smaller than** deleted most of the cells the model found. See [Problems](#reconstruct-found-nothing-or-far-fewer-objects-than-the-model-showed).
 
 ### The line under the list
 
@@ -318,7 +319,7 @@ Cellpose's own mask thresholds are not shown, because the 3D build does not use 
 
 **Clean the mask** (these always run, as part of the 3D build):
 
-- **Remove specks smaller than** (10000 voxels): "Pieces of the 3D mask with fewer voxels than this are removed."
+- **Remove specks smaller than** (10000 voxels): "Pieces of the 3D mask with fewer voxels than this are removed." Hover over the box to see that size in µm³ and as a ball's width. It uses the highlighted stack, else the first ticked stack with a voxel size.
 - **Fill holes** (on): "Fill holes inside the 3D mask."
 - **Close gaps** (1): "Close small gaps in the mask; the number is the radius of the tool, in voxels."
 - **Grow the mask** (1): "Grow the mask outwards by this many voxels."
@@ -380,8 +381,9 @@ Its help line: "Join each ticked stack’s 2D outlines into 3D cells; needs Pred
 - It runs every ticked stack whose 2D predictions are complete and up to date. It never runs the model again.
 - A stack without them is skipped, and the log says why (see *Messages*).
 - The “made by” chip is copied from the 2D predictions, since the 3D cells are built from them.
-- **Reconstructing a stack that already has 3D cells deletes its old result.** The old cells go, with their measurements, marks, tidied outlines, saved maps and exported 3D meshes folder. Nothing is kept or renamed, the same as in Step 3.
-- If the stack was measured or finalized, it asks first: "WholeScale_patch_1.tiff is finalized. Reconstructing it again deletes its current cells, measurements, marks and exported 3D meshes, and starts from new cells."
+- **Reconstructing a stack that already has 3D cells replaces its old result.** In a project whose results are in `regions/`, the old cells and their measurements move to the stack's trash folder (`.trash/` in the stack's folder) and your marks are renamed aside (`annotations.gen1.csv` and so on) when the new cells are written; if the run fails or is cancelled, the old cells and your marks stay. Tidied outlines, saved maps and the exported 3D meshes folder of that segmentation are deleted; another segmentation of the stack is never touched. In a project not copied yet, the old result is deleted.
+- If another program has a ticked stack's marks file (`annotations.csv`) open, Reconstruct skips that stack and says so in the log.
+- If the stack was measured or finalized, it asks first: "WholeScale_patch_1.tiff is finalized. Reconstructing it again replaces its cells segmentation: the cells and their measurements move to the trash, the tidied outlines, saved maps and exported 3D meshes are deleted, and the marks and tags are set aside, not moved onto the new cells."
 
 ### Cancel
 
@@ -414,6 +416,7 @@ During a run it uses Step 3's sentences, with “stack” in place of “patch�
 - "Reconstructing 3 stacks..." and "Reconstructing 2/3: Wound_patch_2.tiff...  [2:31]" during Reconstruct;
 - "Postprocessing Wound_patch_2.tiff...  [0:42]" after the 3D build, only when the final clean-up runs;
 - at the end, "Segmentation complete: 3/3 stacks  [11:44]" or "Reconstruction complete: 2/3 stacks (1 failed)  [7:38]". The (1 failed) part appears only when a stack failed, so the count is always true.
+- after a Reconstruct whose clean-up deleted most of the cells, the specks sentence instead. See [Messages](#messages).
 
 The running row reads "segmenting..." or "reconstructing..." in grey, with an hourglass. A finished stack changes its word at once.
 
@@ -474,12 +477,11 @@ A grey control shows no tooltip, so the page says why.
 | **Reconstruct Selected** | no ticked stack has complete, current 2D predictions | the status line, after the idle words: "Predict the ticked stacks first." |
 | **View** | the highlighted stack has no result | the highlighted row's own status word (unprocessed or predicted) |
 | **Cancel** | nothing runs | (nothing to cancel) |
-| **New Run**, **Manage** | always, in this release | under them: "Named runs come after the release." |
 | a row's tick | the stack cannot run | the row's amber line |
 
 **While a job runs,** an amber line at the top of the section names it. The same line shows in Session and in Measure & tidy. For example: "Reconstructing — Cancel stops it after the current stack. The workspace, the ticks, the model, the settings, Measure & tidy and the other steps are locked."
 
-- The run row, Change…, the ticks, Start from, every setting and both run buttons are grey. The **?** buttons and the Advanced disclosures stay live, so you can still read the settings and their guide.
+- The Segmentation row, Change…, the ticks, Start from, every setting and both run buttons are grey. The **?** buttons and the Advanced disclosures stay live, so you can still read the settings and their guide.
 - Cancel and View stay live during a Predict or a Reconstruct. You can still click rows to highlight them and use the eye.
 - During any other Step 4 job (loading a stack, Measure, Smooth, Save, an export), Predict, Reconstruct and View are grey too, the eyes are dimmed, and the status line is blank: the amber line is the reason.
 - The other steps of EpiCycle are locked too, so a step change cannot lose a Predict's results.
@@ -525,10 +527,14 @@ What each Segment message means, and what to do.
 | "Wound_patch_2.tiff: the stack file changed since it was predicted. Predict it again first." In the log. | The file on disk is not the one predicted, for example trimmed in Step 1. | Predict it again. |
 | "Wound_patch_2.tiff could not be shown. The log in Diagnostics says why." | View could not open the stack's result. | Read the reason in Diagnostics. |
 | "The last Reconstruct failed; the earlier result is kept." On a row. | A run failed on a stack that already had cells; they are still used. | Read the reason in Diagnostics, then reconstruct again. |
+| "Specks removed 100 % of what the model found. Lower Remove specks smaller than." On the status line, in amber; hover it for the whole sentence. | The clean-up deleted every cell, or most of what the model found. | Lower **Remove specks smaller than** in **Advanced**, then reconstruct again. |
+| "nuclei.tif: Remove specks smaller than 10,000 voxels removed 100 % of what the model found (1,180,000 voxels)." In the log, and the status line's tooltip. | The clean-up deleted every cell, or most of what the model found. | Lower **Remove specks smaller than** in **Advanced**, then reconstruct again. |
+| "Lower it in Advanced ▸ Clean the mask to keep smaller objects." After the line above. | Small separate objects, such as nuclei, are under that size. | Lower the number, then press **Reconstruct Selected**. |
+| "100 % of what the model found was removed as specks." On a row. | The same, kept with the stack's result. | The same; a later Reconstruct clears it. |
 | "Pick the channel to segment." | The model did not record its channels, so Step 4 will not guess. | Pick **Channel to segment**. |
 | "No ticked stack can run with this model." | None of the ticked stacks can run with the active model. | Read each row's amber line; pick another model with **Change…**, or tick other stacks. |
 | "Predict the ticked stacks first." | No ticked stack has complete, current 2D predictions. | Press **Predict Selected** first. |
-| "Named runs come after the release." | Step 4 has one run, Default, in this release. | Nothing to do. |
+| "Nothing was reconstructed: another program has the marks file (annotations.csv) of every ticked stack open. Close it there, then reconstruct again. The log in Diagnostics names them." | A spreadsheet or another program holds each ticked stack's marks file, so Reconstruct would lose the marks. | Close the file there, then press **Reconstruct Selected** again. |
 
 ## Problems
 
@@ -552,7 +558,11 @@ The computer's own memory ran out during the 3D build. Close other programs, or 
 
 ### Reconstructing again deletes the old cells
 
-Reconstructing a stack that has 3D cells deletes the old cells, measurements, marks, tidied outlines and exported 3D meshes. A confirmation asks first when the stack was measured or finalized. There is no undo.
+Reconstructing a stack that has 3D cells replaces the old cells, measurements and marks (they move to the stack's trash folder) and deletes its tidied outlines and exported 3D meshes. A confirmation asks first when the stack was measured or finalized. There is no undo in Step 4.
+
+### Reconstruct found nothing, or far fewer objects than the model showed
+
+The row reads 0 cells, or the status line names **Remove specks smaller than**. That clean-up deletes every separate piece of the 3D mask under its size. At 10,000 voxels, small separate objects such as nuclei all go. Lower it in **Advanced**, under Clean the mask, then press **Reconstruct Selected** again. Hover over the box to see the size in µm³ at your stack's voxel size.
 
 ### A chip is amber
 

@@ -151,7 +151,8 @@ class TestUiImportsStayStep1Local:
     # `_step1_text` (S1-1): Step 1's own words, imported as a module
     # (`from . import _step1_text as S1`, read as its name here).
     ALLOWED_RELATIVE = {(2, "ui_shell.theme"), (2, "ui_shell._guides"), (1, "controller"),
-                        (1, "logic"), (1, "_paths"), (1, "_step1_text")}
+                        (1, "logic"), (1, "_paths"), (1, "_step1_text"),
+                        (1, "_dialog_frame")}
 
     def test_no_unexpected_relative_imports(self):
         tree = ast.parse(_read(_UI_PY))

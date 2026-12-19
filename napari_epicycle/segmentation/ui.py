@@ -11,9 +11,12 @@ lists stay ``QListWidget``s (D-a) painted by one ``StackRowDelegate``; the
 ticks of ① and ② are mirrored here and reported as ``ticks_changed``.
 """
 
-from qtpy.QtCore import QPoint, Qt, Signal
+from functools import partial
+
+from qtpy.QtCore import QEvent, QObject, QPoint, Qt, Signal
 from qtpy.QtGui import QColor
 from qtpy.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -34,6 +37,7 @@ from qtpy.QtWidgets import (
     QTextEdit,
     QVBoxLayout,
     QWidget,
+    QAbstractItemView,
     QAbstractSpinBox,
 )
 from superqt import QCollapsible
@@ -43,7 +47,7 @@ from ..ui_shell.theme import (
     DIM_LABEL_STYLE, FLOW_HINT_STYLE, FLOW_TITLE_STYLE,
     FLOW_SUBTITLE_STYLE, INPUT_STYLE, LIST_STYLE_GREEN, LOG_OUTPUT_STYLE,
     MONO_LABEL_STYLE, PRIMARY_BTN_STYLE_GREEN, PROGRESS_BAR_STYLE_GREEN,
-    MODEL_NONE, RUN_ROW_DEFAULT, SCROLLBAR_STYLE, SECONDARY_BTN_STYLE,
+    MODEL_NONE, MONO_FONT, SCROLLBAR_STYLE, SECONDARY_BTN_STYLE,
     SECTION_HEADER_STYLE, SEPARATOR_LINE_STYLE, SPLITTER_STYLE,
     STATUS_LABEL_STYLE, STEP4_ACCENT,
     STACK_STATUS_COLORS, STACK_STATUS_DOTS, STACK_STATUS_ICONS,
@@ -87,6 +91,10 @@ RIGHT_INNER_MARGIN = 8         # setContentsMargins(8, 0, 0, 0)
 #: ① list: four rows of the 128 px picture (A3; it was 310 px, the
 #: mockup's six rows at 32 px), then it scrolls inside itself (F4)
 SESSION_LIST_MAX_H = list_cap_px(MODE_WIDE)
+#: The Segmentations list shows at most this many rows; more scroll.  The
+#: block adds its height to ①, which scrolls as a section: the stack list
+#: above keeps its four rows (it gives up only the lock line's room)
+TARGETS_LIST_ROWS = 2
 
 GUIDE_SESSION = "step4_session.md"
 GUIDE_SEGMENT = "step4_segment.md"
@@ -95,6 +103,7 @@ GUIDE_MEASURE = "step4_measure_tidy.md"
 #: slug only if the guide keeps it; a slug the guide lacks opens card 1)
 CARD_SESSION_WORKSPACE = "workspace"
 CARD_SESSION_STACKS = "where-the-stacks-come-from"
+CARD_SESSION_TARGETS = "segmentations"
 CARD_SEGMENT_MODEL = "model"
 CARD_SEGMENT_STACKS = "the-buttons"
 CARD_SEGMENT_SETTINGS = "start-from"
@@ -122,6 +131,17 @@ CARD_NAME_STYLE = (
     "color: #dddddd; font-size: 11px; "
     "font-family: 'Consolas', 'Cascadia Mono', 'Courier New', monospace;")
 CARD_DIM_NAME_STYLE = "color: #999999; font-size: 11px;"
+#: a Segmentations row: see-through (the list's selected-row tint shows
+#: under the words; napari's sheet gives every QWidget an opaque ground),
+#: the dot in the accent, the name as a card name, the rest dim, and every
+#: label grey while the list is locked, as the stack lists dim
+TARGET_ROW_SHEET = (
+    "QWidget#step4TargetRow, QWidget#step4TargetRow QLabel "
+    "{ background: transparent; }"
+    f"QLabel#step4TargetDot {{ color: {STEP4_ACCENT}; font-size: 11px; }}"
+    f"QLabel#step4TargetName {{ {CARD_NAME_STYLE} }}"
+    f"QLabel#step4TargetDim {{ {DIM_LABEL_STYLE} }}"
+    "QWidget#step4TargetRow QLabel:disabled { color: #666666; }")
 CARD_LINE_STYLE = "color: #999999; font-size: 10px;"
 PILL_AMBER_STYLE = (
     "color: #d4a843; border: 1px solid rgba(212,168,67,0.55); "
@@ -155,6 +175,37 @@ def rich_amber(dim: str, amber: str) -> str:
     return out
 
 
+class _TargetInputGuard(QObject):
+    """The segmentation pickers' input rules.  A wheel over a CLOSED
+    Segmentation combo goes to the page's scroll area (scrolling past it
+    never switches segmentation); Enter on a row of the Segmentations list
+    does what a double-click does."""
+
+    def eventFilter(self, obj, event):  # noqa: N802 - Qt naming
+        try:
+            kind = event.type()
+            if kind == QEvent.Wheel and isinstance(obj, QComboBox):
+                view = obj.view()
+                if view is not None and view.isVisible():
+                    return False                     # the open popup
+                area = obj.parentWidget()
+                while area is not None and not isinstance(area, QScrollArea):
+                    area = area.parentWidget()
+                if area is not None:
+                    QApplication.sendEvent(area.viewport(), event)
+                return True
+            if kind == QEvent.KeyPress and isinstance(obj, QListWidget) \
+                    and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+                panel = self.parent()
+                item = obj.currentItem()
+                if item is not None and panel is not None:
+                    panel._on_target_row_double(item)
+                    return True
+        except Exception:      # noqa: BLE001
+            return False
+        return False
+
+
 class _TickLabel(TickLabel):
     """``ui_shell._recon_settings_widgets.TickLabel`` under Step 4's own
     class name (the lift keeps the panel's widget tree unchanged)."""
@@ -176,6 +227,9 @@ class SegmentStack(QWidget):
     stack_menu_requested = Signal(str, QPoint)
     #: A ③ row was clicked: load that stack.
     mt_load_requested = Signal(str)
+    #: A segmentation was picked (a double-click in ①'s list, or ② / ③'s
+    #: Segmentation row): its handle.
+    target_picked = Signal(str)
 
     def __init__(self, viewer=None):
         super().__init__()
@@ -207,7 +261,8 @@ class SegmentStack(QWidget):
                 btn.setStyleSheet(PRIMARY_BTN_STYLE_GREEN + _FOOT_BTN_PAD)
         # Secondary buttons
         for attr in ("browse_workdir_btn", "add_folder_btn",
-                     "set_spacing_btn", "new_run_btn", "manage_runs_btn",
+                     "set_spacing_btn", "new_target_btn",
+                     "rename_target_btn", "delete_target_btn",
                      "cancel_btn", "view_btn",
                      "feature_reference_btn", "open_analysis_btn",
                      "delete_bad_btn", "undo_btn", "smooth_all_btn",
@@ -216,6 +271,9 @@ class SegmentStack(QWidget):
             if btn is not None:
                 btn.setStyleSheet(SECONDARY_BTN_STYLE)
         self.export_btn.setStyleSheet(SECONDARY_BTN_STYLE + _EXPORT_BTN_PAD)
+        retry = getattr(self, "marks_retry_btn", None)
+        if retry is not None:
+            retry.setStyleSheet(SECONDARY_BTN_STYLE + _EXPORT_BTN_PAD)
         # Reset only: red (.btnx, destructive_btn_style)
         self.reset_original_btn.setStyleSheet(destructive_btn_style())
         # Button icons (today's _btn_icons names; View = eye)
@@ -234,8 +292,10 @@ class SegmentStack(QWidget):
                 apply_button_icon(btn, icon_name, size=14)
         for attr, icon_name in (("add_folder_btn", "mdi6.folder-plus-outline"),
                                 ("set_spacing_btn", "mdi6.ruler"),
-                                ("new_run_btn", "mdi6.plus-circle-outline"),
-                                ("manage_runs_btn", "mdi6.cog-outline"),
+                                ("new_target_btn",
+                                 "mdi6.plus-circle-outline"),
+                                ("rename_target_btn", "mdi6.pencil-outline"),
+                                ("delete_target_btn", "mdi6.delete-outline"),
                                 ("open_analysis_btn", "mdi6.chart-line"),
                                 ("feature_reference_btn",
                                  "mdi6.information-outline"),
@@ -244,7 +304,8 @@ class SegmentStack(QWidget):
                                 ("smooth_all_btn", "mdi6.blur"),
                                 ("fix_by_hand_btn", "mdi6.brush-outline"),
                                 ("export_btn",
-                                 "mdi6.database-export-outline")):
+                                 "mdi6.database-export-outline"),
+                                ("marks_retry_btn", "mdi6.refresh")):
             btn = getattr(self, attr, None)
             if btn is not None:
                 apply_button_icon(btn, icon_name, color=STEP4_ACCENT, size=14)
@@ -293,6 +354,8 @@ class SegmentStack(QWidget):
         self.export_status_label = self.export_dialog.export_status_label
         self.export_rows_list = self.export_dialog.export_rows_list
         self._apply_help_lines()
+        self._specks_zyx = None
+        self.post_small_obj_sb.valueChanged.connect(self._show_specks_tip)
         self._wire_lists()
         # Remember a pick on currentIndexChanged, connected HERE -- before
         # the controller exists -- so it runs before the controller's own
@@ -316,6 +379,7 @@ class SegmentStack(QWidget):
         flow.setStyleSheet(FLOW_TITLE_STYLE)
 
         sub = QLabel(T.FLOW_SUBTITLE)
+        self.flow_subtitle_label = sub
         sub.setWordWrap(True)
         sub.setStyleSheet(FLOW_SUBTITLE_STYLE)
 
@@ -354,6 +418,270 @@ class SegmentStack(QWidget):
         lbl.setWordWrap(wrap)
         lbl.setStyleSheet(DIM_LABEL_STYLE)
         return lbl
+
+    def _target_picker(self):
+        """The Segmentation label and combo (one item per segmentation, the
+        active one marked)."""
+        lbl = QLabel(T.TARGET_ROW_LABEL)
+        lbl.setStyleSheet(SECTION_HEADER_STYLE)
+        combo = QComboBox()
+        combo.setSizeAdjustPolicy(
+            QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(10)
+        combo.addItem(T.TARGET_ITEM.format(
+            target=T.TARGET_KINDS[0], k=0, n=0, units=pipe_units("stack", 0)),
+            T.TARGET_KINDS[0])
+        combo.activated.connect(partial(self._on_target_combo, combo))
+        # a wheel over the closed combo scrolls the page, never switches
+        combo.setFocusPolicy(Qt.StrongFocus)
+        combo.installEventFilter(self._target_wheel_guard())
+        return lbl, combo
+
+    def _target_row(self, outer: QVBoxLayout):
+        """② and ③'s Segmentation row, full width above the two columns:
+        the bold label and the combo (one item per segmentation, the active
+        one marked).  Where segmentations are made, renamed and deleted is
+        the combo's help line."""
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        lbl, combo = self._target_picker()
+        row.addWidget(lbl)
+        row.addWidget(combo, 1)
+        outer.addLayout(row)
+        return lbl, combo
+
+    def _build_targets_block(self, panel) -> QWidget:
+        """① Session's Segmentations block: the separator above it, the
+        title with its ``?``, one line, the list (a dot on the active one,
+        the name, its kind word, its results on a dim second line) and New
+        segmentation… / Rename… / Delete….  The list is a plain
+        ``QListWidget`` whose rows are small label widgets."""
+        block = QWidget(panel)
+        lay = QVBoxLayout(block)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(5)
+        lay.addWidget(self._sep())
+        lay.addLayout(self._sub_header(T.TARGETS_TITLE, GUIDE_SESSION,
+                                       card=CARD_SESSION_TARGETS))
+        lay.addWidget(self._desc(T.TARGETS_DESC))
+        self.targets_list = QListWidget(block)
+        self.targets_list.setSelectionMode(QListWidget.SingleSelection)
+        # Step 3's run-list look in Step 4's green: the selected row is
+        # filled with the accent tint
+        self.targets_list.setStyleSheet(LIST_STYLE_GREEN)
+        # a row at a time: the list never stops part-way into a row
+        self.targets_list.setVerticalScrollMode(
+            QAbstractItemView.ScrollPerItem)
+        self.targets_list.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.targets_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.targets_list.itemDoubleClicked.connect(self._on_target_row_double)
+        # Enter on a row does what a double-click does
+        self.targets_list.installEventFilter(self._target_wheel_guard())
+        self.targets_list.currentRowChanged.connect(self._on_target_row_moved)
+        lay.addWidget(self.targets_list)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self.new_target_btn = QPushButton(T.NEW_TARGET_BTN)
+        self.rename_target_btn = QPushButton(T.RENAME_TARGET_BTN)
+        self.delete_target_btn = QPushButton(T.DELETE_TARGET_BTN)
+        for b in (self.new_target_btn, self.rename_target_btn,
+                  self.delete_target_btn):
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        # Delete…'s grey reason, on screen (a grey button shows no tooltip)
+        self.delete_target_note = self._dim(T.TARGET_DELETE_LAST)
+        lay.addWidget(self.delete_target_note)
+        lay.addWidget(self._sep())
+        self.targets_block = block
+        self._target_rows = []
+        self.show_targets([{"target": T.TARGET_KINDS[0],
+                            "name": T.TARGET_KINDS[0],
+                            "kind": T.TARGET_KINDS[0],
+                            "line2": T.TARGET_ROW_LINE2.format(
+                                k=0, n=0, units=pipe_units("stack", 0), m=0),
+                            "active": True, "item": ""}])
+        return block
+
+    @staticmethod
+    def _target_row_widget(rec: dict, parent) -> QWidget:
+        w = QWidget(parent)
+        w.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        # its look is one sheet (TARGET_ROW_SHEET), by object name
+        w.setObjectName("step4TargetRow")
+        w.setStyleSheet(TARGET_ROW_SHEET)
+        h = QHBoxLayout(w)
+        h.setContentsMargins(6, 4, 8, 4)
+        h.setSpacing(6)
+        dot = QLabel(T.TARGET_ACTIVE_DOT if rec.get("active") else "", w)
+        dot.setObjectName("step4TargetDot")
+        dot.setFixedWidth(10)
+        dot.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        h.addWidget(dot)
+        mid = QVBoxLayout()
+        mid.setContentsMargins(0, 0, 0, 0)
+        mid.setSpacing(2)
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(6)
+        text = str(rec.get("name") or "")
+        name = QLabel(text, w)
+        name.setObjectName("step4TargetName")
+        top.addWidget(name)
+        # the kind word only when the name does not already say it
+        kind_word = str(rec.get("kind") or "")
+        kind = QLabel(kind_word, w)
+        kind.setObjectName("step4TargetDim")
+        kind.setHidden(kind_word.casefold() == text.casefold())
+        top.addWidget(kind)
+        top.addStretch(1)
+        mid.addLayout(top)
+        line2 = QLabel(str(rec.get("line2") or ""), w)
+        line2.setObjectName("step4TargetDim")
+        mid.addWidget(line2)
+        h.addLayout(mid, 1)
+        # the labels' own fonts are set by their style sheets: polish first,
+        # then give each text line its font's full height (a descender is
+        # never cut), so the row's size hint is the painted row's
+        w.ensurePolished()
+        top_h = max(name.fontMetrics().height(), kind.fontMetrics().height())
+        for label in (name, kind):
+            label.setMinimumHeight(top_h)
+        line2.setMinimumHeight(line2.fontMetrics().height())
+        w._dot, w._name, w._kind, w._line2 = dot, name, kind, line2
+        return w
+
+    def show_targets(self, rows, *, selected=None) -> None:
+        """The segmentations in ① and the two Segmentation rows' combos,
+        rebuilt quietly.  *rows*: ``{"target", "name", "kind", "line2",
+        "item", "active"}`` per segmentation, in order; *selected* keeps a
+        selected row (default: the active one)."""
+        rows = list(rows or [])
+        self._target_rows = rows
+        lw = self.targets_list
+        keep = selected
+        if keep is None:
+            cur = lw.currentItem()
+            keep = cur.data(Qt.UserRole) if cur is not None else None
+        if keep not in {r["target"] for r in rows}:
+            keep = next((r["target"] for r in rows if r.get("active")), None)
+        lw.blockSignals(True)
+        try:
+            lw.clear()
+            for rec in rows:
+                item = QListWidgetItem()
+                item.setData(Qt.UserRole, rec["target"])
+                widget = self._target_row_widget(rec, lw)
+                item.setSizeHint(widget.sizeHint())
+                lw.addItem(item)
+                lw.setItemWidget(item, widget)
+                if rec["target"] == keep:
+                    lw.setCurrentItem(item)
+        finally:
+            lw.blockSignals(False)
+        self._fit_targets_list_height()
+        self._keep_active_target_in_view()
+        for combo in (self.run_picker_combo, self.mt_target_combo) \
+                if hasattr(self, "mt_target_combo") else ():
+            combo.blockSignals(True)
+            try:
+                combo.clear()
+                for rec in rows:
+                    combo.addItem(rec.get("item") or rec["name"],
+                                  rec["target"])
+                    if rec.get("active"):
+                        combo.setCurrentIndex(combo.count() - 1)
+            finally:
+                combo.blockSignals(False)
+        self._update_delete_target_btn()
+        self._show_mt_target_row(len(rows) > 1)
+        self._fit_session_list_height()
+
+    def _show_mt_target_row(self, show: bool) -> None:
+        """Measure & tidy's Segmentation row, from the second segmentation
+        on (its label, its combo and the separator under it)."""
+        combo = getattr(self, "mt_target_combo", None)
+        if combo is None:
+            return
+        for wdg in (getattr(self, "_mt_target_label", None), combo,
+                    getattr(self, "_mt_target_sep", None)):
+            if wdg is not None:
+                wdg.setHidden(not show)
+
+    def _fit_targets_list_height(self) -> None:
+        """The list is as tall as its rows, at most TARGETS_LIST_ROWS of
+        them (it scrolls beyond, a row at a time)."""
+        lw = self.targets_list
+        m = lw.contentsMargins()
+        vm = lw.viewportMargins()
+        total = m.top() + m.bottom() + vm.top() + vm.bottom()
+        for i in range(min(lw.count(), TARGETS_LIST_ROWS)):
+            total += max(lw.sizeHintForRow(i), 0)
+        lw.setFixedHeight(max(total, 24))
+
+    def _keep_active_target_in_view(self) -> None:
+        """After a rebuild the active row (the one with the dot) is
+        scrolled into view, then the selected row (the one Rename… and
+        Delete… act on), which wins when the two do not fit together."""
+        lw = self.targets_list
+        rows = getattr(self, "_target_rows", []) or []
+        for i, rec in enumerate(rows):
+            if rec.get("active") and i < lw.count():
+                lw.scrollToItem(lw.item(i))
+                break
+        current = lw.currentItem()
+        if current is not None:
+            lw.scrollToItem(current)
+
+    def _update_delete_target_btn(self) -> None:
+        """Delete… is grey for the last segmentation (its reason under it)
+        and under a lock (the lock line's reason)."""
+        many = len(getattr(self, "_target_rows", []) or []) > 1
+        self.delete_target_btn.setEnabled(
+            many and not getattr(self, "_surface_locked", False))
+        note = getattr(self, "delete_target_note", None)
+        if note is not None:
+            note.setHidden(many)
+
+    def selected_target(self):
+        """The handle of the row selected in ①'s list (None: none)."""
+        item = self.targets_list.currentItem()
+        return item.data(Qt.UserRole) if item is not None else None
+
+    def _on_target_row_double(self, item) -> None:
+        if item is None or getattr(self, "_surface_locked", False):
+            return
+        handle = item.data(Qt.UserRole)
+        print(f"[STEP4-UI] segmentation row double-clicked: {handle}")
+        self.target_picked.emit(str(handle))
+
+    def _on_target_row_moved(self, _row: int) -> None:
+        self._update_delete_target_btn()
+
+    def _target_wheel_guard(self) -> "_TargetInputGuard":
+        guard = getattr(self, "_target_guard", None)
+        if guard is None:
+            guard = self._target_guard = _TargetInputGuard(self)
+        return guard
+
+    def _on_target_combo(self, combo, index: int) -> None:
+        if combo is None or index < 0:
+            return
+        handle = combo.itemData(index)
+        print(f"[STEP4-UI] segmentation picked in a row: {handle}")
+        if handle:
+            self.target_picked.emit(str(handle))
+
+    def set_active_target_words(self, *, kind: str, name: str) -> None:
+        """The words that follow the active segmentation: the Model
+        block's line (its kind) and Pipeline status's line (its name)."""
+        self.seg_model_desc.setText(T.SEG_MODEL_DESC_KIND.format(kind=kind))
+        sub = getattr(self, "flow_subtitle_label", None)
+        if sub is not None:
+            sub.setText(T.FLOW_SUBTITLE_KIND.format(kind=kind))
+        self.pipeline_desc_label.setText(
+            T.PIPELINE_DESC_TARGET.format(target=name))
 
     # ------------------------------------------------------------------
     # ① Session
@@ -421,11 +749,13 @@ class SegmentStack(QWidget):
         self.set_spacing_note = self._dim(T.SET_SPACING_NEEDS_STACK)
         layout.addWidget(self.set_spacing_note)
 
-        layout.addWidget(self._sep())
+        layout.addWidget(self._build_targets_block(panel))
 
         # Pipeline status
         layout.addLayout(self._sub_header(T.PIPELINE_TITLE))
-        layout.addWidget(self._desc(T.PIPELINE_DESC))
+        self.pipeline_desc_label = self._desc(
+            T.PIPELINE_DESC_TARGET.format(target=T.TARGET_KINDS[0]))
+        layout.addWidget(self.pipeline_desc_label)
         counts = QGridLayout()
         counts.setHorizontalSpacing(8)
         counts.setVerticalSpacing(4)
@@ -465,29 +795,9 @@ class SegmentStack(QWidget):
         self.seg_lock_line = _LockLine(panel)
         outer.addWidget(self.seg_lock_line)
 
-        # Run row (Step 3's run_row, Step 4's accent)
-        run_row = QHBoxLayout()
-        run_row.setSpacing(6)
-        _run_lbl = QLabel(T.RUN_ROW_LABEL)
-        _run_lbl.setStyleSheet(SECTION_HEADER_STYLE)
-        run_row.addWidget(_run_lbl)
-        self.run_picker_combo = QComboBox()
-        self.run_picker_combo.setSizeAdjustPolicy(
-            QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.run_picker_combo.setMinimumContentsLength(10)
-        self.run_picker_combo.addItem(
-            RUN_ROW_DEFAULT.format(n=0, units=pipe_units("stack", 0)))
-        run_row.addWidget(self.run_picker_combo, 1)
-        self.new_run_btn = QPushButton(T.NEW_RUN_BTN)
-        self.new_run_btn.setEnabled(False)
-        run_row.addWidget(self.new_run_btn)
-        self.manage_runs_btn = QPushButton(T.MANAGE_RUNS_BTN)
-        self.manage_runs_btn.setEnabled(False)
-        run_row.addWidget(self.manage_runs_btn)
-        outer.addLayout(run_row)
-        self.run_row_note = self._dim(T.RUN_ROW_AFTER_RELEASE)
-        self.run_row_note.setAlignment(Qt.AlignRight)
-        outer.addWidget(self.run_row_note)
+        # The Segmentation row (in the run row's place): picks the active
+        # segmentation; made, renamed and deleted in Session only
+        _lbl, self.run_picker_combo = self._target_row(outer)
         outer.addWidget(self._sep())
 
         splitter = QSplitter(Qt.Horizontal)
@@ -508,7 +818,9 @@ class SegmentStack(QWidget):
 
         left_lay.addLayout(self._sub_header(T.SEG_MODEL_TITLE, GUIDE_SEGMENT,
                                             card=CARD_SEGMENT_MODEL))
-        left_lay.addWidget(self._desc(T.SEG_MODEL_DESC))
+        self.seg_model_desc = self._desc(
+            T.SEG_MODEL_DESC_KIND.format(kind=T.TARGET_KINDS[0]))
+        left_lay.addWidget(self.seg_model_desc)
         act = QHBoxLayout()
         act.setSpacing(8)
         act.addWidget(QLabel(T.SEG_ACTIVE_LABEL))
@@ -870,6 +1182,7 @@ class SegmentStack(QWidget):
         self.ccp_apply_one_d_p_cb = check(True)
         # Clean the mask
         self.post_small_obj_sb = ispin(0, 100000, 10000)
+        self.post_small_obj_sb.setSuffix(T.SEG_SPECKS_SUFFIX)
         self.post_fill_cb = check(True)
         self.post_closing_sb = ispin(0, 50, 1)
         self.post_dilation_sb = ispin(0, 50, 1)
@@ -904,8 +1217,9 @@ class SegmentStack(QWidget):
 
     def _mt_header(self, title: str, chip, *, card: str = None,
                    section: str = None) -> QHBoxLayout:
-        """A block's header row: the title, its ``?`` (opened on *card*, or
-        at *section*), a right-aligned status chip (``.sub.s6``)."""
+        """A block's header row, the panel's one title-row shape: the title
+        left, the status chip right-aligned (``.sub.s6``), then its ``?``
+        last at the row's right edge (opened on *card*, or at *section*)."""
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
@@ -913,14 +1227,14 @@ class SegmentStack(QWidget):
         lbl.setStyleSheet(SECTION_HEADER_STYLE)
         row.addWidget(lbl)
         self._mt_titles.append(lbl)
-        btn = help_button(self, _guide_path(GUIDE_MEASURE), title,
-                          accent=STEP4_ACCENT, card=card, section=section)
-        row.addWidget(btn)
-        self._help_buttons.append((btn, GUIDE_MEASURE))
         if chip is not None:
             row.addWidget(chip, 1)
         else:
             row.addStretch(1)
+        btn = help_button(self, _guide_path(GUIDE_MEASURE), title,
+                          accent=STEP4_ACCENT, card=card, section=section)
+        row.addWidget(btn)
+        self._help_buttons.append((btn, GUIDE_MEASURE))
         return row
 
     @staticmethod
@@ -949,6 +1263,15 @@ class SegmentStack(QWidget):
         self.mt_lock_line = _LockLine(panel)
         outer.addWidget(self.mt_lock_line)
         self._mt_titles = []
+
+        # the same Segmentation row as Segment's (one choice, two places),
+        # full width above the two columns; shown from the second
+        # segmentation on (with one there is nothing to pick)
+        self._mt_target_label, self.mt_target_combo = \
+            self._target_row(outer)
+        self._mt_target_sep = self._sep()       # as under Segment's row
+        outer.addWidget(self._mt_target_sep)
+        self._show_mt_target_row(False)
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.setStyleSheet(SPLITTER_STYLE)
@@ -1176,7 +1499,17 @@ class SegmentStack(QWidget):
         f_lay.addLayout(bar_row)
         self.qc_status_line = _ElidedLabel()
         self.qc_status_line.setStyleSheet(STATUS_LABEL_STYLE)
-        f_lay.addWidget(self.qc_status_line)
+        # Retry marks: shown beside the status line only while a marks
+        # write is held and Retry can write it
+        status_row = QHBoxLayout()
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.setSpacing(8)
+        status_row.addWidget(self.qc_status_line, 1)
+        self.marks_retry_btn = QPushButton(T.MARKS_RETRY_BTN)
+        self.marks_retry_btn.setFixedHeight(22)
+        self.marks_retry_btn.setVisible(False)
+        status_row.addWidget(self.marks_retry_btn)
+        f_lay.addLayout(status_row)
         right_lay.addWidget(foot)
 
         splitter.addWidget(left)
@@ -1462,8 +1795,10 @@ class SegmentStack(QWidget):
     def _session_list_cap(self) -> int:
         """``SESSION_LIST_MAX_H``, less the lock line while one shows (B2
         owner recommendation (a)): the list gives up exactly the room the
-        lock line takes, so Pipeline status stays on screen (F4) idle AND
-        under a lock."""
+        lock line takes, idle AND under a lock.  The Segmentations block adds
+        to ①'s height instead: the list keeps its four rows with any number
+        of segmentations, ① scrolls, and Pipeline status sits below the
+        block (the taller Session is the ruling of 2026-12-15)."""
         line = self.session_lock_line
         if line.isHidden() or not line.text():
             return SESSION_LIST_MAX_H
@@ -1566,11 +1901,6 @@ class SegmentStack(QWidget):
             not spacing_note
             and not getattr(self, "_surface_locked", False))
 
-    def show_run_row(self, n_stacks: int) -> None:
-        self.run_picker_combo.setItemText(
-            0, RUN_ROW_DEFAULT.format(n=n_stacks,
-                                      units=pipe_units("stack", n_stacks)))
-
     def show_model_card(self, text: str, colour: str, trained: str,
                         missing: bool = False) -> None:
         """The ``Active:`` line and the trained-on line; a model
@@ -1589,15 +1919,18 @@ class SegmentStack(QWidget):
             dim = dim + T.SEG_TICKED_JOIN
         self.seg_ticked_label.setText(rich_amber(dim, amber))
 
-    def show_seg_status(self, text: str, *, active: bool = False) -> None:
-        """②'s status, green while a job runs.  It wraps to at most two
-        lines (F3); past that the second line is elided and the whole
-        sentence is the tooltip."""
+    def show_seg_status(self, text: str, *, active: bool = False,
+                        warn: bool = False, tip: str = "") -> None:
+        """②'s status, green while a job runs, amber for a warning.  It
+        wraps to at most two lines (F3); past that the second line is
+        elided and the whole sentence is the tooltip (*tip*, when a longer
+        sentence stands behind a short line)."""
         lbl = self.run_status_label
-        style = MONO_LABEL_STYLE if not active else (
-            MONO_LABEL_STYLE.rstrip(";") + "; color: #6abf69;")
+        colour = "#6abf69" if active else (_AMBER if warn else None)
+        style = MONO_LABEL_STYLE if colour is None else (
+            MONO_LABEL_STYLE.rstrip(";") + f"; color: {colour};")
         lbl.setStyleSheet(style)
-        lbl.setToolTip(text)
+        lbl.setToolTip(tip or text)
         lbl.setText(self._two_lines(lbl, text))
         lbl.setMaximumHeight(2 * lbl.fontMetrics().lineSpacing() + 4)
 
@@ -1626,6 +1959,23 @@ class SegmentStack(QWidget):
         self.cell_width_px_label.setText(text)
         self.cell_width_px_label.setVisible(bool(text))
 
+    def set_specks_spacing(self, zyx) -> None:
+        """The voxel size ([z, y, x] µm, or None) whose size line follows
+        "Remove specks smaller than"'s help line in its tooltip."""
+        self._specks_zyx = list(zyx) if zyx else None
+        self._show_specks_tip()
+
+    def _show_specks_tip(self, *_):
+        """The help line, then ``SEG_SPECKS_SIZE`` while a voxel size is
+        known and the step is on."""
+        from ..fusion_reconstruction._unit_axis import voxel_volume_parts
+        sb = self.post_small_obj_sb
+        line = T.STEP4_HELP_LINES["post_small_obj_sb"]
+        parts = voxel_volume_parts(sb.value(),
+                                   getattr(self, "_specks_zyx", None))
+        sb.setToolTip(line if parts is None
+                      else line + "\n" + T.SEG_SPECKS_SIZE.format(**parts))
+
     def set_lock_lines(self, text: str = "") -> None:
         """The same job sentence in every section's lock line, or none."""
         for line in (self.session_lock_line, self.seg_lock_line,
@@ -1637,7 +1987,10 @@ class SegmentStack(QWidget):
     #: other enable rule is Set spacing…'s, re-applied on unlock.
     _SURFACE_LOCK_WIDGETS = ("workdir_line", "browse_workdir_btn",
                              "add_folder_btn", "set_spacing_btn",
-                             "run_picker_combo", "model_change_btn")
+                             "run_picker_combo", "model_change_btn",
+                             "mt_target_combo", "targets_list",
+                             "new_target_btn", "rename_target_btn",
+                             "delete_target_btn")
 
     #: The setting inputs the lock greys one by one (K5: never the ?
     #: buttons or the Advanced disclosures in the same column).
@@ -1656,7 +2009,8 @@ class SegmentStack(QWidget):
     def set_surface_locked(self, locked: bool, eye_live: bool = False
                            ) -> None:
         """B2: while a Step 4 job runs, ① and ②'s lock set is grey --
-        the workspace row, Add folder, Set spacing…, the run row, the model
+        the workspace row, Add folder, Set spacing…, the Segmentation rows and
+        block, the model
         card's Change…, every setting input (each one's own enable state
         is remembered and comes back on unlock; the ? buttons and the
         Advanced disclosures stay live, K5) and the ticks
@@ -1681,6 +2035,8 @@ class SegmentStack(QWidget):
             # Set spacing…'s own rule: grey while its note shows.
             self.set_spacing_btn.setEnabled(
                 not self.set_spacing_note.text())
+        # Delete…'s own rule: grey for the last segmentation
+        self._update_delete_target_btn()
         if locked:
             # H1: each widget's OWN state (WA_ForceDisabled), not
             # isEnabled(), which a disabled parent also turns False; kept
@@ -1860,6 +2216,12 @@ class SegmentStack(QWidget):
     def show_mt_status(self, text: str, tip=None) -> None:
         """③'s one-line status (elided; the whole sentence is its tooltip)."""
         self.qc_status_line.setText(text, tip)
+
+    def show_marks_retry(self, visible: bool, tip: str = "") -> None:
+        """Retry marks beside ③'s status line while a marks write is held
+        (its tooltip holds the whole held sentence)."""
+        self.marks_retry_btn.setToolTip(tip if visible else "")
+        self.marks_retry_btn.setVisible(bool(visible))
 
     def show_qc_bar(self, *, value=None, text=None, busy=None,
                     percent=False) -> None:

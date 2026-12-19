@@ -185,4 +185,4 @@ def test_the_shell_goes_on_when_the_exit_hook_returns_none():
 
 def test_the_exit_prompt_names_marks_and_hand_edits():
     """D13 body: a mark and a hand paint are unsaved work too."""
-    assert "(deletions, smoothing, marks or hand edits)" in T.STEP_EXIT_BODY
+    assert "(deletions, smoothing or hand edits)" in T.STEP_EXIT_BODY

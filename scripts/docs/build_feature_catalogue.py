@@ -66,17 +66,18 @@ CATEGORY_INTRO = {
     "Morphology": "How big the object is and how it fills its bounding box: "
                   "measured on the objects alone.",
     "Shape": "How the object is proportioned: its box's sides, the ellipsoid "
-             "that matches its spread of mass, and its tilt.",
-    "Orientation": "Which way the object's three axes point, and the inertia "
-                   "values behind them.",
+             "that matches its spread of mass and the inertia values behind "
+             "it, and how round and how filled out it is.",
+    "Orientation": "Which way the object's three axes point, and how far its "
+                   "long axis tilts from z.",
     "Surface": "The object's real surface, from a triangle mesh over it, "
-               "against a ball's and against its own shrink-wrap.",
+               "against a ball's.",
     "Probability": "How sure the reconstruction was, from the probability file "
                    "Reconstruct writes: blank without one.",
     "Neighbors": "Who the object's neighbours are and how close, found by "
                  "growing the object outward one voxel at a time.",
-    "Topology": "Whether the object keeps the same neighbours from its bottom to "
-                "its top.",
+    "Neighbor layers": "Whether the object keeps the same neighbours from its "
+                       "bottom to its top.",
     "Overlap with other run": "Columns that compare the object with another run "
                               "of the same patch, not measures of the object "
                               "alone.",
@@ -114,9 +115,9 @@ QC_DEFAULT_ROLE = {
 WHERE = [
     ("Morphology, Shape, Orientation, Position", "extract_features (scikit-image regionprops, then derived columns)"),
     ("discrete_compactness", "compute_discrete_compactness"),
-    ("Surface", "compute_surface_features (marching cubes; the hull on surface voxels)"),
+    ("Surface, solidity, true_sphericity", "compute_surface_features (marching cubes; the hull on surface voxels)"),
     ("Probability", "compute_probability_features"),
-    ("Neighbors, Topology", "compute_neighbor_features (rings grown to the neighbour radius)"),
+    ("Neighbors, Neighbor layers", "compute_neighbor_features (rings grown to the neighbour radius)"),
     ("Skeleton", "compute_skeleton_features"),
     ("Cross-Section", "compute_cross_section_features"),
     ("merge_signal, fragment_signal, boundary_confidence, shape_abnormality", "compute_named_composites"),

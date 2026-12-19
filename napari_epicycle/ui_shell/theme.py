@@ -2952,9 +2952,6 @@ PIPE_ERROR_RECON = "[ERROR] Reconstruction failed for {name}: {msg}"
 #: The running words on a list row (Step 3's patch list, Step 4's stack rows).
 ROW_SEGMENTING = "segmenting..."
 ROW_RECONSTRUCTING = "reconstructing..."
-#: The run combo's one item (Step 3's ``_format_run_picker_label``: the
-#: active marker "● " and a count-aware unit).
-RUN_ROW_DEFAULT = "● Default  ({n} {units})"
 #: The model card's indicator (Step 3's ``_refresh_model_status``).
 MODEL_NONE = "(no model loaded — click Change… to pick)"
 MODEL_ACTIVE_PAIR = "lat: {lateral}  |  ax: {axial}"
@@ -2964,8 +2961,8 @@ _PIPE_PLURALS = {"patch": "patches", "stack": "stacks"}
 
 def pipe_units(unit: str, n=None) -> str:
     """The plural of *unit* ("patches" / "stacks").  With a count *n* of
-    exactly 1 the singular comes back (``RUN_ROW_DEFAULT`` is count-aware;
-    the ``PIPE_*`` sentences never pass *n*)."""
+    exactly 1 the singular comes back (Step 4's Segmentation items are
+    count-aware; the ``PIPE_*`` sentences never pass *n*)."""
     if n is not None and n == 1:
         return unit
     return _PIPE_PLURALS.get(unit, unit + "s")
